@@ -1,0 +1,10 @@
+artifacts: .eve
+
+datasets:
+  - name: basic_example_python
+    path: dataset.py
+
+# Only needed inside this repo, where the SDK isn't installed.
+runtimes:
+  python:
+    env: {PYTHONPATH: ../../sdks/python}

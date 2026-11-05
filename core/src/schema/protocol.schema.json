@@ -1,0 +1,1670 @@
+{
+  "$defs": {
+    "ArgsValidateParams": {
+      "properties": {
+        "args": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "dataset": {
+          "type": "string"
+        },
+        "judge_args": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "judges": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        }
+      },
+      "required": [
+        "dataset",
+        "mode",
+        "args"
+      ],
+      "type": "object"
+    },
+    "ArgsValidateResult": {
+      "properties": {
+        "args": {
+          "additionalProperties": true,
+          "default": null,
+          "description": "The args with defaults filled in; absent keeps them as sent.",
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Arm": {
+      "properties": {
+        "args": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "name": {
+          "type": "string"
+        },
+        "sha": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "ArmRef": {
+      "description": "Which comparison arm a run is.",
+      "properties": {
+        "arm": {
+          "type": "string"
+        },
+        "comparison": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "comparison",
+        "arm"
+      ],
+      "type": "object"
+    },
+    "Case": {
+      "properties": {
+        "enabled": {
+          "description": "A disabled case runs only when picked by name or by one of its splits.",
+          "type": "boolean"
+        },
+        "expected_output": {
+          "additionalProperties": true,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "input": {
+          "additionalProperties": true,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "judges": {
+          "description": "Names, for display only. Judges run inside the worker.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "seeds": {
+          "items": {
+            "$ref": "#/$defs/Seed"
+          },
+          "type": "array"
+        },
+        "splits": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "CaseExecuteParams": {
+      "properties": {
+        "args": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "case": {
+          "$ref": "#/$defs/Case"
+        },
+        "conversation_id": {
+          "description": "Tag the agent run with this so its trace can be fetched for judging.",
+          "type": "string"
+        },
+        "dataset": {
+          "type": "string"
+        },
+        "seeds": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Handle"
+          },
+          "description": "seed name -> handle",
+          "type": "object"
+        }
+      },
+      "required": [
+        "dataset",
+        "case",
+        "conversation_id"
+      ],
+      "type": "object"
+    },
+    "CaseExecuteResult": {
+      "properties": {
+        "conversation_id": {
+          "default": null,
+          "description": "Overrides the conversation id eve sent, if the agent used another.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "metrics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Metrics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "output": {
+          "additionalProperties": true,
+          "default": null,
+          "description": "Must be JSON-serializable: it crosses the phase boundary to judge.",
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "CaseJudgeParams": {
+      "properties": {
+        "case": {
+          "$ref": "#/$defs/Case"
+        },
+        "conversation": {
+          "description": "The agent trace from the traces plugin."
+        },
+        "dataset": {
+          "type": "string"
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "output": {
+          "additionalProperties": true,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "seeds": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Handle"
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "dataset",
+        "case",
+        "output"
+      ],
+      "type": "object"
+    },
+    "CaseJudgeResult": {
+      "description": "Also what online.judge returns.",
+      "properties": {
+        "scores": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Score"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "CaseResult": {
+      "properties": {
+        "attributes": {
+          "additionalProperties": true,
+          "description": "The output's \"attributes\" object, plus the case's splits.",
+          "type": "object"
+        },
+        "conversation_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "cost_usd": {
+          "format": "double",
+          "type": "number"
+        },
+        "duration_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "end_time": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expected_output": {
+          "additionalProperties": true,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "input": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "name": {
+          "type": "string"
+        },
+        "otel_metrics": {
+          "$ref": "#/$defs/Metrics"
+        },
+        "output": {
+          "additionalProperties": true,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "scores": {
+          "items": {
+            "$ref": "#/$defs/Score"
+          },
+          "type": "array"
+        },
+        "start_time": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        }
+      },
+      "required": [
+        "name",
+        "status",
+        "input",
+        "output",
+        "expected_output",
+        "error",
+        "scores",
+        "otel_metrics",
+        "conversation_id",
+        "attributes",
+        "start_time",
+        "end_time",
+        "cost_usd",
+        "duration_seconds"
+      ],
+      "type": "object"
+    },
+    "Comparison": {
+      "description": "Runs a dataset's cases once per arm, each with different args.",
+      "properties": {
+        "arms": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Arm"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "split": {
+          "description": "Limits the comparison to the cases in this split.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "Dataset": {
+      "properties": {
+        "agent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "args": {
+          "additionalProperties": true,
+          "description": "Validated --args, with the runner's defaults filled in.",
+          "type": "object"
+        },
+        "cases": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Case"
+          },
+          "type": "array"
+        },
+        "judge_args": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "judges": {
+          "description": "The online judges this run picked, so a re-judge uses the same ones.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": "string"
+        },
+        "path": {
+          "type": "string"
+        },
+        "runtime": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "runtime",
+        "name",
+        "cases"
+      ],
+      "type": "object"
+    },
+    "DiscoverParams": {
+      "properties": {
+        "path": {
+          "description": "Dataset file, relative to the worker cwd.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path"
+      ],
+      "type": "object"
+    },
+    "DiscoverResult": {
+      "properties": {
+        "agent": {
+          "default": null,
+          "description": "The production agent the dataset exercises, for trace attribution.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "offline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OfflineInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absent if the dataset has no offline runner."
+        },
+        "online": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OnlineInfo"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Absent if the dataset has no online runner."
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "Error": {
+      "properties": {
+        "message": {
+          "type": "string"
+        },
+        "traceback": {
+          "default": "",
+          "type": "string"
+        }
+      },
+      "required": [
+        "message"
+      ],
+      "type": "object"
+    },
+    "Handle": {
+      "additionalProperties": true,
+      "description": "What a seed's setup returned. Must be JSON-serializable: written to\nseeds.json, read back by a later phase.",
+      "type": "object"
+    },
+    "JudgeStat": {
+      "properties": {
+        "count": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mean": {
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "mean",
+        "count"
+      ],
+      "type": "object"
+    },
+    "Manifest": {
+      "properties": {
+        "comparison": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ArmRef"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "datasets": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Dataset"
+          },
+          "type": "array"
+        },
+        "id": {
+          "default": "",
+          "type": "string"
+        },
+        "metadata": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "description": "From --meta, passed through to results and uploads.",
+          "type": "object"
+        },
+        "online": {
+          "description": "Judges production records rather than running cases.",
+          "type": "boolean"
+        },
+        "shard": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Shard"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "source": {
+          "$ref": "#/$defs/Source",
+          "default": {
+            "trigger": ""
+          }
+        },
+        "variant": {
+          "description": "Tells apart runs of the same dataset at the same commit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "window": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Window"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "created_at",
+        "source",
+        "datasets"
+      ],
+      "type": "object"
+    },
+    "Metrics": {
+      "description": "LLM usage for one case, reported by the runner or derived from its trace.",
+      "properties": {
+        "cache_read_tokens": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "cache_write_tokens": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "cost_usd": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "input_tokens": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "llm_calls": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "llm_duration_seconds": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "output_tokens": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "reasoning_tokens": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "tool_calls": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total_tokens": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "Mode": {
+      "enum": [
+        "offline",
+        "online"
+      ],
+      "type": "string"
+    },
+    "OfflineInfo": {
+      "properties": {
+        "args_schema": {
+          "default": null,
+          "description": "JSON Schema of the runner's --args."
+        },
+        "cases": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Case"
+          },
+          "type": "array"
+        },
+        "comparisons": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Comparison"
+          },
+          "type": "array"
+        },
+        "sharding": {
+          "$ref": "#/$defs/Sharding",
+          "default": {
+            "cases_per_shard": 20,
+            "max_shards": 8
+          }
+        }
+      },
+      "type": "object"
+    },
+    "OnlineFetchParams": {
+      "properties": {
+        "args": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "dataset": {
+          "type": "string"
+        },
+        "limit": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "since": {
+          "description": "RFC 3339; only records in [since, until).",
+          "type": "string"
+        },
+        "until": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "dataset",
+        "since",
+        "until",
+        "limit"
+      ],
+      "type": "object"
+    },
+    "OnlineFetchResult": {
+      "properties": {
+        "records": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Record"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "OnlineInfo": {
+      "properties": {
+        "args_schema": {
+          "default": null
+        },
+        "judges": {
+          "default": [],
+          "description": "Judges `eve online judge --judge` can pick from.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "OnlineJudgeParams": {
+      "properties": {
+        "conversation": true,
+        "dataset": {
+          "type": "string"
+        },
+        "judge_args": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "judges": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "record": {
+          "$ref": "#/$defs/Record"
+        }
+      },
+      "required": [
+        "dataset",
+        "record",
+        "judges"
+      ],
+      "type": "object"
+    },
+    "PluginMethods": {
+      "additionalProperties": false,
+      "description": "The methods a plugin answers, for the capabilities it declares.",
+      "properties": {
+        "run.upload": {
+          "additionalProperties": false,
+          "description": "upload: sends a judged run somewhere.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/UploadParams"
+            },
+            "result": {
+              "$ref": "#/$defs/UploadResult"
+            }
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
+        "seed.setup": {
+          "additionalProperties": false,
+          "description": "seeds: sets up a seed whose plugin is this one.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/SeedSetupParams"
+            },
+            "result": {
+              "$ref": "#/$defs/SeedSetupResult"
+            }
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
+        "seed.teardown": {
+          "additionalProperties": false,
+          "description": "seeds: tears down a seed that seed.setup returned.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/SeedTeardownParams"
+            },
+            "result": true
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
+        "seed_store.delete": {
+          "additionalProperties": false,
+          "description": "seed_store: forgets a pruned seed.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/SeedStoreParams"
+            },
+            "result": true
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
+        "seed_store.get": {
+          "additionalProperties": false,
+          "description": "seed_store: looks up a cached seed's handle, null if there is none.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/SeedStoreParams"
+            },
+            "result": {
+              "$ref": "#/$defs/SeedStoreGetResult"
+            }
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
+        "seed_store.put": {
+          "additionalProperties": false,
+          "description": "seed_store: saves a cached seed's handle.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/SeedStoreParams"
+            },
+            "result": true
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
+        "trace.fetch": {
+          "additionalProperties": false,
+          "description": "traces: fetches the agent trace tagged with conversation_id.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/TraceFetchParams"
+            },
+            "result": {
+              "$ref": "#/$defs/TraceFetchResult"
+            }
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "run.upload",
+        "seed.setup",
+        "seed.teardown",
+        "seed_store.delete",
+        "seed_store.get",
+        "seed_store.put",
+        "trace.fetch"
+      ],
+      "type": "object"
+    },
+    "Ready": {
+      "description": "The first line a worker or plugin sends.",
+      "properties": {
+        "capabilities": {
+          "default": [],
+          "description": "What a plugin provides; see `capability`. Workers leave it empty.",
+          "items": {
+            "enum": [
+              "seeds",
+              "seed_store",
+              "traces",
+              "upload"
+            ]
+          },
+          "type": "array"
+        },
+        "protocol": {
+          "const": 1,
+          "format": "int64",
+          "type": "integer"
+        }
+      },
+      "required": [
+        "protocol"
+      ],
+      "type": "object"
+    },
+    "Record": {
+      "description": "One thing the system already did, observed in production.",
+      "properties": {
+        "conversation_id": {
+          "description": "The production run's agent trace, for the traces plugin.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "input": {
+          "additionalProperties": true,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "output": {
+          "additionalProperties": true,
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "Request": {
+      "properties": {
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "method": {
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "type": "object"
+        }
+      },
+      "required": [
+        "id",
+        "method",
+        "params"
+      ],
+      "type": "object"
+    },
+    "Response": {
+      "properties": {
+        "error": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Error"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "result": {
+          "default": null
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "type": "object"
+    },
+    "RunResult": {
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "dataset_name": {
+          "type": "string"
+        },
+        "duration_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "metadata": {
+          "additionalProperties": true,
+          "type": "object"
+        },
+        "scenarios": {
+          "description": "The cases; seer's API still calls them scenarios.",
+          "items": {
+            "$ref": "#/$defs/CaseResult"
+          },
+          "type": "array"
+        },
+        "source": {
+          "$ref": "#/$defs/Source"
+        },
+        "summary": {
+          "$ref": "#/$defs/RunSummary"
+        }
+      },
+      "required": [
+        "dataset_name",
+        "created_at",
+        "scenarios",
+        "duration_seconds",
+        "metadata",
+        "source",
+        "summary"
+      ],
+      "type": "object"
+    },
+    "RunSummary": {
+      "properties": {
+        "errors": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "evaluators": {
+          "description": "Judges that produced at least one score.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "failed": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "passed": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "total": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "total",
+        "passed",
+        "failed",
+        "errors",
+        "evaluators"
+      ],
+      "type": "object"
+    },
+    "Score": {
+      "description": "0..1. null is a diagnostic and does not gate the verdict.",
+      "properties": {
+        "explanation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "metadata": {
+          "additionalProperties": true,
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "score": {
+          "default": null,
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "Seed": {
+      "description": "A fixture. `key` is a content hash: seeds sharing one are set up once and\nshared.",
+      "properties": {
+        "cache": {
+          "description": "Cached seeds are reused across runs while their key matches. Uncached\nones are torn down after the run, e.g. because the agent mutates them.",
+          "type": "boolean"
+        },
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "params": {
+          "additionalProperties": true,
+          "description": "For a plugin seed: what to set up.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "plugin": {
+          "description": "Set up by this plugin instead of the dataset's worker.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "key"
+      ],
+      "type": "object"
+    },
+    "SeedSetupParams": {
+      "properties": {
+        "dataset": {
+          "type": "string"
+        },
+        "seed": {
+          "$ref": "#/$defs/Seed"
+        }
+      },
+      "required": [
+        "dataset",
+        "seed"
+      ],
+      "type": "object"
+    },
+    "SeedSetupResult": {
+      "properties": {
+        "handle": {
+          "$ref": "#/$defs/Handle",
+          "default": {}
+        }
+      },
+      "type": "object"
+    },
+    "SeedStoreGetResult": {
+      "properties": {
+        "handle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Handle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
+    },
+    "SeedStoreParams": {
+      "description": "For seed_store.get, .put (with a handle) and .delete.",
+      "properties": {
+        "handle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Handle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "seed": {
+          "$ref": "#/$defs/Seed"
+        }
+      },
+      "required": [
+        "seed"
+      ],
+      "type": "object"
+    },
+    "SeedTeardownParams": {
+      "properties": {
+        "dataset": {
+          "type": "string"
+        },
+        "handle": {
+          "$ref": "#/$defs/Handle"
+        },
+        "seed": {
+          "$ref": "#/$defs/Seed"
+        }
+      },
+      "required": [
+        "dataset",
+        "seed",
+        "handle"
+      ],
+      "type": "object"
+    },
+    "Shard": {
+      "properties": {
+        "count": {
+          "description": "Overrides each dataset's planned shard count.",
+          "format": "uint",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "index": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "index"
+      ],
+      "type": "object"
+    },
+    "Sharding": {
+      "description": "How CI splits a full run: ceil(cases / cases_per_shard) shards, at least\none and at most max_shards.",
+      "properties": {
+        "cases_per_shard": {
+          "default": 20,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "max_shards": {
+          "default": 8,
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "type": "object"
+    },
+    "Source": {
+      "properties": {
+        "actor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pr_number": {
+          "format": "uint64",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "run_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sha": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trigger": {
+          "description": "\"local\", or the CI event, e.g. \"pull_request\" or \"schedule\".",
+          "type": "string"
+        }
+      },
+      "required": [
+        "trigger"
+      ],
+      "type": "object"
+    },
+    "Status": {
+      "enum": [
+        "passed",
+        "failed",
+        "error"
+      ],
+      "type": "string"
+    },
+    "Summary": {
+      "properties": {
+        "created_at": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "duration_seconds": {
+          "format": "double",
+          "type": "number"
+        },
+        "errors": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "failed": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "judges": {
+          "items": {
+            "$ref": "#/$defs/JudgeStat"
+          },
+          "type": "array"
+        },
+        "online": {
+          "description": "Online runs report each judge's mean instead of a verdict.",
+          "type": "boolean"
+        },
+        "passed": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "total": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "run_id",
+        "total",
+        "passed",
+        "failed",
+        "errors",
+        "duration_seconds",
+        "created_at"
+      ],
+      "type": "object"
+    },
+    "TraceFetchParams": {
+      "properties": {
+        "agent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "case": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "dataset": {
+          "type": "string"
+        },
+        "ended_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "conversation_id",
+        "dataset",
+        "case"
+      ],
+      "type": "object"
+    },
+    "TraceFetchResult": {
+      "properties": {
+        "metrics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Metrics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "trace": {
+          "default": null,
+          "description": "null if the plugin has no trace for the conversation."
+        }
+      },
+      "type": "object"
+    },
+    "UploadParams": {
+      "description": "What a judged run's upload plugins receive.",
+      "properties": {
+        "manifest": {
+          "$ref": "#/$defs/Manifest"
+        },
+        "results": {
+          "items": {
+            "$ref": "#/$defs/RunResult"
+          },
+          "type": "array"
+        },
+        "run_dir": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "summary": {
+          "$ref": "#/$defs/Summary"
+        }
+      },
+      "required": [
+        "run_id",
+        "run_dir",
+        "manifest",
+        "summary",
+        "results"
+      ],
+      "type": "object"
+    },
+    "UploadResult": {
+      "properties": {
+        "url": {
+          "default": null,
+          "description": "Where the uploaded run can be seen, if anywhere.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Window": {
+      "description": "The production records an online run fetched.",
+      "properties": {
+        "limit": {
+          "format": "uint",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "since": {
+          "type": "string"
+        },
+        "until": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "since",
+        "until",
+        "limit"
+      ],
+      "type": "object"
+    },
+    "WorkerMethods": {
+      "additionalProperties": false,
+      "description": "The methods an SDK worker answers.",
+      "properties": {
+        "args.validate": {
+          "additionalProperties": false,
+          "description": "Checks --args before anything is set up. Return an error to reject them.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/ArgsValidateParams"
+            },
+            "result": {
+              "$ref": "#/$defs/ArgsValidateResult"
+            }
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
+        "case.execute": {
+          "additionalProperties": false,
+          "description": "Runs the system under test on a case and returns its raw output, unscored.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/CaseExecuteParams"
+            },
+            "result": {
+              "$ref": "#/$defs/CaseExecuteResult"
+            }
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
+        "case.judge": {
+          "additionalProperties": false,
+          "description": "Scores a recorded output with the case's judges.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/CaseJudgeParams"
+            },
+            "result": {
+              "$ref": "#/$defs/CaseJudgeResult"
+            }
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
+        "discover": {
+          "additionalProperties": false,
+          "description": "Imports the dataset file and describes it, with no side effects beyond the import.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/DiscoverParams"
+            },
+            "result": {
+              "$ref": "#/$defs/DiscoverResult"
+            }
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
+        "online.fetch": {
+          "additionalProperties": false,
+          "description": "Returns at most limit production records from the window.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/OnlineFetchParams"
+            },
+            "result": {
+              "$ref": "#/$defs/OnlineFetchResult"
+            }
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
+        "online.judge": {
+          "additionalProperties": false,
+          "description": "Scores a production record with the named online judges.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/OnlineJudgeParams"
+            },
+            "result": {
+              "$ref": "#/$defs/CaseJudgeResult"
+            }
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
+        "seed.setup": {
+          "additionalProperties": false,
+          "description": "Sets up a seed without a plugin. eve sends each seed key once.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/SeedSetupParams"
+            },
+            "result": {
+              "$ref": "#/$defs/SeedSetupResult"
+            }
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
+        "seed.teardown": {
+          "additionalProperties": false,
+          "description": "Tears down a seed that seed.setup returned.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/SeedTeardownParams"
+            },
+            "result": true
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        }
+      },
+      "required": [
+        "args.validate",
+        "case.execute",
+        "case.judge",
+        "discover",
+        "online.fetch",
+        "online.judge",
+        "seed.setup",
+        "seed.teardown"
+      ],
+      "type": "object"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "Protocol v1. core/PROTOCOL.md describes each method.",
+  "title": "Worker protocol"
+}

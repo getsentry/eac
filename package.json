@@ -1,0 +1,17 @@
+{
+  "name": "eve-monorepo",
+  "private": true,
+  "workspaces": [
+    "sdks/typescript",
+    "examples/basic-example-ts-vitest"
+  ],
+  "scripts": {
+    "build": "cargo build --release --manifest-path core/Cargo.toml",
+    "test": "cargo test --manifest-path core/Cargo.toml",
+    "generate": "node scripts/generate.mjs",
+    "generate:check": "node scripts/generate.mjs --check"
+  },
+  "devDependencies": {
+    "json-schema-to-typescript": "^16.0.0"
+  }
+}

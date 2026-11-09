@@ -1,5 +1,5 @@
 use std::collections::hash_map::Entry;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
@@ -13,16 +13,17 @@ use serde_json::Value;
 use super::report::{self, first_line};
 use super::results::{case_result, run_result};
 use super::{
-    aggregate, read_seed_cache, runtime_for, seed_id, status_for, write_seed_cache, Config,
-    Dataset, DatasetDefinition, Manifest, Output, Run, RunResult, Scored, SeedEntry, Seeds,
-    Status, Summary, TraceFile, Window, CONFIG_FILE,
+    aggregate, read_seed_cache, seed_id, status_for, write_seed_cache, Config, Dataset,
+    DatasetDefinition, Manifest, Output, Run, RunResult, Scored, SeedEntry, Seeds, Status,
+    Summary, TraceFile, Window, CONFIG_FILE,
 };
 use crate::schema::{
     capability, ArgsValidateParams, ArgsValidateResult, Case, CaseExecuteParams, CaseExecuteResult,
     CaseJudgeParams, CaseJudgeResult, DiscoverParams, DiscoverResult, Handle, Mode, Object,
     OfflineInfo, OnlineFetchParams, OnlineFetchResult, OnlineInfo, OnlineJudgeParams, Record, Seed,
-    SeedSetupParams, SeedSetupResult, SeedStoreGetResult, SeedStoreParams, SeedTeardownParams,
-    TraceFetchParams, TraceFetchResult, UploadParams, UploadResult,
+    SeedSetupParams, SeedSetupResult, SeedStoreGetResult, SeedStoreListParams, SeedStoreListResult,
+    SeedStoreParams, SeedTeardownParams, TraceFetchParams, TraceFetchResult, UploadParams,
+    UploadResult,
 };
 use crate::worker::{Interrupted, Worker};
 
@@ -35,6 +36,8 @@ pub struct Discovered {
     pub agent: Option<String>,
     pub offline: Option<OfflineInfo>,
     pub online: Option<OnlineInfo>,
+    /// JSON Schema of each judge's --judge-args, by judge name.
+    pub judge_args_schemas: BTreeMap<String, Value>,
 }
 
 impl Discovered {
@@ -174,7 +177,7 @@ impl Engine {
         let mut found: Vec<Discovered> = Vec::new();
         for d in datasets {
             let path = &d.path;
-            let runtime = runtime_for(path)?;
+            let runtime = d.runtime.as_str();
             let res: DiscoverResult = self
                 .call(
                     Target::Runtime(runtime),
@@ -196,13 +199,14 @@ impl Engine {
                 agent: res.agent,
                 offline: res.offline,
                 online: res.online,
+                judge_args_schemas: res.judge_args_schemas,
             });
         }
         Ok(found)
     }
 
-    /// Has the dataset's SDK check args (and online judge args) before any
-    /// work starts, and stores them with the runner's defaults filled in.
+    /// Has the dataset's SDK check args and judge args before any work
+    /// starts, and stores the args with the runner's defaults filled in.
     pub fn validate_args(&mut self, d: &mut Dataset, mode: Mode, args: &Object) -> Result<()> {
         let params = ArgsValidateParams {
             dataset: &d.path,
@@ -213,7 +217,7 @@ impl Engine {
         };
         let res: ArgsValidateResult = self
             .call(Target::Runtime(&d.runtime), "args.validate", params)
-            .with_context(|| format!("invalid --args for {}", d.name))?;
+            .with_context(|| format!("invalid --args or --judge-args for {}", d.name))?;
         d.args = res.args.unwrap_or_else(|| args.clone());
         Ok(())
     }
@@ -237,7 +241,7 @@ impl Engine {
                         out.seeds.insert(id, entry.clone());
                         continue;
                     }
-                    if let Some(handle) = self.store_get(seed)? {
+                    if let Some(handle) = self.store_get(&d.name, seed)? {
                         info!("{} ({short}) from the seed store", seed.name);
                         let entry = new_entry(d, seed, handle);
                         cache.seeds.insert(id.clone(), entry.clone());
@@ -287,11 +291,15 @@ impl Engine {
         Ok(out)
     }
 
-    fn store_get(&mut self, seed: &Seed) -> Result<Option<Handle>> {
+    fn store_get(&mut self, dataset: &str, seed: &Seed) -> Result<Option<Handle>> {
         let Some(store) = self.cfg.seed_store.clone() else {
             return Ok(None);
         };
-        let params = SeedStoreParams { seed, handle: None };
+        let params = SeedStoreParams {
+            dataset,
+            seed,
+            handle: None,
+        };
         match self.call::<SeedStoreGetResult>(Target::Plugin(&store), "seed_store.get", params) {
             Ok(res) => Ok(res.handle),
             Err(e) if e.is::<Interrupted>() => Err(e),
@@ -307,12 +315,48 @@ impl Engine {
             return;
         };
         let params = SeedStoreParams {
+            dataset: &entry.dataset,
             seed: &entry.seed,
             handle: Some(&entry.handle),
         };
         if let Err(e) = self.call::<Value>(Target::Plugin(&store), "seed_store.put", params) {
             warning!("saving {} to the seed store: {e:#}", entry.seed.name);
         }
+    }
+
+    /// The seed store's seeds, as entries the CLI can tear down. Seeds of a
+    /// dataset eac.yml no longer defines are left alone.
+    fn store_list(&mut self) -> Result<Vec<SeedEntry>> {
+        let Some(store) = self.cfg.seed_store.clone() else {
+            return Ok(vec![]);
+        };
+        let res: SeedStoreListResult = self
+            .call(
+                Target::Plugin(&store),
+                "seed_store.list",
+                SeedStoreListParams {},
+            )
+            .context("listing the seed store")?;
+        let mut entries = Vec::new();
+        for stored in res.seeds {
+            let Some(d) = self.cfg.datasets.iter().find(|d| d.name == stored.dataset) else {
+                warning!(
+                    "the seed store has {} for dataset {:?}, which {CONFIG_FILE} doesn't define; leaving it",
+                    stored.seed.name,
+                    stored.dataset
+                );
+                continue;
+            };
+            entries.push(SeedEntry {
+                runtime: d.runtime.clone(),
+                dataset_path: d.path.clone(),
+                dataset: stored.dataset,
+                seed: stored.seed,
+                handle: stored.handle,
+                cached: true,
+            });
+        }
+        Ok(entries)
     }
 
     /// Best effort: one failure does not stop the rest.
@@ -344,24 +388,36 @@ impl Engine {
         Ok(())
     }
 
-    /// Tears down every cached seed and empties the cache and seed store.
-    /// Seeds that fail to tear down stay cached. Returns how many went.
-    pub fn prune(&mut self) -> Result<usize> {
+    /// Tears down the cached seeds, from the seed cache and the seed store,
+    /// whose ids aren't in `used`; every one if `used` is None. Seeds that
+    /// fail to tear down stay cached. Returns how many went.
+    pub fn prune(&mut self, used: Option<&HashSet<String>>) -> Result<usize> {
         let artifacts = self.cfg.artifacts.clone();
         let mut cache = read_seed_cache(&artifacts)?;
+        // The store also has seeds other machines set up.
+        let mut candidates = cache.seeds.clone();
+        for entry in self.store_list()? {
+            candidates
+                .entry(seed_id(&entry.runtime, &entry.seed))
+                .or_insert(entry);
+        }
         let mut first_err = None;
         let mut removed = 0;
-        for (id, entry) in std::mem::take(&mut cache.seeds) {
+        for (id, entry) in candidates {
+            if used.is_some_and(|used| used.contains(&id)) {
+                continue;
+            }
             if let Err(e) = self.teardown_one(&entry) {
                 warning!("tearing down {}: {e:#}", entry.seed.name);
                 first_err.get_or_insert(e);
-                cache.seeds.insert(id, entry);
                 continue;
             }
-            detail!("tore down {}", entry.seed.name);
+            detail!("tore down {} ({})", entry.seed.name, entry.dataset);
+            cache.seeds.remove(&id);
             removed += 1;
             if let Some(store) = self.cfg.seed_store.clone() {
                 let params = SeedStoreParams {
+                    dataset: &entry.dataset,
                     seed: &entry.seed,
                     handle: None,
                 };
@@ -489,7 +545,7 @@ impl Engine {
                 self.check_interrupted()?;
                 let out = run.read_output(&d.name, &c.name).map_err(|_| {
                     anyhow!(
-                        "no recorded output for {}/{}: run 'eve offline run' first",
+                        "no recorded output for {}/{}: run 'eac offline run' first",
                         d.name,
                         c.name
                     )
@@ -520,6 +576,7 @@ impl Engine {
                         error: Some(out.error.as_str()).filter(|e| !e.is_empty()),
                         seeds: handles_for(&seeds, d, c, false)?,
                         conversation,
+                        judge_args: &d.judge_args,
                     };
                     self.call(Target::Runtime(&d.runtime), "case.judge", params)
                 };
@@ -657,6 +714,7 @@ fn new_entry(d: &Dataset, seed: &Seed, handle: Handle) -> SeedEntry {
     SeedEntry {
         seed: seed.clone(),
         runtime: d.runtime.clone(),
+        dataset: d.name.clone(),
         dataset_path: d.path.clone(),
         handle,
         cached: seed.cache,
@@ -694,7 +752,7 @@ fn handles_for<'a>(
                 handles.insert(seed.name.as_str(), &entry.handle);
             }
             None if required => bail!(
-                "case {}/{} needs seed {:?} but it is missing from seeds.json: run 'eve offline seed' first",
+                "case {}/{} needs seed {:?} but it is missing from seeds.json: run 'eac offline seed' first",
                 d.name,
                 c.name,
                 seed.name

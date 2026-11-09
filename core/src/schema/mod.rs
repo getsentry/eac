@@ -46,7 +46,7 @@ pub fn document() -> Value {
             (
                 "seed.setup",
                 s.method::<SeedSetupParams, SeedSetupResult>(
-                    "Sets up a seed without a plugin. eve sends each seed key once.",
+                    "Sets up a seed without a plugin. eac sends each seed key once.",
                 ),
             ),
             (
@@ -109,6 +109,12 @@ pub fn document() -> Value {
                 s.method::<SeedStoreParams, Value>("seed_store: forgets a pruned seed."),
             ),
             (
+                "seed_store.list",
+                s.method::<SeedStoreListParams, SeedStoreListResult>(
+                    "seed_store: lists every saved seed, so eac can prune the ones no case uses.",
+                ),
+            ),
+            (
                 "trace.fetch",
                 s.method::<TraceFetchParams, TraceFetchResult>(
                     "traces: fetches the agent trace tagged with conversation_id.",
@@ -132,7 +138,7 @@ pub fn document() -> Value {
     })
 }
 
-/// Params are described as eve serializes them and results as it deserializes
+/// Params are described as eac serializes them and results as it deserializes
 /// them, so the schema says exactly what a worker gets and what it may send.
 struct Generators {
     params: SchemaGenerator,
@@ -154,7 +160,7 @@ impl Generators {
     }
 
     /// Types in both directions, like Case, keep their result schema: it is
-    /// the looser one, allowing the nulls and missing fields eve accepts.
+    /// the looser one, allowing the nulls and missing fields eac accepts.
     fn definitions(mut self) -> Map<String, Value> {
         let mut defs = self.params.take_definitions(true);
         defs.extend(self.results.take_definitions(true));

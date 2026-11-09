@@ -29,7 +29,7 @@ const POLL: Duration = Duration::from_millis(100);
 /// How long a closing worker gets to exit before it is killed.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Returned when the user interrupts eve mid-call.
+/// Returned when the user interrupts eac mid-call.
 #[derive(Debug)]
 pub struct Interrupted;
 

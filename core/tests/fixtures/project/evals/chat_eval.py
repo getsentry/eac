@@ -1,7 +1,7 @@
 """The integration tests' dataset: an "agent" that echoes the case's reply.
 
 Every call is logged to worker-log.jsonl in the project root (the worker's
-cwd) so the tests can check what eve sent.
+cwd) so the tests can check what eac sent.
 """
 
 import json
@@ -68,7 +68,7 @@ def validate_args(mode, args, judges, judge_args):
     unknown = set(args) - allowed
     if unknown:
         raise ValueError(f"unknown args: {', '.join(sorted(unknown))}")
-    if set(judge_args) - {"strict"}:
+    if any(set(values) - {"strict"} for values in judge_args.values()):
         raise ValueError("unknown judge args")
     log("validate", mode=mode, args=args, judges=judges, judge_args=judge_args)
     if mode == "offline":

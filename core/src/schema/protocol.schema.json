@@ -11,9 +11,11 @@
         },
         "judge_args": {
           "additionalProperties": true,
+          "description": "--judge-args, by judge name.",
           "type": "object"
         },
         "judges": {
+          "description": "The online judges picked; offline runs use the cases' judges.",
           "items": {
             "type": "string"
           },
@@ -164,7 +166,7 @@
       "properties": {
         "conversation_id": {
           "default": null,
-          "description": "Overrides the conversation id eve sent, if the agent used another.",
+          "description": "Overrides the conversation id eac sent, if the agent used another.",
           "type": [
             "string",
             "null"
@@ -209,6 +211,11 @@
             "string",
             "null"
           ]
+        },
+        "judge_args": {
+          "additionalProperties": true,
+          "description": "--judge-args, by judge name.",
+          "type": "object"
         },
         "output": {
           "additionalProperties": true,
@@ -385,6 +392,7 @@
         },
         "judge_args": {
           "additionalProperties": true,
+          "description": "--judge-args, by judge name, so a re-judge uses the same ones.",
           "type": "object"
         },
         "judges": {
@@ -433,6 +441,12 @@
             "string",
             "null"
           ]
+        },
+        "judge_args_schemas": {
+          "additionalProperties": true,
+          "default": {},
+          "description": "JSON Schema of each judge's --judge-args, by judge name, for the\njudges that take any.",
+          "type": "object"
         },
         "name": {
           "type": "string"
@@ -731,7 +745,7 @@
         },
         "judges": {
           "default": [],
-          "description": "Judges `eve online judge --judge` can pick from.",
+          "description": "Judges `eac online judge --judge` can pick from.",
           "items": {
             "type": "string"
           },
@@ -748,6 +762,7 @@
         },
         "judge_args": {
           "additionalProperties": true,
+          "description": "--judge-args, by judge name.",
           "type": "object"
         },
         "judges": {
@@ -1099,6 +1114,17 @@
             "string",
             "null"
           ]
+        },
+        "llm_judge_metrics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Metrics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What an LLM judge spent producing this score."
         },
         "metadata": {
           "additionalProperties": true,
@@ -1620,7 +1646,7 @@
         },
         "seed.setup": {
           "additionalProperties": false,
-          "description": "Sets up a seed without a plugin. eve sends each seed key once.",
+          "description": "Sets up a seed without a plugin. eac sends each seed key once.",
           "properties": {
             "params": {
               "$ref": "#/$defs/SeedSetupParams"

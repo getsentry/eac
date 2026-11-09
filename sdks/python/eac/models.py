@@ -9,7 +9,27 @@ import os
 from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Any, ClassVar, Iterable, Sequence
+from typing import TYPE_CHECKING, Any, ClassVar, Iterable, Sequence
+
+if TYPE_CHECKING:
+    from eac.judge.judge import Judge
+    from eac.seed.seed import Seed
+
+
+@dataclass(frozen=True)
+class LLMMetrics:
+    """LLM usage. Every field defaults to 0."""
+
+    input_tokens: float = 0
+    output_tokens: float = 0
+    total_tokens: float = 0
+    cache_read_tokens: float = 0
+    cache_write_tokens: float = 0
+    reasoning_tokens: float = 0
+    llm_duration_seconds: float = 0
+    llm_calls: int = 0
+    tool_calls: int = 0
+    cost_usd: float = 0
 
 
 @dataclass(frozen=True)
@@ -22,6 +42,8 @@ class Score:
     label: str | None = None
     explanation: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
+    #: What an LLM judge spent producing this score.
+    llm_judge_metrics: LLMMetrics | None = None
 
     def __post_init__(self) -> None:
         if self.score is not None and not (0.0 <= self.score <= 1.0):
@@ -29,32 +51,6 @@ class Score:
 
 
 
-
-class Seed(ABC):
-    """A fixture a case needs before it can run."""
-
-    name: ClassVar[str]
-
-    #: Reuse the fixture across runs while its key matches. Set False for one
-    #: the system under test changes: it's set up for each run and torn down
-    #: after.
-    cache: ClassVar[bool] = True
-
-    def key(self) -> str:
-        """Content hash. Seeds sharing a key are set up once and shared, so
-        cover everything that changes what setup() produces."""
-        return stable_hash({"seed": self.name})
-
-    @abstractmethod
-    def setup(self) -> dict[str, Any]:
-        """Create the fixture and return a handle.
-
-        The handle is written to seeds.json and read back by a later phase,
-        so return ids and URLs, not live clients.
-        """
-
-    def teardown(self, handle: dict[str, Any]) -> None:
-        """Release the fixture. Default is a no-op."""
 
 
 @dataclass
@@ -80,12 +76,24 @@ class Case:
     name: str
     input: dict[str, Any] = field(default_factory=dict)
     expected_output: dict[str, Any] = field(default_factory=dict)
-    #: Named groups `eve --split` picks cases by.
+    #: Named groups `eac --split` picks cases by.
     splits: Sequence[str] = ()
     #: A disabled case runs only when picked by name or by one of its splits.
     enabled: bool = True
     seeds: Sequence[Seed] = ()
     judges: Sequence[Judge] = ()
+    #: Reuse cached seeds. Set False for a case that changes its fixtures:
+    #: its seeds are then set up fresh for it and cleaned up after the run.
+    cache: bool = True
+
+    def __post_init__(self) -> None:
+        from eac.seed.seed import walk
+
+        # Runners and judges look seeds up by name, children included.
+        names = [seed.name for seed in walk(self.seeds)]
+        duplicates = sorted({name for name in names if names.count(name) > 1})
+        if duplicates:
+            raise ValueError(f"case {self.name!r} has more than one seed named {', '.join(duplicates)}")
 
 
 @dataclass(frozen=True)
@@ -135,7 +143,8 @@ class Dataset:
     name: str
     offline: OfflineRunner | None = None
     online: OnlineRunner | None = None
-    #: Judges `eve online judge --judge` can pick from. Must not need expected_output.
+    #: Judges `eac online judge --judge` can pick from. Production records
+    #: have no expected_output, so a judge that needs one returns None.
     online_judges: Sequence[Judge] = ()
 
     def __post_init__(self) -> None:
@@ -148,12 +157,28 @@ class Dataset:
         names = [judge.name for judge in self.online_judges]
         if len(names) != len(set(names)):
             raise ValueError(f"dataset {self.name!r} has duplicate online judge names")
-        bad = [judge.name for judge in self.online_judges if judge.needs_expected]
-        if bad:
-            raise ValueError(
-                f"dataset {self.name!r}: online judges need expected_output, which "
-                f"production records do not have: {', '.join(bad)}"
-            )
+        # --judge-args are keyed by judge name and always optional.
+        args_models: dict[str, Any] = {}
+        for judge in self.all_judges():
+            if judge.args_model is None:
+                continue
+            if args_models.setdefault(judge.name, judge.args_model) is not judge.args_model:
+                raise ValueError(
+                    f"dataset {self.name!r} has judges named {judge.name!r} with different "
+                    f"args models, which --judge-args can't tell apart"
+                )
+            try:
+                judge.args_model.model_validate({})
+            except Exception as exc:
+                raise ValueError(
+                    f"dataset {self.name!r}: judge {judge.name!r} needs args, but --judge-args "
+                    f"are optional, so give every field of its args_model a default ({exc})"
+                ) from None
+
+    def all_judges(self) -> list[Judge]:
+        """Every judge the dataset uses, online and offline."""
+        cases = self.offline.cases if self.offline is not None else []
+        return [*self.online_judges, *(judge for case in cases for judge in case.judges)]
 
 
 def stable_hash(value: Any) -> str:

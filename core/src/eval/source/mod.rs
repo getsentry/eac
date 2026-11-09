@@ -9,18 +9,27 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+pub enum Trigger {
+    Local,
+    PullRequest,
+    Cron,
+}
+
+#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Source {
     /// "local", or the CI event, e.g. "pull_request" or "schedule".
-    pub trigger: String, // TODO: Enum?
+    pub trigger: Trigger, // TODO: Enum?
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub actor: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub base_sha: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub branch: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sha: Option<String>,
-    // TODO: Base sha
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub pr_number: Option<u64>,
+    // TODO
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_url: Option<String>,
 }

@@ -45,7 +45,9 @@ WorkerMethod = Literal[
 class ArgsValidateParams(TypedDict):
     args: dict[str, Any]
     dataset: str
+    #: --judge-args, by judge name.
     judge_args: NotRequired[dict[str, Any]]
+    #: The online judges picked; offline runs use the cases' judges.
     judges: NotRequired[list[str]]
     mode: Mode
 
@@ -91,7 +93,7 @@ class CaseExecuteParams(TypedDict):
 
 
 class CaseExecuteResult(TypedDict):
-    #: Overrides the conversation id eve sent, if the agent used another.
+    #: Overrides the conversation id eac sent, if the agent used another.
     conversation_id: NotRequired[str | None]
     metrics: NotRequired[Metrics | None]
     #: Must be JSON-serializable: it crosses the phase boundary to judge.
@@ -104,6 +106,8 @@ class CaseJudgeParams(TypedDict):
     conversation: NotRequired[Any]
     dataset: str
     error: NotRequired[str | None]
+    #: --judge-args, by judge name.
+    judge_args: NotRequired[dict[str, Any]]
     output: dict[str, Any] | None
     seeds: NotRequired[dict[str, Handle]]
 
@@ -146,6 +150,7 @@ class Dataset(TypedDict):
     #: Validated --args, with the runner's defaults filled in.
     args: NotRequired[dict[str, Any]]
     cases: list[Case]
+    #: --judge-args, by judge name, so a re-judge uses the same ones.
     judge_args: NotRequired[dict[str, Any]]
     #: The online judges this run picked, so a re-judge uses the same ones.
     judges: NotRequired[list[str]]
@@ -162,6 +167,9 @@ class DiscoverParams(TypedDict):
 class DiscoverResult(TypedDict):
     #: The production agent the dataset exercises, for trace attribution.
     agent: NotRequired[str | None]
+    #: JSON Schema of each judge's --judge-args, by judge name, for the judges that take
+    #: any.
+    judge_args_schemas: NotRequired[dict[str, Any]]
     name: str
     #: Absent if the dataset has no offline runner.
     offline: NotRequired[OfflineInfo | None]
@@ -234,13 +242,14 @@ class OnlineFetchResult(TypedDict):
 
 class OnlineInfo(TypedDict):
     args_schema: NotRequired[Any]
-    #: Judges `eve online judge --judge` can pick from.
+    #: Judges `eac online judge --judge` can pick from.
     judges: NotRequired[list[str]]
 
 
 class OnlineJudgeParams(TypedDict):
     conversation: NotRequired[Any]
     dataset: str
+    #: --judge-args, by judge name.
     judge_args: NotRequired[dict[str, Any]]
     judges: list[str]
     record: Record
@@ -301,6 +310,8 @@ class Score(TypedDict):
 
     explanation: NotRequired[str | None]
     label: NotRequired[str | None]
+    #: What an LLM judge spent producing this score.
+    llm_judge_metrics: NotRequired[Metrics | None]
     metadata: NotRequired[dict[str, Any] | None]
     name: str
     score: NotRequired[float | None]

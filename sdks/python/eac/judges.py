@@ -4,7 +4,8 @@ import re
 
 from typing import Any, ClassVar, Sequence
 
-from eve.models import Case, Judge, Score
+from eac.judge.judge import Judge
+from eac.models import Case, Score
 
 
 def _field(output: dict[str, Any] | None, key: str) -> str:
@@ -12,29 +13,6 @@ def _field(output: dict[str, Any] | None, key: str) -> str:
         return ""
     value = output.get(key)
     return value if isinstance(value, str) else ("" if value is None else str(value))
-
-
-class Regex(Judge):
-    """Fraction of the given patterns that match a field of the output."""
-
-    name: ClassVar[str] = "regex"
-
-    def __init__(self, patterns: Sequence[str], *, field: str = "response"):
-        if not patterns:
-            raise ValueError("Regex needs at least one pattern")
-        self.patterns = [re.compile(p) for p in patterns]
-        self.field = field
-
-    def judge(self, *, case: Case, output: dict[str, Any] | None) -> Score:
-        text = _field(output, self.field)
-        matched = [p.pattern for p in self.patterns if p.search(text)]
-        missed = [p.pattern for p in self.patterns if not p.search(text)]
-        return Score(
-            name=self.name,
-            score=len(matched) / len(self.patterns),
-            explanation=None if not missed else f"no match for: {', '.join(missed)}",
-            metadata={"matched": matched, "missed": missed, "field": self.field},
-        )
 
 
 class Contains(Judge):
@@ -49,8 +27,15 @@ class Contains(Judge):
         self.field = field
         self.case_sensitive = case_sensitive
 
-    def judge(self, *, case: Case, output: dict[str, Any] | None) -> Score:
-        text = _field(output, self.field)
+    def judge(
+        self,
+        *,
+        case_output: dict[str, Any],
+        case: Case,
+        seed_results: dict[str, dict[str, Any]],
+        agent_trace: Any = None,
+    ) -> Score:
+        text = _field(case_output, self.field)
         if not self.case_sensitive:
             text = text.lower()
         wanted = [s if self.case_sensitive else s.lower() for s in self.substrings]
@@ -64,17 +49,26 @@ class Contains(Judge):
 
 
 class Equals(Judge):
-    """Exact match of a field against the case's expected_output."""
+    """Exact match of a field against the case's expected_output. Doesn't
+    apply to cases without one, like online records."""
 
     name: ClassVar[str] = "equals"
-    needs_expected: ClassVar[bool] = True
 
     def __init__(self, *, field: str = "response"):
         self.field = field
 
-    def judge(self, *, case: Case, output: dict[str, Any] | None) -> Score:
-        expected = case.expected_output.get(self.field)
-        actual = (output or {}).get(self.field)
+    def judge(
+        self,
+        *,
+        case_output: dict[str, Any],
+        case: Case,
+        seed_results: dict[str, dict[str, Any]],
+        agent_trace: Any = None,
+    ) -> Score | None:
+        if self.field not in case.expected_output:
+            return None
+        expected = case.expected_output[self.field]
+        actual = case_output.get(self.field)
         ok = expected == actual
         return Score(
             name=self.name,

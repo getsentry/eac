@@ -1,5 +1,5 @@
 {
-  "name": "eve-monorepo",
+  "name": "eac-monorepo",
   "private": true,
   "workspaces": [
     "sdks/typescript",

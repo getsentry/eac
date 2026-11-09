@@ -8,8 +8,8 @@ use chrono::{DateTime, SecondsFormat, Utc};
 use serde_json::{json, Value};
 
 use crate::eval::{
-    detect_source, report, select, ArmRef, Dataset, Discovered, Engine, Manifest, Run, Seeds,
-    Selection, Summary, Window,
+    detect_source, report, seed_id, select, ArmRef, Dataset, Discovered, Engine, Manifest, Run,
+    Seeds, Selection, Summary, Window,
 };
 use crate::schema::{Comparison, Mode, Object, OfflineInfo};
 use crate::{FailedRun, KeepSeeds, NoUpload, Project, RunArgs, RunRef, Scope, Select, ShardArgs};
@@ -94,6 +94,7 @@ pub fn catalog(scope: &Scope, output: Option<&Path>) -> Result<()> {
                     "judges": o.judges,
                     "args_schema": o.args_schema,
                 })),
+                "judge_args_schemas": d.judge_args_schemas,
             })
         })
         .collect();
@@ -131,7 +132,7 @@ pub fn teardown(project: &Project, run_ref: &RunRef) -> Result<()> {
     let seeds = run.read_seeds()?;
     if !seeds.seeds.values().any(|e| !e.cached) {
         info!(
-            "run {} has no uncached seeds; 'eve offline prune' tears down cached ones",
+            "run {} has no uncached seeds; 'eac offline prune' tears down cached ones",
             run.id
         );
         return Ok(());
@@ -193,6 +194,7 @@ pub fn compare(
     scope: &Scope,
     sel: &Select,
     base_args: Object,
+    judge_args: Object,
     meta: Vec<(String, String)>,
     keep: &KeepSeeds,
     upload: &NoUpload,
@@ -233,6 +235,7 @@ pub fn compare(
     engine.check_plugins(uploading)?;
     let run_args = RunArgs {
         args: Some(base_args),
+        judge_args: Some(judge_args),
         variant: None,
         meta,
     };
@@ -261,7 +264,7 @@ fn compare_dataset(
     }
     if let Some(arm) = comparison.arms.iter().find(|a| a.sha.is_some()) {
         bail!(
-            "{label} arm {} pins a commit, but eve compares args locally: check the commit out and run it with --variant",
+            "{label} arm {} pins a commit, but eac compares args locally: check the commit out and run it with --variant",
             arm.name
         );
     }
@@ -274,6 +277,8 @@ fn compare_dataset(
         }
     }
     let mut base = select(std::slice::from_ref(d), &selection)?.remove(0);
+    base.judge_args = run_args.judge_args.clone().unwrap_or_default();
+    check_judge_args(&base.judge_args, base.cases.iter().flat_map(|c| &c.judges))?;
     if let Some(split) = &comparison.split {
         base.cases.retain(|c| c.splits.contains(split));
         if base.cases.is_empty() {
@@ -356,12 +361,35 @@ pub fn shards(scope: &Scope, sel: &Select) -> Result<()> {
     Ok(())
 }
 
-pub fn prune(project: &Project) -> Result<()> {
+/// Tears down the cached seeds no case uses anymore, or every one with `all`.
+pub fn prune(project: &Project, all: bool) -> Result<()> {
     let mut engine = project.engine()?;
+    let used = if all {
+        None
+    } else {
+        // Every dataset, not just the ones under -C: a seed is only unused if
+        // no case anywhere needs it.
+        report::phase("discover");
+        let datasets = engine.config().datasets.clone();
+        let found = engine.discover(&datasets)?;
+        let used: HashSet<String> = found
+            .iter()
+            .flat_map(|d| {
+                d.offline
+                    .iter()
+                    .flat_map(|o| &o.cases)
+                    .flat_map(|c| &c.seeds)
+                    .filter(|s| s.cache)
+                    .map(|s| seed_id(&d.runtime, s))
+            })
+            .collect();
+        Some(used)
+    };
     report::phase("prune");
-    let removed = engine.prune()?;
+    let removed = engine.prune(used.as_ref())?;
     info!(
-        "tore down {removed} cached {}",
+        "tore down {removed} {}cached {}",
+        if all { "" } else { "unused " },
         if removed == 1 { "seed" } else { "seeds" }
     );
     Ok(())
@@ -371,7 +399,7 @@ pub fn prune(project: &Project) -> Result<()> {
 pub fn upload(project: &Project, run_ref: &RunRef) -> Result<()> {
     let mut engine = project.engine()?;
     if engine.config().upload.is_empty() {
-        bail!("no upload plugins: add `upload: <plugin>` to eve.yml");
+        bail!("no upload plugins: add `upload: <plugin>` to eac.yml");
     }
     let (run, m) = run_ref.open(&engine)?;
     let summary = run.read_summary()?;
@@ -401,7 +429,6 @@ pub struct OnlineWindow {
 pub fn online_judge(
     scope: &Scope,
     judges: &[String],
-    judge_args: Object,
     window: &OnlineWindow,
     run_args: &RunArgs,
     upload: &NoUpload,
@@ -413,7 +440,7 @@ pub fn online_judge(
         bail!("--limit must be at least 1, got {}", window.limit);
     }
     if judges.is_empty() {
-        bail!("--judge is required; 'eve list' shows each dataset's online judges");
+        bail!("--judge is required; 'eac list' shows each dataset's online judges");
     }
     let mut picked: Vec<String> = Vec::new();
     for name in judges {
@@ -439,6 +466,8 @@ pub fn online_judge(
     let found = scope.discover(&mut engine)?;
     engine.check_plugins(uploading)?;
     let args = run_args.args.clone().unwrap_or_default();
+    let judge_args = run_args.judge_args.clone().unwrap_or_default();
+    check_judge_args(&judge_args, &picked)?;
     let mut datasets = Vec::new();
     for d in &found {
         let Some(online) = &d.online else {
@@ -524,7 +553,15 @@ fn start_run(
         );
     }
     let args = run_args.args.clone().unwrap_or_default();
+    let judge_args = run_args.judge_args.clone().unwrap_or_default();
+    check_judge_args(
+        &judge_args,
+        datasets
+            .iter()
+            .flat_map(|d| d.cases.iter().flat_map(|c| &c.judges)),
+    )?;
     for d in &mut datasets {
+        d.judge_args = judge_args.clone();
         engine.validate_args(d, Mode::Offline, &args)?;
     }
 
@@ -578,6 +615,35 @@ fn judge_run(engine: &mut Engine, run: &Run, m: &Manifest, uploading: bool) -> R
         engine.upload(run, m, &summary, &results)?;
     }
     Ok(summary)
+}
+
+/// Fails on --judge-args for a judge none of the run's datasets use. Each
+/// dataset's SDK only checks the args for its own judges, so a misspelled
+/// name would otherwise be ignored.
+fn check_judge_args<'a>(
+    judge_args: &Object,
+    judges: impl IntoIterator<Item = &'a String>,
+) -> Result<()> {
+    let used: HashSet<&str> = judges.into_iter().map(String::as_str).collect();
+    let unknown: Vec<&str> = judge_args
+        .keys()
+        .map(String::as_str)
+        .filter(|name| !used.contains(name))
+        .collect();
+    if !unknown.is_empty() {
+        let mut used: Vec<&str> = used.into_iter().collect();
+        used.sort_unstable();
+        let used = if used.is_empty() {
+            "(none)".to_string()
+        } else {
+            used.join(", ")
+        };
+        bail!(
+            "--judge-args names {}, but no judge in this run is called that; its judges: {used}",
+            unknown.join(", ")
+        );
+    }
+    Ok(())
 }
 
 /// Offline runs fail on any non-pass; online runs never fail.

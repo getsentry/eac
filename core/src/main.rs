@@ -20,9 +20,9 @@ static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
 #[derive(Parser)]
 #[command(
-    name = "eve",
+    name = "eac",
     about = "Run evals defined in code",
-    after_help = "exit codes: 0 all passed, 1 failures or errors, 2 eve itself failed"
+    after_help = "exit codes: 0 all passed, 1 failures or errors, 2 eac itself failed"
 )]
 struct Cli {
     #[command(subcommand)]
@@ -31,7 +31,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Command {
-    /// Show the datasets and cases eve can see
+    /// Show the datasets and cases eac can see
     List {
         #[command(flatten)]
         scope: Scope,
@@ -52,7 +52,7 @@ enum Command {
     /// Score records fetched from production
     #[command(subcommand)]
     Online(Online),
-    /// Upload a judged run with the plugins under `upload` in eve.yml
+    /// Upload a judged run with the plugins under `upload` in eac.yml
     Upload {
         #[command(flatten)]
         project: Project,
@@ -124,6 +124,9 @@ enum Offline {
         /// Args every arm starts from; each arm's own args override them
         #[arg(long, value_name = "JSON", value_parser = commands::parse_object)]
         args: Option<Object>,
+        /// JSON args for the judges, by judge name, for every arm
+        #[arg(long, value_name = "JSON", value_parser = commands::parse_object)]
+        judge_args: Option<Object>,
         #[arg(long = "meta", value_name = "KEY=VALUE", value_parser = commands::parse_meta)]
         meta: Vec<(String, String)>,
         #[command(flatten)]
@@ -138,10 +141,14 @@ enum Offline {
         #[command(flatten)]
         select: Select,
     },
-    /// Tear down every cached seed and empty the seed cache
+    /// Tear down cached seeds that no case uses anymore, from the seed cache
+    /// and the seed store
     Prune {
         #[command(flatten)]
         project: Project,
+        /// Tear down every cached seed instead
+        #[arg(long)]
+        all: bool,
     },
 }
 
@@ -155,9 +162,6 @@ enum Online {
         /// (required, repeatable)
         #[arg(long = "judge", visible_alias = "judges", value_name = "NAME")]
         judges: Vec<String>,
-        /// JSON settings for the judges, e.g. an LLM judge's rubric
-        #[arg(long, value_name = "JSON", value_parser = commands::parse_object)]
-        judge_args: Option<Object>,
         /// How far back from --window-end to fetch records, e.g. 30m, 24h
         #[arg(long, visible_alias = "lookback", value_name = "DURATION", default_value = "1h", value_parser = commands::parse_duration)]
         since: Duration,
@@ -176,7 +180,7 @@ enum Online {
 
 #[derive(Args)]
 struct Project {
-    /// Directory to resolve eve.yml from; below the root, it also picks the
+    /// Directory to resolve eac.yml from; below the root, it also picks the
     /// datasets under it
     #[arg(short = 'C', value_name = "DIR", default_value = ".")]
     dir: PathBuf,
@@ -216,6 +220,10 @@ struct RunArgs {
     /// JSON args for the runner, checked by the dataset's SDK
     #[arg(long, value_name = "JSON", value_parser = commands::parse_object)]
     args: Option<Object>,
+    /// JSON args for the judges, by judge name, e.g.
+    /// '{"llm_judge": {"rubric_file": "rubric.md"}}'
+    #[arg(long, value_name = "JSON", value_parser = commands::parse_object)]
+    judge_args: Option<Object>,
     /// Label telling this run apart from others at the same commit
     #[arg(long)]
     variant: Option<String>,
@@ -246,7 +254,7 @@ struct NoUpload {
 }
 
 impl Project {
-    /// Loads eve.yml and starts an engine, which closes its workers on drop.
+    /// Loads eac.yml and starts an engine, which closes its workers on drop.
     fn engine(&self) -> Result<Engine> {
         Ok(Engine::new(Config::load(&self.dir)?, &INTERRUPTED))
     }
@@ -358,6 +366,7 @@ fn dispatch(command: Command) -> Result<()> {
             scope,
             select,
             args,
+            judge_args,
             meta,
             keep,
             upload,
@@ -366,16 +375,16 @@ fn dispatch(command: Command) -> Result<()> {
             &scope,
             &select,
             args.unwrap_or_default(),
+            judge_args.unwrap_or_default(),
             meta,
             &keep,
             &upload,
         ),
         Command::Offline(Offline::Shards { scope, select }) => commands::shards(&scope, &select),
-        Command::Offline(Offline::Prune { project }) => commands::prune(&project),
+        Command::Offline(Offline::Prune { project, all }) => commands::prune(&project, all),
         Command::Online(Online::Judge {
             scope,
             judges,
-            judge_args,
             since,
             window_end,
             limit,
@@ -387,14 +396,7 @@ fn dispatch(command: Command) -> Result<()> {
                 end: window_end,
                 limit,
             };
-            commands::online_judge(
-                &scope,
-                &judges,
-                judge_args.unwrap_or_default(),
-                &window,
-                &run_args,
-                &upload,
-            )
+            commands::online_judge(&scope, &judges, &window, &run_args, &upload)
         }
     }
 }

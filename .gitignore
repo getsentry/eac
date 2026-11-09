@@ -1,5 +1,5 @@
-# Runs and the seed cache, under `artifacts:` in each eve.yml
-.eve/
+# Runs and the seed cache, under `artifacts:` in each eac.yml
+.eac/
 
 # Build (the TS SDK's tsc output, Python sdists and wheels). core/.gitignore
 # covers Rust's target/.

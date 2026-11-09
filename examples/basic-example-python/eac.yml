@@ -1,7 +1,8 @@
-artifacts: .eve
+artifacts: .eac
 
 datasets:
   - name: basic_example_python
+    runtime: python
     path: dataset.py
 
 # Only needed inside this repo, where the SDK isn't installed.

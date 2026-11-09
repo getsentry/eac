@@ -1,5 +1,5 @@
-//! Runs the eve binary against tests/fixtures/project, whose stand-in worker
-//! and plugin log every call they get, and checks what eve sent and wrote.
+//! Runs the eac binary against tests/fixtures/project, whose stand-in worker
+//! and plugin log every call they get, and checks what eac sent and wrote.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -11,7 +11,7 @@ const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/proje
 
 const BASE: &str = r#"
 datasets:
-  - {name: chat, path: evals/chat_eval.py}
+  - {name: chat, runtime: python, path: evals/chat_eval.py}
 runtimes:
   python:
     command: [python3]
@@ -70,10 +70,10 @@ impl Ran {
 }
 
 impl Project {
-    fn new(eve_yml: &str) -> Project {
+    fn new(eac_yml: &str) -> Project {
         let dir = tempfile::tempdir().unwrap();
         copy_dir(Path::new(FIXTURE), dir.path());
-        fs::write(dir.path().join("eve.yml"), eve_yml).unwrap();
+        fs::write(dir.path().join("eac.yml"), eac_yml).unwrap();
         Project { dir }
     }
 
@@ -81,16 +81,16 @@ impl Project {
         self.dir.path().join(rel)
     }
 
-    fn eve(&self, args: &[&str]) -> Ran {
-        self.eve_in(".", args)
+    fn eac(&self, args: &[&str]) -> Ran {
+        self.eac_in(".", args)
     }
 
-    fn eve_in(&self, dir: &str, args: &[&str]) -> Ran {
-        let out = Command::new(env!("CARGO_BIN_EXE_eve"))
+    fn eac_in(&self, dir: &str, args: &[&str]) -> Ran {
+        let out = Command::new(env!("CARGO_BIN_EXE_eac"))
             .args(args)
             .current_dir(self.path(dir))
             .env("NO_COLOR", "1")
-            .env_remove("EVE_PYTHON")
+            .env_remove("EAC_PYTHON")
             .env_remove("PYTHONPATH")
             .env_remove("GITHUB_ACTIONS")
             .output()
@@ -128,7 +128,7 @@ impl Project {
     }
 
     fn runs(&self) -> Vec<PathBuf> {
-        let Ok(entries) = fs::read_dir(self.path(".eve/runs")) else {
+        let Ok(entries) = fs::read_dir(self.path(".eac/runs")) else {
             return vec![];
         };
         let mut runs: Vec<PathBuf> = entries.flatten().map(|e| e.path()).collect();
@@ -170,7 +170,7 @@ fn scenarios(results: &Value) -> Vec<&str> {
 #[test]
 fn execute_writes_results_and_fails_on_a_wrong_case() {
     let p = Project::new(BASE);
-    p.eve(&["offline", "execute"]).code(1).says("1 failed");
+    p.eac(&["offline", "execute"]).code(1).says("1 failed");
 
     let results = p.json(&p.latest().join("results/chat.json"));
     // Disabled cases stay out of a bare run.
@@ -202,7 +202,7 @@ fn execute_writes_results_and_fails_on_a_wrong_case() {
     assert_eq!(judged[1]["seeds"], json!(["project", "scratch"]));
     // The uncached seed went with the run; the cached one stays for the next.
     assert_eq!(names(&p.events("seed_teardown"), "name"), ["scratch"]);
-    let cache = p.json(&p.path(".eve/seed-cache.json"));
+    let cache = p.json(&p.path(".eac/seed-cache.json"));
     assert!(cache["seeds"]["python:project-1"].is_object());
     assert!(cache["seeds"].get("python:scratch-1").is_none());
 }
@@ -210,13 +210,13 @@ fn execute_writes_results_and_fails_on_a_wrong_case() {
 #[test]
 fn phases_run_separately() {
     let p = Project::new(BASE);
-    let seeded = p.eve(&["offline", "seed", "--case", "wrong"]);
+    let seeded = p.eac(&["offline", "seed", "--case", "wrong"]);
     seeded.code(0);
     let id = seeded.stdout.trim().to_string();
-    p.eve(&["offline", "run", "--run", &id]).code(0);
-    p.eve(&["offline", "judge", "--run", &id]).code(1);
+    p.eac(&["offline", "run", "--run", &id]).code(0);
+    p.eac(&["offline", "judge", "--run", &id]).code(1);
     assert!(p.events("seed_teardown").is_empty());
-    p.eve(&["offline", "seed", "--teardown", "--run", &id])
+    p.eac(&["offline", "seed", "--teardown", "--run", &id])
         .code(0);
     assert_eq!(names(&p.events("seed_teardown"), "name"), ["scratch"]);
 }
@@ -224,41 +224,69 @@ fn phases_run_separately() {
 #[test]
 fn cached_seeds_are_reused_until_pruned() {
     let p = Project::new(BASE);
-    p.eve(&["offline", "execute", "--split", "smoke"]).code(0);
-    p.eve(&["offline", "execute", "--split", "smoke"])
+    p.eac(&["offline", "execute", "--split", "smoke"]).code(0);
+    p.eac(&["offline", "execute", "--split", "smoke"])
         .code(0)
         .says("project (project-) cached");
     assert_eq!(p.events("seed_setup").len(), 1);
 
-    p.eve(&["offline", "prune"])
+    // A case still uses it, so only --all tears it down.
+    p.eac(&["offline", "prune"])
+        .code(0)
+        .says("tore down 0 unused cached seeds");
+    assert!(p.events("seed_teardown").is_empty());
+    p.eac(&["offline", "prune", "--all"])
         .code(0)
         .says("tore down 1 cached seed");
     assert_eq!(names(&p.events("seed_teardown"), "name"), ["project"]);
-    assert_eq!(p.json(&p.path(".eve/seed-cache.json"))["seeds"], json!({}));
+    assert_eq!(p.json(&p.path(".eac/seed-cache.json"))["seeds"], json!({}));
+}
+
+#[test]
+fn prune_tears_down_seeds_no_case_uses_from_the_cache_and_store() {
+    let p = Project::new(&format!("{BASE}{PLUGINS}"));
+    p.eac(&["offline", "execute", "--split", "smoke"]).code(0);
+    assert_eq!(p.calls("seed_store.put").len(), 1);
+
+    // The project seed's key changes, so the cached one is no longer used.
+    let dataset = p.path("evals/chat_eval.py");
+    let source = fs::read_to_string(&dataset).unwrap();
+    fs::write(&dataset, source.replace("project-1", "project-2")).unwrap();
+
+    p.eac(&["offline", "prune"])
+        .code(0)
+        .says("tore down 1 unused cached seed");
+    assert_eq!(names(&p.events("seed_teardown"), "name"), ["project"]);
+    assert_eq!(p.calls("seed_store.list").len(), 1);
+    let deleted = p.calls("seed_store.delete");
+    assert_eq!(deleted[0]["params"]["dataset"], "chat");
+    assert_eq!(deleted[0]["params"]["seed"]["key"], "project-1");
+    assert_eq!(p.json(&p.path(".eac/seed-cache.json"))["seeds"], json!({}));
+    assert_eq!(p.json(&p.path("store.json")), json!({}));
 }
 
 #[test]
 fn selection_checks_names_and_shards_round_robin() {
     let p = Project::new(BASE);
-    let listed = p.eve(&["list", "--split", "smoke"]);
+    let listed = p.eac(&["list", "--split", "smoke"]);
     listed
         .code(0)
         .says("chat/greets  [smoke]")
         .says("chat/slow  [smoke]  (disabled)");
     assert!(!listed.stderr.contains("chat/wrong"));
 
-    p.eve(&["offline", "execute", "--case", "smoke"])
+    p.eac(&["offline", "execute", "--case", "smoke"])
         .code(2)
         .says("unknown case smoke; available: greets, remote, slow, wrong");
 
     // Two enabled cases at one per shard.
-    assert_eq!(p.eve(&["offline", "shards"]).stdout.trim(), "2");
-    p.eve(&["offline", "execute", "--shard-index", "1"]).code(1);
+    assert_eq!(p.eac(&["offline", "shards"]).stdout.trim(), "2");
+    p.eac(&["offline", "execute", "--shard-index", "1"]).code(1);
     assert_eq!(
         scenarios(&p.json(&p.latest().join("results/chat.json"))),
         ["wrong"]
     );
-    p.eve(&["offline", "execute", "--shard-index", "2"])
+    p.eac(&["offline", "execute", "--shard-index", "2"])
         .code(2)
         .says("out of range");
 }
@@ -266,9 +294,9 @@ fn selection_checks_names_and_shards_round_robin() {
 #[test]
 fn invalid_args_fail_before_anything_is_set_up() {
     let p = Project::new(BASE);
-    p.eve(&["offline", "execute", "--args", r#"{"temperature": 1}"#])
+    p.eac(&["offline", "execute", "--args", r#"{"temperature": 1}"#])
         .code(2)
-        .says("invalid --args for chat: ValueError: unknown args: temperature");
+        .says("invalid --args or --judge-args for chat: ValueError: unknown args: temperature");
     assert!(p.runs().is_empty());
     assert!(p.events("seed_setup").is_empty());
 }
@@ -284,7 +312,7 @@ fn args_variant_and_metadata_reach_the_runner_and_results() {
         "--meta",
         "team=evals",
     ];
-    p.eve(&[&["offline", "execute", "--split", "smoke"][..], &args].concat())
+    p.eac(&[&["offline", "execute", "--split", "smoke"][..], &args].concat())
         .code(0);
 
     assert!(p
@@ -300,7 +328,7 @@ fn args_variant_and_metadata_reach_the_runner_and_results() {
 #[test]
 fn plugins_set_up_seeds_fetch_traces_and_upload() {
     let p = Project::new(&format!("{BASE}{PLUGINS}"));
-    p.eve(&["offline", "execute", "--split", "plugin"])
+    p.eac(&["offline", "execute", "--split", "plugin"])
         .code(0)
         .says("recorder: https://evals.example/runs/");
 
@@ -340,18 +368,18 @@ fn plugins_set_up_seeds_fetch_traces_and_upload() {
     assert_eq!(p.calls("run.upload")[0]["config"], json!({"label": "test"}));
 
     // A re-judge reads the saved trace rather than fetching it again.
-    p.eve(&["offline", "judge", "--no-upload"]).code(0);
+    p.eac(&["offline", "judge", "--no-upload"]).code(0);
     assert_eq!(p.calls("trace.fetch").len(), 1);
     assert_eq!(p.calls("run.upload").len(), 1);
 
     // With no local cache, the seed comes from the store.
-    fs::remove_file(p.path(".eve/seed-cache.json")).unwrap();
-    p.eve(&["offline", "execute", "--split", "plugin", "--no-upload"])
+    fs::remove_file(p.path(".eac/seed-cache.json")).unwrap();
+    p.eac(&["offline", "execute", "--split", "plugin", "--no-upload"])
         .code(0)
         .says("from the seed store");
     assert_eq!(p.calls("seed.setup").len(), 1);
 
-    p.eve(&["upload"]).code(0);
+    p.eac(&["upload"]).code(0);
     assert_eq!(p.calls("run.upload").len(), 2);
 }
 
@@ -361,7 +389,7 @@ fn a_plugin_missing_a_capability_fails_before_running() {
         "{BASE}plugins:\n  recorder:\n    command: [python3, plugins/recorder.py]\n    config: {{capabilities: [seeds]}}\ntraces: recorder\n"
     );
     let p = Project::new(&yml);
-    p.eve(&["offline", "execute", "--split", "smoke"])
+    p.eac(&["offline", "execute", "--split", "smoke"])
         .code(2)
         .says("recorder plugin doesn't provide traces; it declares seeds");
     assert!(p.events("execute").is_empty());
@@ -370,7 +398,7 @@ fn a_plugin_missing_a_capability_fails_before_running() {
 #[test]
 fn compare_runs_each_arm_with_its_args() {
     let p = Project::new(BASE);
-    p.eve(&["offline", "compare", "models", "--split", "smoke"])
+    p.eac(&["offline", "compare", "models", "--split", "smoke"])
         .code(0)
         .says("COMPARE CHAT.MODELS");
 
@@ -389,9 +417,27 @@ fn compare_runs_each_arm_with_its_args() {
     // The cached seed was set up once and shared by both arms.
     assert_eq!(p.events("seed_setup").len(), 1);
 
-    p.eve(&["offline", "compare", "nope"])
+    p.eac(&["offline", "compare", "nope"])
         .code(2)
         .says("available: chat.models");
+}
+
+#[test]
+fn judge_args_must_name_a_judge_in_the_run() {
+    let p = Project::new(BASE);
+    let args = [
+        "online",
+        "judge",
+        "--judge",
+        "polite",
+        "--judge-args",
+        r#"{"politeness": {"strict": true}}"#,
+        "--no-upload",
+    ];
+    p.eac(&args)
+        .code(2)
+        .says("--judge-args names politeness")
+        .says("its judges: polite");
 }
 
 #[test]
@@ -405,7 +451,7 @@ fn online_judge_fetches_the_window_with_judge_args() {
         "--judge",
         "polite",
         "--judge-args",
-        r#"{"strict": true}"#,
+        r#"{"polite": {"strict": true}}"#,
         "--since",
         "2h",
         "--window-end",
@@ -414,7 +460,7 @@ fn online_judge_fetches_the_window_with_judge_args() {
         "5",
         "--no-upload",
     ];
-    p.eve(&args).code(0).says("polite").says("0.5");
+    p.eac(&args).code(0).says("polite").says("0.5");
 
     let fetched = &p.events("fetch")[0];
     assert_eq!(fetched["since"], "2026-10-31T10:00:00Z");
@@ -424,7 +470,7 @@ fn online_judge_fetches_the_window_with_judge_args() {
     assert!(p
         .events("online_judge")
         .iter()
-        .all(|e| e["judge_args"] == json!({"strict": true})));
+        .all(|e| e["judge_args"] == json!({"polite": {"strict": true}})));
 
     let results = p.json(&p.latest().join("results/chat.json"));
     assert_eq!(scenarios(&results), ["trace_0", "trace_1"]);
@@ -437,34 +483,34 @@ fn online_judge_fetches_the_window_with_judge_args() {
     assert_eq!(results["scenarios"][1]["otel_metrics"]["total_tokens"], 0.0);
     assert!(p.calls("run.upload").is_empty());
 
-    p.eve(&["online", "judge", "--judge", "rude"])
+    p.eac(&["online", "judge", "--judge", "rude"])
         .code(2)
         .says("has no online judge rude");
 }
 
 #[test]
-fn datasets_are_picked_by_name_or_the_directory_eve_runs_in() {
+fn datasets_are_picked_by_name_or_the_directory_eac_runs_in() {
     let p = Project::new(
-        "datasets:\n  - {name: chat, path: evals/chat_eval.py}\n  - {name: more, path: more/more_eval.py}\nruntimes:\n  python:\n    command: [python3]\n",
+        "datasets:\n  - {name: chat, runtime: python, path: evals/chat_eval.py}\n  - {name: more, runtime: python, path: more/more_eval.py}\nruntimes:\n  python:\n    command: [python3]\n",
     );
     fs::create_dir_all(p.path("more")).unwrap();
     fs::write(p.path("more/more_eval.py"), MORE).unwrap();
 
-    p.eve(&["list"])
+    p.eac(&["list"])
         .code(0)
         .says("chat/greets")
         .says("more/greets");
-    let scoped = p.eve_in("more", &["list"]);
+    let scoped = p.eac_in("more", &["list"]);
     scoped.code(0).says("more/greets");
     assert!(!scoped.stderr.contains("chat/"));
-    let named = p.eve(&["list", "--dataset", "more"]);
+    let named = p.eac(&["list", "--dataset", "more"]);
     named.code(0).says("more/greets");
     assert!(!named.stderr.contains("chat/"));
-    p.eve(&["list", "--dataset", "nope"])
+    p.eac(&["list", "--dataset", "nope"])
         .code(2)
         .says("unknown dataset \"nope\"; try one of: chat, more");
 
-    let ran = p.eve(&["catalog"]);
+    let ran = p.eac(&["catalog"]);
     ran.code(0);
     let catalog: Value = serde_json::from_str(&ran.stdout).unwrap();
     let entries = catalog.as_array().unwrap();
@@ -480,9 +526,9 @@ fn datasets_are_picked_by_name_or_the_directory_eve_runs_in() {
 }
 
 #[test]
-fn a_dataset_file_must_define_the_name_eve_yml_gives_it() {
+fn a_dataset_file_must_define_the_name_eac_yml_gives_it() {
     let p = Project::new(&BASE.replace("name: chat", "name: talk"));
-    p.eve(&["list"]).code(2).says(
-        "evals/chat_eval.py defines a dataset named \"chat\", but eve.yml names it \"talk\"",
+    p.eac(&["list"]).code(2).says(
+        "evals/chat_eval.py defines a dataset named \"chat\", but eac.yml names it \"talk\"",
     );
 }

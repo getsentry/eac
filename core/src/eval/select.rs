@@ -142,6 +142,7 @@ mod tests {
                 ..Default::default()
             }),
             online: None,
+            judge_args_schemas: Default::default(),
         }]
     }
 

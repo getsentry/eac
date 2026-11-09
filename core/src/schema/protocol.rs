@@ -212,6 +212,9 @@ pub struct Score {
     pub explanation: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Object>,
+    /// What an LLM judge spent producing this score.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub llm_judge_metrics: Option<Metrics>,
 }
 
 /// LLM usage for one case, reported by the runner or derived from its trace.
@@ -298,6 +301,10 @@ pub struct DiscoverResult {
     /// Absent if the dataset has no online runner.
     #[serde(default)]
     pub online: Option<OnlineInfo>,
+    /// JSON Schema of each judge's --judge-args, by judge name, for the
+    /// judges that take any.
+    #[serde(default, deserialize_with = "nullable")]
+    pub judge_args_schemas: BTreeMap<String, Value>,
 }
 
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
@@ -315,7 +322,7 @@ pub struct OfflineInfo {
 
 #[derive(Clone, Debug, Default, Deserialize, JsonSchema)]
 pub struct OnlineInfo {
-    /// Judges `eve online judge --judge` can pick from.
+    /// Judges `eac online judge --judge` can pick from.
     #[serde(default, deserialize_with = "nullable")]
     pub judges: Vec<String>,
     #[serde(default)]
@@ -334,8 +341,10 @@ pub struct ArgsValidateParams<'a> {
     pub dataset: &'a str,
     pub mode: Mode,
     pub args: &'a Object,
+    /// The online judges picked; offline runs use the cases' judges.
     #[serde(skip_serializing_if = "no_strings")]
     pub judges: &'a [String],
+    /// --judge-args, by judge name.
     #[serde(skip_serializing_if = "no_object")]
     pub judge_args: &'a Object,
 }
@@ -371,6 +380,8 @@ pub struct SeedTeardownParams<'a> {
 /// For seed_store.get, .put (with a handle) and .delete.
 #[derive(Serialize, JsonSchema)]
 pub struct SeedStoreParams<'a> {
+    /// The dataset's name in eac.yml.
+    pub dataset: &'a str,
     pub seed: &'a Seed,
     #[serde(skip_serializing_if = "Option::is_none")]
     #[schemars(with = "Option<HandleSchema>")]
@@ -382,6 +393,28 @@ pub struct SeedStoreGetResult {
     #[serde(default)]
     #[schemars(with = "Option<HandleSchema>")]
     pub handle: Option<Handle>,
+}
+
+/// seed_store.list takes no params.
+#[derive(Serialize, JsonSchema)]
+pub struct SeedStoreListParams {}
+
+#[derive(Default, Deserialize, JsonSchema)]
+pub struct SeedStoreListResult {
+    /// Every seed in the store.
+    #[serde(default, deserialize_with = "nullable")]
+    pub seeds: Vec<StoredSeed>,
+}
+
+/// A seed in the seed store.
+#[derive(Deserialize, JsonSchema)]
+pub struct StoredSeed {
+    /// The dataset's name in eac.yml.
+    pub dataset: String,
+    pub seed: Seed,
+    #[serde(default, deserialize_with = "nullable")]
+    #[schemars(with = "HandleSchema")]
+    pub handle: Handle,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -403,7 +436,7 @@ pub struct CaseExecuteResult {
     /// Must be JSON-serializable: it crosses the phase boundary to judge.
     #[serde(default)]
     pub output: Option<Object>,
-    /// Overrides the conversation id eve sent, if the agent used another.
+    /// Overrides the conversation id eac sent, if the agent used another.
     #[serde(default)]
     pub conversation_id: Option<String>,
     #[serde(default)]
@@ -423,6 +456,9 @@ pub struct CaseJudgeParams<'a> {
     /// The agent trace from the traces plugin.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub conversation: Option<&'a Value>,
+    /// --judge-args, by judge name.
+    #[serde(skip_serializing_if = "no_object")]
+    pub judge_args: &'a Object,
 }
 
 /// Also what online.judge returns.
@@ -454,6 +490,7 @@ pub struct OnlineJudgeParams<'a> {
     pub dataset: &'a str,
     pub record: Record,
     pub judges: &'a [String],
+    /// --judge-args, by judge name.
     #[serde(skip_serializing_if = "no_object")]
     pub judge_args: &'a Object,
     #[serde(skip_serializing_if = "Option::is_none")]

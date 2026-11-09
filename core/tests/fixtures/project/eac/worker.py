@@ -1,4 +1,4 @@
-"""A stand-in SDK worker for eve's integration tests.
+"""A stand-in SDK worker for eac's integration tests.
 
 It speaks protocol v1 over fd 3 / fd 4 and hands each method to a function of
 the same purpose in the dataset file, so the tests control behavior from there.

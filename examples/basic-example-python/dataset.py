@@ -9,7 +9,7 @@ from __future__ import annotations
 from datetime import datetime
 from typing import Any
 
-from eve import Case, Context, Dataset, OfflineRunner, OnlineRunner, Record, Seed, judges, stable_hash
+from eac import Case, Context, Dataset, OfflineRunner, OnlineRunner, Record, Seed, judges, stable_hash
 
 
 class FakeProject(Seed):
@@ -32,7 +32,7 @@ class FakeProject(Seed):
             "dsn": f"https://abc123@o0.ingest.sentry.io/{self.slug}",
         }
 
-    def teardown(self, handle: dict[str, Any]) -> None:
+    def cleanup(self, handle: dict[str, Any]) -> None:
         print(f"deleting project {handle['slug']}")
 
 
@@ -51,8 +51,15 @@ class CalledTool(judges.Judge):
     def __init__(self, tool: str):
         self.tool = tool
 
-    def judge(self, *, case: Case, output: dict[str, Any] | None) -> judges.Score:
-        called = (output or {}).get("tool_calls") or []
+    def judge(
+        self,
+        *,
+        case_output: dict[str, Any],
+        case: Case,
+        seed_results: dict[str, dict[str, Any]],
+        agent_trace: Any = None,
+    ) -> judges.Score:
+        called = case_output.get("tool_calls") or []
         ok = self.tool in called
         return judges.Score(
             name=self.name,

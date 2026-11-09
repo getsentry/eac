@@ -1,4 +1,4 @@
-"""A stand-in plugin for eve's integration tests.
+"""A stand-in plugin for eac's integration tests.
 
 It provides every capability (or those listed in its config's
 "capabilities") and logs each call to plugin-log.jsonl in the project root.
@@ -8,7 +8,7 @@ Its seed store is store.json; uploads land in uploads/<run id>.json.
 import json
 import os
 
-CONFIG = json.loads(os.environ["EVE_PLUGIN_CONFIG"])
+CONFIG = json.loads(os.environ["EAC_PLUGIN_CONFIG"])
 STORE = "store.json"
 
 
@@ -35,12 +35,14 @@ def handle(method, p):
         return {"handle": {"slug": p["seed"]["params"]["slug"], "remote": True}}
     if method == "seed.teardown":
         return {}
+    if method == "seed_store.list":
+        return {"seeds": list(store().values())}
     if method.startswith("seed_store."):
         data, key = store(), p["seed"]["key"]
         if method == "seed_store.get":
-            return {"handle": data.get(key)}
+            return {"handle": data.get(key, {}).get("handle")}
         if method == "seed_store.put":
-            data[key] = p["handle"]
+            data[key] = {"dataset": p["dataset"], "seed": p["seed"], "handle": p["handle"]}
         else:
             data.pop(key, None)
         save(data)

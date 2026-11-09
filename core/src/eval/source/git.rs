@@ -1,10 +1,9 @@
-//! A local run: the checked-out branch and commit.
-
 use std::path::Path;
 use std::process::{Command, Stdio};
 
 use super::{env, Source};
 
+// TODO: Don't assume local
 pub fn detect(root: &Path) -> Source {
     Source {
         trigger: "local".to_string(),
@@ -25,6 +24,7 @@ fn git(root: &Path, args: &[&str]) -> Option<String> {
         .stderr(Stdio::null())
         .output()
         .ok()?;
+
     let value = String::from_utf8(out.stdout).ok()?.trim().to_string();
     (out.status.success() && !value.is_empty()).then_some(value)
 }

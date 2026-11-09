@@ -7,18 +7,19 @@ use anyhow::{anyhow, bail, Context, Result};
 use serde::Deserialize;
 use serde_json::Value;
 
-pub const CONFIG_FILE: &str = "eve.yml";
+pub const CONFIG_FILE: &str = "eac.yml";
 
-const RUNTIMES: &[&str] = &["python", "typescript"];
+/// The runtimes a dataset can declare. Python only, to start.
+const RUNTIMES: &[&str] = &["python"];
 
 #[derive(Clone, Debug)]
 pub struct Config {
-    /// The directory eve.yml was found in; paths resolve against it.
+    /// The directory eac.yml was found in; paths resolve against it.
     pub root: PathBuf,
     pub artifacts: PathBuf,
-    /// The datasets eve.yml defines, in its order.
+    /// The datasets eac.yml defines, in its order.
     pub datasets: Vec<DatasetDefinition>,
-    /// The directory eve was pointed at, when it is below root: commands
+    /// The directory eac was pointed at, when it is below root: commands
     /// default to the datasets under it.
     pub scope: Option<PathBuf>,
     pub runtimes: BTreeMap<String, Runtime>,
@@ -31,22 +32,23 @@ pub struct Config {
     pub seed_store: Option<String>,
 }
 
-/// A dataset under `datasets` in eve.yml.
+/// A dataset under `datasets` in eac.yml.
 #[derive(Clone, Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DatasetDefinition {
     /// What --dataset picks it by. The file must define a dataset of the
     /// same name.
     pub name: String,
-    /// The file that defines it, relative to eve.yml. Its extension picks
-    /// the runtime.
+    /// The SDK worker that runs it, one of RUNTIMES.
+    pub runtime: String,
+    /// The file that defines it, relative to eac.yml.
     pub path: String,
 }
 
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Runtime {
-    /// The interpreter and any arguments before eve's worker arguments, e.g.
+    /// The interpreter and any arguments before eac's worker arguments, e.g.
     /// [uv, run, python].
     #[serde(default)]
     pub command: Vec<String>,
@@ -60,7 +62,7 @@ pub struct Plugin {
     pub command: Vec<String>,
     #[serde(default)]
     pub env: BTreeMap<String, String>,
-    /// Passed to the plugin as JSON in EVE_PLUGIN_CONFIG.
+    /// Passed to the plugin as JSON in EAC_PLUGIN_CONFIG.
     #[serde(default)]
     pub config: Value,
 }
@@ -88,21 +90,8 @@ enum Names {
     Many(Vec<String>),
 }
 
-/// Infers a dataset's worker from its file extension.
-pub fn runtime_for(path: &str) -> Result<&'static str> {
-    let ext = Path::new(path)
-        .extension()
-        .map(|e| e.to_string_lossy().to_lowercase())
-        .unwrap_or_default();
-    match ext.as_str() {
-        "py" => Ok("python"),
-        "ts" | "mts" | "js" | "mjs" => Ok("typescript"),
-        _ => bail!("cannot infer runtime for {path:?}: expected a .py or .ts dataset file"),
-    }
-}
-
 impl Config {
-    /// Finds eve.yml in dir or the nearest parent.
+    /// Finds eac.yml in dir or the nearest parent.
     pub fn load(dir: &Path) -> Result<Config> {
         let start = clean(&std::path::absolute(dir)?);
         let mut search = start.as_path();
@@ -126,8 +115,8 @@ impl Config {
         } else {
             serde_yaml::from_str(&raw).with_context(|| path.display().to_string())?
         };
-        let root = path.parent().expect("eve.yml has a parent").to_path_buf();
-        let artifacts = clean(&root.join(file.artifacts.as_deref().unwrap_or(".eve")));
+        let root = path.parent().expect("eac.yml has a parent").to_path_buf();
+        let artifacts = clean(&root.join(file.artifacts.as_deref().unwrap_or(".eac")));
 
         if let Some(name) = file
             .runtimes
@@ -209,25 +198,18 @@ impl Config {
         Ok(out)
     }
 
-    /// The command that starts runtime's SDK worker. EVE_PYTHON / EVE_NODE
-    /// override the interpreter, then eve.yml's runtimes, then the defaults.
+    /// The command that starts runtime's SDK worker. EAC_PYTHON overrides the
+    /// interpreter, then eac.yml's runtimes, then the defaults.
     pub fn worker_command(&self, runtime: &str) -> Result<Command> {
         let configured = self.runtimes.get(runtime).cloned().unwrap_or_default();
         let configured_command = Some(configured.command).filter(|c| !c.is_empty());
         let (interpreter, worker_args): (Vec<String>, &[&str]) = match runtime {
             "python" => (
-                env_command("EVE_PYTHON")
+                env_command("EAC_PYTHON")
                     .or(configured_command)
                     .unwrap_or_else(|| python_command(&self.root)),
                 // -u so user prints reach us unbuffered.
-                &["-u", "-m", "eve.worker"],
-            ),
-            "typescript" => (
-                env_command("EVE_NODE")
-                    .or(configured_command)
-                    .unwrap_or_else(|| vec!["node".to_string()]),
-                // Resolved like any import, so a workspace-hoisted @eve/sdk is found.
-                &["--input-type=module", "-e", r#"import("@eve/sdk/worker")"#],
+                &["-u", "-m", "eac.worker"],
             ),
             _ => bail!("no worker for runtime {runtime:?}"),
         };
@@ -235,13 +217,13 @@ impl Config {
         cmd.args(&interpreter[1..])
             .args(worker_args)
             .envs(&configured.env)
-            .env("EVE_WORKER", "1")
-            .env("EVE_ROOT", &self.root);
+            .env("EAC_WORKER", "1")
+            .env("EAC_ROOT", &self.root);
         Ok(cmd)
     }
 
     /// The command that starts a plugin, with its config in
-    /// EVE_PLUGIN_CONFIG.
+    /// EAC_PLUGIN_CONFIG.
     pub fn plugin_command(&self, name: &str) -> Result<Command> {
         let plugin = self
             .plugins
@@ -254,10 +236,10 @@ impl Config {
         let mut cmd = Command::new(&plugin.command[0]);
         cmd.args(&plugin.command[1..])
             .envs(&plugin.env)
-            .env("EVE_PLUGIN", name)
-            .env("EVE_PLUGIN_CONFIG", config)
-            .env("EVE_ROOT", &self.root)
-            .env("EVE_ARTIFACTS", &self.artifacts);
+            .env("EAC_PLUGIN", name)
+            .env("EAC_PLUGIN_CONFIG", config)
+            .env("EAC_ROOT", &self.root)
+            .env("EAC_ARTIFACTS", &self.artifacts);
         Ok(cmd)
     }
 }
@@ -315,8 +297,8 @@ fn on_path(program: &str) -> bool {
         .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
 }
 
-/// Checks that eve.yml defines at least one dataset, that names and files are
-/// unique, and that each file exists with a runtime eve knows.
+/// Checks that eac.yml defines at least one dataset, that names and files are
+/// unique, and that each file exists and declares a runtime eac supports.
 fn check_datasets(
     root: &Path,
     datasets: Vec<DatasetDefinition>,
@@ -324,7 +306,7 @@ fn check_datasets(
     if datasets.is_empty() {
         bail!(
             "no datasets defined; list each one under datasets, e.g.\n\n  \
-             datasets:\n    - name: chat\n      path: evals/chat/dataset.py"
+             datasets:\n    - name: chat\n      runtime: python\n      path: evals/chat/dataset.py"
         );
     }
     let mut names = HashSet::new();
@@ -334,8 +316,15 @@ fn check_datasets(
         if d.name.trim().is_empty() {
             bail!("the dataset at {} has an empty name", d.path);
         }
+        if !RUNTIMES.contains(&d.runtime.as_str()) {
+            bail!(
+                "dataset {} has runtime {:?}; expected one of: {}",
+                d.name,
+                d.runtime,
+                RUNTIMES.join(", ")
+            );
+        }
         let path = d.path.trim_start_matches("./").to_string();
-        runtime_for(&path)?;
         if !root.join(&path).is_file() {
             bail!("dataset {} is at {path}, which does not exist", d.name);
         }
@@ -345,7 +334,7 @@ fn check_datasets(
         if !paths.insert(path.clone()) {
             bail!("more than one dataset is at {path}");
         }
-        out.push(DatasetDefinition { name: d.name, path });
+        out.push(DatasetDefinition { path, ..d });
     }
     Ok(out)
 }
@@ -377,8 +366,7 @@ mod tests {
     fn load(yml: &str) -> Result<Config> {
         let dir = tempfile::tempdir().unwrap();
         touch(&dir.path().join("chat/dataset.py"));
-        touch(&dir.path().join("search/dataset.eval.ts"));
-        touch(&dir.path().join("notes.txt"));
+        touch(&dir.path().join("search/dataset.py"));
         fs::write(dir.path().join(CONFIG_FILE), yml).unwrap();
         Config::load(dir.path())
     }
@@ -387,15 +375,26 @@ mod tests {
         format!("{:#}", load(yml).unwrap_err())
     }
 
+    /// eac.yml listing Python datasets, each a (name, path).
+    fn python_datasets(datasets: &[(&str, &str)]) -> String {
+        let entries: String = datasets
+            .iter()
+            .map(|(name, path)| format!("  - {{name: {name}, runtime: python, path: {path}}}\n"))
+            .collect();
+        format!("datasets:\n{entries}")
+    }
+
     #[test]
-    fn datasets_are_defined_by_name_and_path() {
-        let cfg = load(
-            "datasets:\n  - {name: chat, path: ./chat/dataset.py}\n  - {name: search, path: search/dataset.eval.ts}\n",
-        )
+    fn datasets_are_defined_by_name_runtime_and_path() {
+        let cfg = load(&python_datasets(&[
+            ("chat", "./chat/dataset.py"),
+            ("search", "search/dataset.py"),
+        ]))
         .unwrap();
         let names: Vec<&str> = cfg.datasets.iter().map(|d| d.name.as_str()).collect();
         assert_eq!(names, ["chat", "search"]);
         assert_eq!(cfg.datasets[0].path, "chat/dataset.py");
+        assert_eq!(cfg.datasets[0].runtime, "python");
 
         let picked = cfg.select(&["search".into(), "chat/dataset.py".into(), "search".into()]);
         let picked: Vec<String> = picked.unwrap().into_iter().map(|d| d.name).collect();
@@ -405,19 +404,32 @@ mod tests {
 
     #[test]
     fn bad_dataset_definitions_are_rejected() {
-        assert!(err("artifacts: .eve\n").contains("no datasets defined"));
-        assert!(err("datasets: [{name: chat}]\n").contains("missing field `path`"));
+        assert!(err("artifacts: .eac\n").contains("no datasets defined"));
+        assert!(err("datasets: [{name: chat, path: chat/dataset.py}]\n")
+            .contains("missing field `runtime`"));
+        assert!(err("datasets: [{name: chat, runtime: python}]\n").contains("missing field `path`"));
         assert!(err("datasets: [chat/dataset.py]\n").contains("expected struct DatasetDefinition"));
-        assert!(err("datasets: [{name: chat, path: missing.py}]\n").contains("does not exist"));
-        assert!(err("datasets: [{name: notes, path: notes.txt}]\n").contains("cannot infer runtime"));
-        assert!(err(
-            "datasets:\n  - {name: chat, path: chat/dataset.py}\n  - {name: chat, path: search/dataset.eval.ts}\n"
-        )
-        .contains("more than one dataset is named \"chat\""));
-        assert!(err(
-            "datasets:\n  - {name: a, path: chat/dataset.py}\n  - {name: b, path: ./chat/dataset.py}\n"
-        )
-        .contains("more than one dataset is at chat/dataset.py"));
+        assert!(
+            err("datasets: [{name: search, runtime: typescript, path: search/dataset.py}]\n")
+                .contains("dataset search has runtime \"typescript\"; expected one of: python")
+        );
+        assert!(err(&python_datasets(&[("chat", "missing.py")])).contains("does not exist"));
+        assert!(
+            err(&python_datasets(&[("chat", "chat/dataset.py"), ("chat", "search/dataset.py")]))
+                .contains("more than one dataset is named \"chat\"")
+        );
+        assert!(
+            err(&python_datasets(&[("a", "chat/dataset.py"), ("b", "./chat/dataset.py")]))
+                .contains("more than one dataset is at chat/dataset.py")
+        );
+    }
+
+    #[test]
+    fn only_python_runtimes_can_be_configured() {
+        let yml = python_datasets(&[("chat", "chat/dataset.py")]);
+        assert!(load(&format!("{yml}runtimes:\n  python: {{command: [python3]}}\n")).is_ok());
+        assert!(err(&format!("{yml}runtimes:\n  typescript: {{command: [node]}}\n"))
+            .contains("unknown runtime \"typescript\"; expected one of: python"));
     }
 
     #[test]

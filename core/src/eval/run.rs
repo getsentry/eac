@@ -105,6 +105,7 @@ pub struct Dataset {
         skip_serializing_if = "Vec::is_empty"
     )]
     pub judges: Vec<String>,
+    /// --judge-args, by judge name, so a re-judge uses the same ones.
     #[serde(
         default,
         deserialize_with = "nullable",
@@ -127,6 +128,9 @@ pub struct SeedEntry {
     pub seed: Seed,
     /// The worker that set it up, unless seed.plugin did.
     pub runtime: String,
+    /// The dataset's name in eac.yml, for the seed store.
+    #[serde(default)]
+    pub dataset: String,
     pub dataset_path: String,
     #[serde(default, deserialize_with = "nullable")]
     pub handle: Handle,
@@ -334,7 +338,7 @@ impl Run {
             ids.sort();
             ids.pop().ok_or_else(|| {
                 anyhow!(
-                    "no runs yet in {}: run 'eve offline seed' or 'eve offline execute' first",
+                    "no runs yet in {}: run 'eac offline seed' or 'eac offline execute' first",
                     root.display()
                 )
             })?
@@ -407,7 +411,7 @@ impl Run {
     pub fn read_summary(&self) -> Result<Summary> {
         read_json(&self.path(&["summary.json"])).with_context(|| {
             format!(
-                "run {} hasn't been judged: run 'eve offline judge' first",
+                "run {} hasn't been judged: run 'eac offline judge' first",
                 self.id
             )
         })

@@ -1,4 +1,4 @@
-//! Getting each case's output: running the system under test offline, or
+//! Gets each case's output by running the system under test offline, or by
 //! fetching production records online.
 
 use std::time::Instant;
@@ -10,15 +10,18 @@ use super::seed::handles_for;
 use crate::eac::report::first_line;
 use crate::eac::{Dataset, Engine, Manifest, Output, Run, Seeds, Window};
 use crate::schema::{Case, CaseExecuteParams, CaseExecuteResult, OnlineFetchParams, OnlineFetchResult};
-use crate::worker::Interrupted;
+use crate::worker::{each, Interrupted};
 
 impl Engine {
-    /// Runs the system under test on each case and records its raw output.
+    /// Runs the system under test on each case and records its raw output,
+    /// up to the dataset's concurrency at a time.
     pub fn execute(&mut self, run: &Run, m: &Manifest, seeds: &Seeds) -> Result<()> {
+        let cancel = self.cancel;
         for d in &m.datasets {
-            for c in &d.cases {
-                self.check_interrupted()?;
-                let handles = handles_for(seeds, d, c, true)?;
+            let n = self.concurrency(d);
+            let workers = self.workers.first(&d.runtime, n)?;
+            let jobs = d.cases.iter().map(|c| handles_for(seeds, d, c, true).map(|h| (c, h)));
+            each(workers, cancel, jobs, |worker, (c, handles)| {
                 let conversation_id = new_conversation_id();
 
                 let started_at = Utc::now();
@@ -30,11 +33,7 @@ impl Engine {
                     args: &d.args,
                     conversation_id: &conversation_id,
                 };
-                let res = self.call::<CaseExecuteResult>(
-                    &d.runtime,
-                    "case.execute",
-                    params,
-                );
+                let res: Result<CaseExecuteResult> = worker.call(cancel, "case.execute", params);
                 let mut out = Output {
                     dataset: d.name.clone(),
                     case: c.name.clone(),
@@ -62,8 +61,8 @@ impl Engine {
                         warning!("{}/{} errored: {}", d.name, c.name, first_line(&out.error));
                     }
                 }
-                run.write_output(&out)?;
-            }
+                run.write_output(&out)
+            })?;
         }
         Ok(())
     }
@@ -103,7 +102,7 @@ impl Engine {
     }
 }
 
-/// What the agent run should be tagged with, so its trace can be found.
+/// Tags the agent run so its trace can be found later.
 fn new_conversation_id() -> String {
     format!("eval-{}", &uuid::Uuid::new_v4().simple().to_string()[..12])
 }

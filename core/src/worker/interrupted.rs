@@ -1,5 +1,3 @@
-//! The error a call returns when the user interrupts eac.
-
 /// Returned when the user interrupts eac mid-call.
 #[derive(Debug)]
 pub struct Interrupted;

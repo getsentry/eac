@@ -1,5 +1,5 @@
-//! Seeding: setting up each fixture once, reusing cached ones, and tearing
-//! down and pruning them.
+//! Sets up each fixture once, reuses cached ones, and tears down and prunes
+//! them.
 
 use std::collections::{BTreeMap, HashSet};
 
@@ -53,7 +53,7 @@ impl Engine {
                 let res = match res {
                     Ok(res) => res,
                     Err(e) => {
-                        // Don't leak what this run already set up.
+                        // Don't leak the uncached seeds this run already set up.
                         let fresh: Vec<SeedEntry> =
                             out.seeds.values().filter(|e| !e.cached).cloned().collect();
                         let _ = self.teardown(&fresh);
@@ -76,7 +76,7 @@ impl Engine {
         Ok(out)
     }
 
-    /// Best effort: one failure does not stop the rest.
+    /// Best effort. One failure doesn't stop the rest.
     pub fn teardown<'a>(&mut self, entries: impl IntoIterator<Item = &'a SeedEntry>) -> Result<()> {
         let mut first_err = None;
         for entry in entries {
@@ -101,9 +101,10 @@ impl Engine {
         Ok(())
     }
 
-    /// Tears down the cached seeds, from the local seed cache and the seed
-    /// cache providers, whose ids aren't in `used`; every one if `used` is
-    /// None. Seeds that fail to tear down stay cached. Returns how many went.
+    /// Tears down cached seeds whose ids aren't in `used`, or all of them if
+    /// `used` is None. Covers the local seed cache and the seed cache
+    /// providers. Seeds that fail to tear down stay cached. Returns how many
+    /// were removed.
     pub fn prune(&mut self, used: Option<&HashSet<String>>) -> Result<usize> {
         let artifacts = self.cfg.artifacts.clone();
         let mut cache = read_seed_cache(&artifacts)?;
@@ -146,8 +147,8 @@ fn new_entry(d: &Dataset, seed: &Seed, handle: Handle) -> SeedEntry {
     }
 }
 
-/// The case's seed handles by seed name. Executing needs every one; judging
-/// makes do with what the run has.
+/// The case's seed handles by seed name. Executing needs every one, but
+/// judging makes do with what the run has.
 pub(super) fn handles_for<'a>(
     seeds: &'a Seeds,
     d: &Dataset,

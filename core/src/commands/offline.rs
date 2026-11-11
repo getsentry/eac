@@ -1,12 +1,11 @@
-//! `eac offline`: seed, run, judge and execute, shards and prune. Compare has
-//! its own file.
-
 use std::collections::HashSet;
 
 use anyhow::Result;
 
 use super::runs::{fail_on, judge_run, mode_of, seed_run, start_run, teardown_uncached};
-use crate::cli::{KeepSeeds, NoUpload, Project, RunArgs, RunRef, Scope, Select, ShardArgs};
+use crate::cli::{
+    Concurrency, KeepSeeds, NoUpload, Project, RunArgs, RunRef, Scope, Select, ShardArgs,
+};
 use crate::eac::{report, seed_id, select, Run};
 use crate::schema::Mode;
 
@@ -23,7 +22,7 @@ pub fn seed(scope: &Scope, sel: &Select, shard: &ShardArgs, run_args: &RunArgs) 
     Ok(())
 }
 
-/// Tears down a run's uncached seeds; cached ones stay for later runs.
+/// Tears down a run's uncached seeds. Cached ones are kept for later runs.
 pub fn teardown(project: &Project, run_ref: &RunRef) -> Result<()> {
     let mut engine = project.engine()?;
     let run = Run::open(&engine.config().artifacts, &run_ref.id)?;
@@ -39,8 +38,9 @@ pub fn teardown(project: &Project, run_ref: &RunRef) -> Result<()> {
 }
 
 /// Runs the system under test against a seeded run.
-pub fn run(project: &Project, run_ref: &RunRef) -> Result<()> {
+pub fn run(project: &Project, run_ref: &RunRef, concurrency: &Concurrency) -> Result<()> {
     let mut engine = project.engine()?;
+    engine.set_concurrency(concurrency.concurrency);
     let (run, m) = run_ref.open(&engine)?;
     let seeds = run.read_seeds()?;
     report::phase("run");
@@ -50,25 +50,33 @@ pub fn run(project: &Project, run_ref: &RunRef) -> Result<()> {
 }
 
 /// Re-scores a run's recorded outputs without re-running the system.
-pub fn judge(project: &Project, run_ref: &RunRef, upload: &NoUpload) -> Result<()> {
+pub fn judge(
+    project: &Project,
+    run_ref: &RunRef,
+    concurrency: &Concurrency,
+    upload: &NoUpload,
+) -> Result<()> {
     let mut engine = project.engine()?;
+    engine.set_concurrency(concurrency.concurrency);
     let (run, m) = run_ref.open(&engine)?;
     engine.check_providers(mode_of(&m), !upload.no_upload)?;
     let summary = judge_run(&mut engine, &run, &m, !upload.no_upload)?;
     fail_on(summary)
 }
 
-/// Seed, run and judge in one go, tearing down uncached seeds after.
+/// Seeds, runs and judges, then tears down uncached seeds.
 pub fn execute(
     scope: &Scope,
     sel: &Select,
     shard: &ShardArgs,
     run_args: &RunArgs,
+    concurrency: &Concurrency,
     keep: &KeepSeeds,
     upload: &NoUpload,
 ) -> Result<()> {
     let uploading = !upload.no_upload;
     let mut engine = scope.project.engine()?;
+    engine.set_concurrency(concurrency.concurrency);
     let found = scope.discover_offline(&mut engine)?;
     engine.check_providers(Mode::Offline, uploading)?;
     let (run, m) = start_run(&mut engine, &found, sel.selection(Some(shard)), run_args)?;
@@ -112,8 +120,8 @@ pub fn prune(project: &Project, all: bool) -> Result<()> {
     let used = if all {
         None
     } else {
-        // Every dataset, not just the ones under -C: a seed is only unused if
-        // no case anywhere needs it.
+        // Check every dataset, not just those under -C, since a seed is only
+        // unused if no case anywhere needs it.
         report::phase("discover");
         let datasets = engine.config().offline.datasets.clone();
         let found = engine.discover(&datasets, &[])?;

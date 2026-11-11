@@ -1,5 +1,3 @@
-//! Tables: a run's results, and a comparison's arms side by side.
-
 use super::color::{paint, BOLD, DIM, GREEN, RED, YELLOW};
 use super::format::{format_duration, format_score, plural};
 use super::lines::{first_line, phase};
@@ -14,8 +12,8 @@ fn status_color(cell: &str) -> Option<&'static str> {
     }
 }
 
-/// Prints the run's results as a table, followed by any errors and the
-/// explanations of scores below 1.
+/// Prints the results table, then any errors and the explanations for
+/// scores below 1.
 pub fn print_summary(s: &Summary) {
     phase("results");
     if s.online {
@@ -147,7 +145,7 @@ fn print_table(headers: &[&str], rows: &[Vec<String>], status_col: Option<usize>
     eprintln!("{}", lines.join("\n"));
 }
 
-/// Prints one row per comparison arm: (arm, run id, summary).
+/// Prints one row per comparison arm.
 pub fn print_comparison(title: &str, arms: &[(String, String, Summary)]) {
     phase(title);
     let rows: Vec<Vec<String>> = arms

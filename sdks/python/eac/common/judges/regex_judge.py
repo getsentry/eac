@@ -11,7 +11,7 @@ class Regex(Judge):
     """Fraction of the given patterns that match a field of the output."""
 
     name: ClassVar[str] = "regex"
-    # Lambda to extract the text to match from the case output.
+    # Pulls the text to match out of the case output.
     output_lambda: OutputLambda | None = None
 
     def __init__(

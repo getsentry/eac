@@ -1,4 +1,4 @@
-//! What each command does. `cli` parses the command line and calls these.
+//! Command implementations, called from `cli`.
 
 mod catalog;
 mod compare;

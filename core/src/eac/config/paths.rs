@@ -1,13 +1,11 @@
-//! Paths in the project, and the references to code that config holds.
-
 use std::path::{Component, Path, PathBuf};
 
 use anyhow::{anyhow, bail, Result};
 
-/// Checks a reference to code, `specifier:attr`, and makes it relative to
-/// root, where workers run. A specifier starting with ./ or ../ is a file
-/// relative to dir, which must exist; any other is a module path, which only
-/// the runtime can resolve.
+/// Checks a `specifier:attr` code reference and makes it relative to root,
+/// where workers run. A specifier starting with ./ or ../ is a file relative
+/// to dir and must exist. Anything else is a module path, which only the
+/// runtime can resolve.
 pub fn resolve_ref(root: &Path, dir: &Path, reference: &str) -> Result<String> {
     let bad = || {
         anyhow!("{reference:?} isn't a reference to code; write module.path:attr or ./file.py:attr")

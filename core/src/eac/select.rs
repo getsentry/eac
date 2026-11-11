@@ -22,10 +22,10 @@ pub struct Shard {
     pub count: Option<usize>,
 }
 
-/// Picks each offline dataset's cases: the ones named by --case (or all of
-/// them), filtered by --split. A bare run skips disabled cases; naming a case
-/// or one of its splits opts it in. A shard then takes every count-th case,
-/// though an explicit --case list is never split.
+/// Picks each offline dataset's cases named by --case, or all of them, then
+/// filters by --split. A bare run skips disabled cases, but naming a case or
+/// one of its splits opts it in. A shard takes every count-th case, except
+/// that an explicit --case list is never sharded.
 pub fn select(found: &[Discovered], sel: &Selection) -> Result<Vec<Dataset>> {
     let offline: Vec<_> = found
         .iter()

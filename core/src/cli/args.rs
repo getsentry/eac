@@ -5,7 +5,9 @@ use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 
-use super::flags::{KeepSeeds, NoUpload, Project, RunArgs, RunRef, Scope, Select, ShardArgs};
+use super::flags::{
+    Concurrency, KeepSeeds, NoUpload, Project, RunArgs, RunRef, Scope, Select, ShardArgs,
+};
 use super::parse::{parse_duration, parse_meta, parse_object};
 use crate::schema::Object;
 
@@ -43,14 +45,14 @@ pub enum Command {
     /// Score records fetched from production
     #[command(subcommand)]
     Online(Online),
-    /// Upload a judged run again, with its mode's result upload providers
+    /// Re-upload a judged run to its mode's result upload providers
     Upload {
         #[command(flatten)]
         project: Project,
         #[command(flatten)]
         run: RunRef,
     },
-    /// Print the worker protocol's JSON Schema, for `npm run generate`
+    /// Print the worker protocol's JSON Schema, for `make generate`
     #[command(hide = true)]
     Schema,
 }
@@ -79,6 +81,8 @@ pub enum Offline {
         project: Project,
         #[command(flatten)]
         run: RunRef,
+        #[command(flatten)]
+        concurrency: Concurrency,
     },
     /// Score recorded outputs -> scores/, results/, summary.json
     Judge {
@@ -86,6 +90,8 @@ pub enum Offline {
         project: Project,
         #[command(flatten)]
         run: RunRef,
+        #[command(flatten)]
+        concurrency: Concurrency,
         #[command(flatten)]
         upload: NoUpload,
     },
@@ -100,19 +106,21 @@ pub enum Offline {
         #[command(flatten)]
         run_args: RunArgs,
         #[command(flatten)]
+        concurrency: Concurrency,
+        #[command(flatten)]
         keep: KeepSeeds,
         #[command(flatten)]
         upload: NoUpload,
     },
-    /// Run a dataset comparison: one run per arm, sharing seeds
+    /// Run a dataset comparison, one run per arm with shared seeds
     Compare {
-        /// The comparison's name, as the dataset defines it
+        /// Comparison name, as defined in the dataset
         comparison: String,
         #[command(flatten)]
         scope: Scope,
         #[command(flatten)]
         select: Select,
-        /// Args every arm starts from; each arm's own args override them
+        /// JSON args for every arm, overridden by each arm's own args
         #[arg(long, value_name = "JSON", value_parser = parse_object)]
         args: Option<Object>,
         /// JSON args for the judges, by judge name, for every arm
@@ -120,6 +128,8 @@ pub enum Offline {
         judge_args: Option<Object>,
         #[arg(long = "meta", value_name = "KEY=VALUE", value_parser = parse_meta)]
         meta: Vec<(String, String)>,
+        #[command(flatten)]
+        concurrency: Concurrency,
         #[command(flatten)]
         keep: KeepSeeds,
         #[command(flatten)]
@@ -132,8 +142,7 @@ pub enum Offline {
         #[command(flatten)]
         select: Select,
     },
-    /// Tear down cached seeds that no case uses anymore, from the local seed
-    /// cache and the seed cache providers
+    /// Tear down cached seeds no case uses, locally and in seed cache providers
     Prune {
         #[command(flatten)]
         project: Project,
@@ -149,8 +158,7 @@ pub enum Online {
     Judge {
         #[command(flatten)]
         scope: Scope,
-        /// Judge to score records with, from the dataset's online judges
-        /// (required, repeatable)
+        /// One of the dataset's online judges to score with (required, repeatable)
         #[arg(long = "judge", visible_alias = "judges", value_name = "NAME")]
         judges: Vec<String>,
         /// How far back from --window-end to fetch records, e.g. 30m, 24h
@@ -164,6 +172,8 @@ pub enum Online {
         limit: i64,
         #[command(flatten)]
         run_args: RunArgs,
+        #[command(flatten)]
+        concurrency: Concurrency,
         #[command(flatten)]
         upload: NoUpload,
     },

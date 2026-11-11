@@ -1,5 +1,4 @@
-//! A run's directory, <artifacts>/runs/<id>: creating or finding one, and
-//! reading and writing its files.
+//! A run's directory, <artifacts>/runs/<id>, and the files in it.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -42,7 +41,7 @@ impl Run {
         Ok(Run { id, dir })
     }
 
-    /// Resolves an existing run; id may be "latest".
+    /// Opens an existing run. An id of "latest" or "" opens the most recent.
     pub fn open(artifacts: &Path, id: &str) -> Result<Run> {
         let root = artifacts.join("runs");
         let id = if id.is_empty() || id == LATEST {

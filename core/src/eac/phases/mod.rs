@@ -1,6 +1,6 @@
-//! The phases the engine runs, each adding its methods to `Engine`:
-//! discovering datasets, seeding, executing cases (or fetching records, when
-//! online), and judging, which ends in uploading.
+//! The engine's phases, each adding methods to `Engine`. A run discovers
+//! datasets, seeds, executes cases or fetches online records, judges, then
+//! uploads.
 
 mod discover;
 mod execute;

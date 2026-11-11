@@ -1,4 +1,4 @@
-//! The types that methods of both kinds share.
+//! Types shared by worker and provider methods.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -53,8 +53,8 @@ impl Case {
     }
 }
 
-/// A fixture. `key` is a content hash: seeds sharing one are set up once and
-/// shared.
+/// A fixture. `key` is a content hash, and seeds with the same key are set up
+/// once and shared.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Seed {
     pub name: String,
@@ -65,14 +65,14 @@ pub struct Seed {
     pub cache: bool,
 }
 
-/// What a seed's setup returned. Must be JSON-serializable: written to
-/// seeds.json, read back by a later phase.
+/// What a seed's setup returned. It must be JSON-serializable because it's
+/// written to seeds.json and read back by a later phase.
 pub type Handle = Object;
 
-// An alias can't derive JsonSchema, so fields holding a Handle take their
-// schema from this, which keeps the name in the generated types.
-/// What a seed's setup returned. Must be JSON-serializable: written to
-/// seeds.json, read back by a later phase.
+// An alias can't derive JsonSchema. Handle fields use this schema so the
+// generated types keep the name.
+/// What a seed's setup returned. It must be JSON-serializable because it's
+/// written to seeds.json and read back by a later phase.
 #[derive(JsonSchema)]
 #[schemars(rename = "Handle")]
 pub(super) struct HandleSchema(#[allow(dead_code)] Object);
@@ -81,7 +81,7 @@ pub(super) struct HandleSchema(#[allow(dead_code)] Object);
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Record {
     pub id: String,
-    /// The production run's agent trace, for the agent trace provider.
+    /// Identifies the production run's agent trace for the agent trace provider.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation_id: Option<String>,
     #[serde(default, skip_serializing_if = "is_empty")]
@@ -90,7 +90,8 @@ pub struct Record {
     pub output: Option<Object>,
 }
 
-/// 0..1. null is a diagnostic and does not gate the verdict.
+/// A score from 0 to 1. A null score is diagnostic and doesn't affect the
+/// verdict.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Score {
     pub name: String,
@@ -123,18 +124,18 @@ pub struct Metrics {
     pub cost_usd: f64,
 }
 
-/// A reference to code: `module.path:attr`, or `./file.py:attr` relative to
-/// the project root.
+/// A code reference, either `module.path:attr` or `./file.py:attr` relative
+/// to the project root.
 pub type CodeRef = String;
 
-/// Where a dataset's code is, as its dataset.yml points at it. Every worker method
-/// that needs the dataset gets this, so a worker can import it in any phase.
+/// Where a dataset's code is, per its dataset.yml. Every worker method that
+/// needs the dataset gets this, so a worker can import it in any phase.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct DatasetRef {
     /// The dataset's name, from its dataset.yml.
     pub name: String,
     pub mode: Mode,
-    /// The OfflineRunner or OnlineRunner: a class, or a configured instance.
+    /// The OfflineRunner or OnlineRunner, as a class or a configured instance.
     pub runner: CodeRef,
     /// Offline: the sequence of Cases.
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -148,11 +149,11 @@ pub struct DatasetRef {
     pub judges: Vec<JudgeRef>,
 }
 
-/// A judge a dataset.yml, or eac.yml's online.judges, names.
+/// A judge named in a dataset.yml or in eac.yml's online.judges.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct JudgeRef {
-    /// What --judge and --judge-args name it by. Its scores keep the judge's
-    /// own name.
+    /// The name --judge and --judge-args use. Its scores keep the judge's own
+    /// name.
     pub name: String,
     /// A Judge class, built with no arguments, or a configured instance.
     pub path: CodeRef,

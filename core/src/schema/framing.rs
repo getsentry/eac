@@ -7,11 +7,11 @@ use serde_json::Value;
 use super::fields::nullable;
 use super::types::Object;
 
-/// Workers and plugins must report exactly this in their ready line.
+/// Workers and providers must report exactly this in their ready line.
 pub const VERSION: i64 = 1;
 
-/// What a provider declares in its ready line: the kind of provider it is,
-/// which is also the prefix of the methods it answers.
+/// The provider kinds a ready line can declare. Each is also the prefix of
+/// the methods that kind answers.
 pub mod capability {
     use schemars::{json_schema, Schema, SchemaGenerator};
 
@@ -70,7 +70,7 @@ impl std::error::Error for Error {}
 pub struct Ready {
     #[schemars(extend("const" = VERSION))]
     pub protocol: i64,
-    /// What a provider provides; see `capability`. Workers leave it empty.
+    /// The provider's kinds. Workers leave it empty.
     #[serde(default, deserialize_with = "nullable")]
     #[schemars(schema_with = "capability::schema")]
     pub capabilities: Vec<String>,

@@ -1,27 +1,26 @@
-//! `eac offline compare`: one run per arm of a dataset's comparison, printed
-//! side by side.
-
 use std::collections::HashSet;
 
 use anyhow::{bail, Context, Result};
 
 use super::runs::{check_judge_args, judge_run, new_manifest, seed_run, teardown_uncached};
-use crate::cli::{KeepSeeds, NoUpload, RunArgs, Scope, Select};
+use crate::cli::{Concurrency, KeepSeeds, NoUpload, RunArgs, Scope, Select};
 use crate::eac::{report, select, ArmRef, Comparison, Dataset, Discovered, Engine, Manifest, Run};
 use crate::schema::Mode;
 
-/// Runs each arm of the named comparison as its own run, then prints the
-/// arms side by side. It reports rather than gates, so it exits 0.
+/// Runs each arm as its own run and prints them side by side. Failing cases
+/// don't fail the command, since a comparison reports rather than gates.
 pub fn compare(
     name: &str,
     scope: &Scope,
     sel: &Select,
     run_args: &RunArgs,
+    concurrency: &Concurrency,
     keep: &KeepSeeds,
     upload: &NoUpload,
 ) -> Result<()> {
     let uploading = !upload.no_upload;
     let mut engine = scope.project.engine()?;
+    engine.set_concurrency(concurrency.concurrency);
     let found = scope.discover_offline(&mut engine)?;
     let with: Vec<(&Discovered, &Comparison)> = found
         .iter()
@@ -84,7 +83,7 @@ fn compare_dataset(
         );
     }
 
-    // The comparison's split picks cases like --split does, disabled ones included.
+    // The comparison's split selects like --split, so disabled cases are included.
     let mut selection = sel.selection(None);
     if let Some(split) = &comparison.split {
         if selection.splits.is_empty() {
@@ -92,7 +91,7 @@ fn compare_dataset(
         }
     }
     let mut base = select(std::slice::from_ref(d), &selection)?.remove(0);
-    // The comparison's judges score every case instead of each case's own.
+    // The comparison's judges replace each case's own judges.
     if !comparison.judges.is_empty() {
         let mut used: Vec<&str> = (base.cases.iter())
             .flat_map(|c| &c.judges)
@@ -143,8 +142,8 @@ fn compare_dataset(
         arms.push((arm.name.clone(), dataset));
     }
 
-    // Each arm seeds for itself: cached seeds are shared through the seed
-    // cache, while uncached ones (which the agent may change) are fresh.
+    // Each arm seeds separately. Cached seeds come from the shared seed cache,
+    // and uncached ones are fresh because the agent may change them.
     let mut rows = Vec::new();
     for (arm, dataset) in arms {
         let run = Run::create(&engine.config().artifacts)?;

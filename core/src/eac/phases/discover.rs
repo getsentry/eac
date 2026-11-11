@@ -1,5 +1,5 @@
-//! Discovering datasets: importing their code to learn their cases, and having
-//! their SDKs check a run's args.
+//! Imports each dataset's code to learn its cases, and has its SDK check a
+//! run's args.
 
 use std::collections::BTreeMap;
 
@@ -76,9 +76,9 @@ impl Discovered {
 }
 
 impl Engine {
-    /// Imports each dataset's code. It is the only call that asks a worker
-    /// what a dataset has; the rest work from the manifest. Datasets come
-    /// back in the order given, offline ones first.
+    /// Imports each dataset's code. This is the only call that asks a worker
+    /// what a dataset has, and later phases work from the manifest. Datasets
+    /// come back in the order given, offline ones first.
     pub fn discover(
         &mut self,
         offline: &[OfflineDataset],

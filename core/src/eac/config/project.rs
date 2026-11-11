@@ -1,5 +1,4 @@
-//! The project: where eac.yml is, its datasets and providers, and picking
-//! datasets by name or by the directory eac runs in.
+//! Loading the project config and selecting datasets by name or directory.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
@@ -29,8 +28,8 @@ pub struct Config {
     /// The directory eac.yml was found in; paths resolve against it.
     pub root: PathBuf,
     pub artifacts: PathBuf,
-    /// The directory eac was pointed at, when it is below root: commands
-    /// default to the datasets under it.
+    /// The directory eac was pointed at, if below root. Commands default to
+    /// the datasets under it.
     pub scope: Option<PathBuf>,
     pub runtimes: BTreeMap<String, Runtime>,
     pub offline: Offline,
@@ -182,8 +181,8 @@ impl Config {
         })
     }
 
-    /// Picks offline datasets by name. Empty selects the ones under the scope
-    /// directory, or every one.
+    /// Picks offline datasets by name. With no names, picks those under the
+    /// scope directory, or all of them if none are.
     pub fn select_offline(&self, names: &[String]) -> Result<Vec<OfflineDataset>> {
         let datasets = &self.offline.datasets;
         self.select(datasets, names, "offline", |d| (&d.name, &d.file))
@@ -288,7 +287,7 @@ mod tests {
         fs::write(path, text).unwrap();
     }
 
-    /// A project with eac.yml, and dataset.yml files at the given paths.
+    /// Loads a temp project with the given eac.yml and dataset.yml files.
     fn load(eac_yml: &str, datasets: &[(&str, &str)]) -> Result<Config> {
         let dir = tempfile::tempdir().unwrap();
         let root = dir.path();
@@ -313,6 +312,7 @@ offline:
   runner: ./runner.py:Runner
   cases: evals.chat.cases:CASES
   shard_config: {cases_per_shard: 2}
+  concurrency: 4
   comparisons:
     - name: models
       judges: [matches]
@@ -339,6 +339,9 @@ online:
         assert_eq!(d.runner, "./evals/chat/runner.py:Runner");
         assert_eq!(d.cases, "evals.chat.cases:CASES");
         assert_eq!(d.shard_config, Sharding { cases_per_shard: 2, max_shards: 8 });
+        assert_eq!(d.concurrency, 4);
+        // A section that doesn't say runs one case at a time.
+        assert_eq!(cfg.online.datasets[0].concurrency, 1);
         assert_eq!(d.comparisons[0].judges, ["matches"]);
         assert_eq!(cfg.online.datasets[0].runner, "./evals/chat/runner.py:Prod");
 
@@ -489,6 +492,7 @@ online:
         assert!(bad("./runner.py:Runner", "./missing.py:Runner").contains("missing.py doesn't exist"));
         assert!(bad("./runner.py:Runner", "../../../outside.py:Runner").contains("doesn't exist"));
         assert!(bad("  shard_config:", "  sandbox: true\n  shard_config:").contains("unknown field `sandbox`"));
+        assert!(bad("  concurrency: 4", "  concurrency: 0").contains("offline.concurrency: must be at least 1"));
         assert!(err("", &[("evals/chat/dataset.yml", "name: chat\nruntime: python\n")])
             .contains("needs an offline or online section"));
         assert!(err("", &[("evals/chat/dataset.yml", "")]).contains("dataset.yml is empty"));

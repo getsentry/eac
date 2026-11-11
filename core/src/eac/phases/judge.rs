@@ -1,4 +1,4 @@
-//! Judging: scoring every recorded output, then uploading the judged run.
+//! Scores every recorded output, then uploads the judged run.
 
 use std::time::Instant;
 
@@ -10,11 +10,11 @@ use crate::eac::{
     Seeds, Status, Summary,
 };
 use crate::schema::{CaseJudgeParams, CaseJudgeResult, Mode, OnlineJudgeParams, Record};
-use crate::worker::Interrupted;
+use crate::worker::{each, Interrupted};
 
 impl Engine {
-    /// Scores every recorded output in the run, handing judges the case's
-    /// seeds and agent trace.
+    /// Scores every recorded output, passing judges the case's seeds and agent
+    /// trace. Judges up to the dataset's concurrency at a time.
     pub fn judge(&mut self, run: &Run, m: &Manifest) -> Result<(Summary, Vec<RunResult>)> {
         let seeds = if m.online {
             Seeds::default()
@@ -30,12 +30,15 @@ impl Engine {
         };
         let mut results = Vec::new();
         let start = Instant::now();
+        let cancel = self.cancel;
 
         for d in &m.datasets {
             let dataset_start = Instant::now();
-            let mut rows = Vec::new();
-            for c in &d.cases {
-                self.check_interrupted()?;
+            let n = self.concurrency(d);
+            let workers = self.workers.first(&d.runtime, n)?;
+            // Each trace is fetched right before a worker is free to judge it.
+            let providers = &mut self.providers;
+            let jobs = d.cases.iter().map(|c| {
                 let out = run.read_output(&d.name, &c.name).map_err(|_| {
                     anyhow!(
                         "no recorded output for {}/{}: run 'eac offline run' first",
@@ -43,7 +46,10 @@ impl Engine {
                         c.name
                     )
                 })?;
-                let trace = self.providers.trace(run, mode, d, &c.name, &out)?;
+                let trace = providers.trace(run, mode, d, &c.name, &out)?;
+                Ok((c, out, trace))
+            });
+            let judged = each(workers, cancel, jobs, |worker, (c, out, trace)| {
                 let conversation = trace.as_ref().map(|t| &t.trace);
 
                 let res: Result<CaseJudgeResult> = if m.online {
@@ -60,7 +66,7 @@ impl Engine {
                         judge_args: &d.judge_args,
                         conversation,
                     };
-                    self.call(&d.runtime, "online.judge", params)
+                    worker.call(cancel, "online.judge", params)
                 } else {
                     let params = CaseJudgeParams {
                         dataset: &d.code,
@@ -72,7 +78,7 @@ impl Engine {
                         conversation,
                         judge_args: &d.judge_args,
                     };
-                    self.call(&d.runtime, "case.judge", params)
+                    worker.call(cancel, "case.judge", params)
                 };
 
                 let mut scored = Scored {
@@ -99,14 +105,19 @@ impl Engine {
                 if !m.online {
                     detail!("{}/{} judged", d.name, c.name);
                 }
+                let row = case_result(c, &out, &scored, trace.and_then(|t| t.metrics));
+                Ok((scored, row))
+            })?;
 
+            let mut rows = Vec::new();
+            for (scored, row) in judged {
                 summary.total += 1;
                 match scored.status {
                     Status::Passed => summary.passed += 1,
                     Status::Error => summary.errors += 1,
                     Status::Failed => summary.failed += 1,
                 }
-                rows.push(case_result(c, &out, &scored, trace.and_then(|t| t.metrics)));
+                rows.push(row);
                 summary.results.push(scored);
             }
             results.push(run_result(

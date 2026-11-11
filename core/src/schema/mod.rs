@@ -1,12 +1,9 @@
-//! The worker protocol's types, and the JSON Schema built from them.
+//! The protocol SDK workers and providers speak. PROTOCOL.md describes each
+//! method.
 //!
-//! `npm run generate` writes `document()` to protocol.schema.json, next to
-//! this file, and generates the SDKs' protocol types from it, so these Rust
-//! types are the one definition of the protocol.
-
-//!
-//! The protocol, v1, which SDK workers and providers speak; PROTOCOL.md
-//! describes each method.
+//! These types are the protocol's only definition. `make generate` writes
+//! `document()` to protocol.schema.json and generates the Python SDK's
+//! protocol types from it.
 
 mod document;
 mod fields;

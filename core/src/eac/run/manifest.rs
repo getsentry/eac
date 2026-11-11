@@ -14,12 +14,12 @@ pub struct Manifest {
     #[serde(default)]
     pub id: String,
     pub created_at: DateTime<Utc>,
-    /// Judges production records rather than running cases.
+    /// Judges production records instead of running cases.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub online: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<Window>,
-    /// Tells apart runs of the same dataset at the same commit.
+    /// Distinguishes runs of the same dataset at the same commit.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub variant: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -52,7 +52,7 @@ pub struct ArmRef {
 
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Dataset {
-    /// Where its code is, so a later phase imports what this one did.
+    /// Where the dataset's code is, so later phases import the same code.
     pub code: DatasetRef,
     pub runtime: String,
     pub name: String,
@@ -65,16 +65,15 @@ pub struct Dataset {
         skip_serializing_if = "Object::is_empty"
     )]
     pub args: Object,
-    /// The online judges this run picked, or the judges scoring every offline
-    /// case instead of its own (a comparison's), so a re-judge uses the same
-    /// ones.
+    /// The online judges this run picked, or a comparison's judges, which
+    /// replace each offline case's own. Kept so a re-judge uses the same ones.
     #[serde(
         default,
         deserialize_with = "nullable",
         skip_serializing_if = "Vec::is_empty"
     )]
     pub judges: Vec<String>,
-    /// --judge-args, by judge name, so a re-judge uses the same ones.
+    /// --judge-args by judge name, kept so a re-judge uses the same ones.
     #[serde(
         default,
         deserialize_with = "nullable",

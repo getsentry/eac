@@ -1,4 +1,4 @@
-//! Variables: the .env next to eac.yml, and the ${VAR}s in provider config.
+//! The .env file and ${VAR} expansion in provider config.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -11,8 +11,8 @@ use super::loader::Loader;
 use crate::schema::Object;
 
 impl Loader<'_> {
-    /// The value with the ${VAR}s in its strings read, or the name of the
-    /// first one that isn't set.
+    /// Expands the ${VAR}s in every string in value. The inner Err names the
+    /// first unset variable.
     pub fn interpolate(&self, value: Value) -> Result<Result<Value, String>> {
         let var = |name: &str| {
             std::env::var(name)
@@ -51,8 +51,8 @@ impl Loader<'_> {
     }
 }
 
-/// Reads ${VAR} and ${VAR:-default} in s. An empty variable counts as unset.
-/// Returns the name of the first unset one without a default.
+/// Expands ${VAR} and ${VAR:-default}, treating an empty variable as unset.
+/// The inner Err names the first unset variable without a default.
 fn interpolate(s: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<Result<String, String>> {
     let mut out = String::new();
     let mut rest = s;
@@ -83,8 +83,8 @@ fn interpolate(s: &str, var: &dyn Fn(&str) -> Option<String>) -> Result<Result<S
     Ok(Ok(out))
 }
 
-/// KEY=VALUE lines; blank lines, # comments and a leading `export ` are
-/// skipped, and quotes around a value dropped. Missing is the same as empty.
+/// Parses KEY=VALUE lines, allowing # comments, a leading `export ` and
+/// quoted values. A missing file is treated as empty.
 pub fn read_env_file(path: &Path) -> Result<BTreeMap<String, String>> {
     let mut vars = BTreeMap::new();
     if !path.is_file() {

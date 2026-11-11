@@ -1,5 +1,5 @@
-//! Single lines: phase headings, info, details and warnings, through the
-//! info!, detail! and warning! macros, and the workers' own output.
+//! One-line output, such as phase headings, the info!, detail! and warning!
+//! macros, and worker output.
 
 use std::fmt;
 

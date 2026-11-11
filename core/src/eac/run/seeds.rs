@@ -1,5 +1,5 @@
-//! seeds.json, every seed a run used, and the seed cache that outlives runs
-//! in <artifacts>/seed-cache.json.
+//! seeds.json lists every seed a run used. The seed cache in
+//! <artifacts>/seed-cache.json outlives runs.
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -29,7 +29,7 @@ pub struct SeedEntry {
     pub code: DatasetRef,
     #[serde(default, deserialize_with = "nullable")]
     pub handle: Handle,
-    /// Lives in the seed cache rather than being torn down with the run.
+    /// Kept in the seed cache instead of torn down with the run.
     #[serde(default)]
     pub cached: bool,
 }

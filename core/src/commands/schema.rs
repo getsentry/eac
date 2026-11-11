@@ -1,5 +1,3 @@
-//! `eac schema`, hidden: the protocol's JSON Schema, for `npm run generate`.
-
 use anyhow::Result;
 
 /// Prints the protocol's JSON Schema, which the SDKs' types are generated from.

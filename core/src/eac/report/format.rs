@@ -1,5 +1,3 @@
-//! Formatting scores and durations for display.
-
 /// Three significant digits, like Go's %.3g: "1", "0.5", "0.667".
 pub fn format_score(score: Option<f64>) -> String {
     let Some(x) = score else {

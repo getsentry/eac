@@ -1,6 +1,5 @@
-//! The base handling for providers: starting each one's process on first use,
-//! checking it declares its kind, and calling it. Each kind's calls are in
-//! its own file; `config::provider` is what eac.yml and dataset.yml say.
+//! Provider processes and calls. Each kind's calls live in their own file,
+//! and their eac.yml and dataset.yml config is in `config::provider`.
 
 mod agent_trace;
 mod processes;

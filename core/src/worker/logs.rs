@@ -1,5 +1,5 @@
-//! The worker's stdout and stderr belong to user code; eac forwards each line
-//! as a log.
+//! The worker's stdout and stderr belong to user code, so eac forwards each
+//! line as a log.
 
 use std::io::{BufRead, BufReader, Read};
 use std::process::Child;
@@ -25,7 +25,6 @@ pub fn forward_output(child: &mut Child, on_log: LogFn) -> Vec<JoinHandle<()>> {
     ]
 }
 
-/// Passes each line read from stream to on_log until it closes.
 fn forward(
     stream: impl Read + Send + 'static,
     level: &'static str,

@@ -1,5 +1,5 @@
-//! The run's provider processes: each started on first use, checked for the
-//! kind it declares, then called.
+//! Provider processes start on first use and must declare their kind before
+//! they're called.
 
 use std::collections::hash_map::Entry;
 use std::collections::{HashMap, HashSet};
@@ -15,8 +15,7 @@ use crate::eac::{Config, Provider, ProviderKind};
 use crate::schema::Mode;
 use crate::worker::Worker;
 
-/// A run's providers. It starts each on first use and reuses it; dropping it
-/// closes them.
+/// Starts each provider on first use and closes them on drop.
 pub struct Providers {
     cancel: &'static AtomicBool,
     pub(super) cfg: Rc<Config>,
@@ -33,9 +32,9 @@ impl Providers {
         }
     }
 
-    /// Starts every provider a run in mode can use, from eac.yml and the
-    /// dataset.yml files, failing fast on a misconfigured one rather than
-    /// midway through the run. Providers that are off say why, once.
+    /// Starts every provider in eac.yml and dataset.yml that a run in mode can
+    /// use, so a misconfigured one fails before the run starts. Each provider
+    /// that's off says why once.
     pub fn check(&mut self, mode: Mode, uploading: bool) -> Result<()> {
         let cfg = Rc::clone(&self.cfg);
         let mut kinds = vec![ProviderKind::SeedCache, ProviderKind::AgentTrace];
@@ -102,7 +101,6 @@ impl Providers {
     }
 }
 
-/// The providers that are on.
 pub(super) fn on(providers: &[Provider]) -> Vec<Provider> {
     providers.iter().filter(|p| p.off.is_none()).cloned().collect()
 }

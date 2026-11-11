@@ -9,10 +9,10 @@ class ResultUploadProvider(ABC):
     """Sends judged runs somewhere, e.g. the evals platform.
 
     eac calls it after every judge phase unless --no-upload is passed, and
-    from `eac upload`. It gets the run with just the datasets that use it.
-    Name it under offline.result_upload_provider or
-    online.result_upload_provider in eac.yml, or in a dataset.yml for that
-    dataset alone; eac builds it with the entry's config as keyword arguments.
+    from `eac upload`. The run it gets includes only the datasets that use it.
+    Configure it under `offline.result_upload_provider` or
+    `online.result_upload_provider` in eac.yml, or in a dataset.yml for that
+    dataset alone. eac builds it with the entry's config as keyword arguments.
     May be async.
     """
 
@@ -26,5 +26,5 @@ class ResultUploadProvider(ABC):
         summary: dict[str, Any],
         results: list[dict[str, Any]],
     ) -> str | None:
-        """Send the run; return where it can be seen, if anywhere.
-        `results` holds one entry per dataset, in seer's RunResult shape."""
+        """Send the run and return a URL to view it, or None. `results` holds
+        one entry per dataset, in seer's RunResult shape."""

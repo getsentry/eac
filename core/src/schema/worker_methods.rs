@@ -16,7 +16,7 @@ pub struct DiscoverParams<'a> {
     pub dataset: &'a DatasetRef,
 }
 
-/// What only the dataset's code knows; its dataset.yml says the rest.
+/// What only the dataset's code knows. Its dataset.yml says the rest.
 #[derive(Default, Deserialize, JsonSchema)]
 pub struct DiscoverResult {
     /// Offline: every case.
@@ -36,8 +36,8 @@ pub struct ArgsValidateParams<'a> {
     pub dataset: &'a DatasetRef,
     pub mode: Mode,
     pub args: &'a Object,
-    /// Online: the judges picked. Offline: the judges that score every case
-    /// instead of each case's own, like a comparison's; empty keeps them.
+    /// Online: the judges picked. Offline: judges that replace every case's
+    /// own, as in a comparison. Empty keeps each case's judges.
     #[serde(skip_serializing_if = "no_strings")]
     pub judges: &'a [String],
     /// --judge-args, by judge name.
@@ -47,7 +47,7 @@ pub struct ArgsValidateParams<'a> {
 
 #[derive(Default, Deserialize, JsonSchema)]
 pub struct ArgsValidateResult {
-    /// The args with defaults filled in; absent keeps them as sent.
+    /// The args with defaults filled in. Absent keeps them as sent.
     #[serde(default)]
     pub args: Option<Object>,
 }
@@ -77,7 +77,7 @@ pub struct SeedTeardownParams<'a> {
 pub struct CaseExecuteParams<'a> {
     pub dataset: &'a DatasetRef,
     pub case: &'a Case,
-    /// seed name -> handle
+    /// Handles by seed name.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(with = "BTreeMap<String, HandleSchema>")]
     pub seeds: BTreeMap<&'a str, &'a Handle>,
@@ -89,7 +89,7 @@ pub struct CaseExecuteParams<'a> {
 
 #[derive(Default, Deserialize, JsonSchema)]
 pub struct CaseExecuteResult {
-    /// Must be JSON-serializable: it crosses the phase boundary to judge.
+    /// Must be JSON-serializable, since it's saved for the judge phase.
     #[serde(default)]
     pub output: Option<Object>,
     /// Overrides the conversation id eac sent, if the agent used another.
@@ -103,8 +103,8 @@ pub struct CaseExecuteResult {
 pub struct CaseJudgeParams<'a> {
     pub dataset: &'a DatasetRef,
     pub case: &'a Case,
-    /// Judges that score the case instead of its own, by name, like a
-    /// comparison's; empty keeps its own.
+    /// Judges by name that replace the case's own, as in a comparison. Empty
+    /// keeps the case's own.
     #[serde(skip_serializing_if = "no_strings")]
     pub judges: &'a [String],
     pub output: &'a Option<Object>,
@@ -131,7 +131,7 @@ pub struct CaseJudgeResult {
 #[derive(Serialize, JsonSchema)]
 pub struct OnlineFetchParams<'a> {
     pub dataset: &'a DatasetRef,
-    /// RFC 3339; only records in [since, until).
+    /// RFC 3339. Only records in [since, until) are returned.
     pub since: &'a str,
     pub until: &'a str,
     pub limit: usize,

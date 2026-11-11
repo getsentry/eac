@@ -10,9 +10,8 @@ use crate::worker::Interrupted;
 
 impl Providers {
     /// The case's agent trace, from the run's files or the first agent trace
-    /// provider that has one. None without a provider, a conversation id or
-    /// an output; a failed fetch is a warning, since judges can still run
-    /// without it.
+    /// provider that has one. None without a provider, conversation id or
+    /// output. A failed fetch only warns, since judges can run without a trace.
     pub fn trace(
         &mut self,
         run: &Run,

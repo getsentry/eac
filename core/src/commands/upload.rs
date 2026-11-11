@@ -1,5 +1,3 @@
-//! `eac upload`: send a judged run to its result upload providers again.
-
 use anyhow::{bail, Result};
 
 use super::runs::mode_of;

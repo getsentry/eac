@@ -1,5 +1,4 @@
-//! Provider entries, in eac.yml and dataset.yml: what each is, how it's
-//! checked, and which ones a dataset uses. `eac::providers` calls them.
+//! Provider entries from eac.yml and dataset.yml. `eac::providers` calls them.
 
 use std::path::Path;
 
@@ -13,7 +12,7 @@ use super::loader::Loader;
 use super::project::Config;
 use crate::schema::{capability, Mode, Object};
 
-/// What a provider does, which picks the methods eac sends it.
+/// Decides which protocol methods eac sends a provider.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum ProviderKind {
     SeedCache,
@@ -41,8 +40,7 @@ impl ProviderKind {
     }
 }
 
-/// A provider entry: code eac runs in its own process, in a runtime's worker
-/// environment.
+/// Code eac runs in its own process, in its runtime's worker environment.
 #[derive(Clone, Debug)]
 pub struct Provider {
     pub kind: ProviderKind,
@@ -52,7 +50,7 @@ pub struct Provider {
     pub runtime: String,
     /// `config` with its ${VAR}s read, passed to the class's constructor.
     pub config: Object,
-    /// Why it is off: a ${VAR} its config needs isn't set.
+    /// Set when the provider is off because a ${VAR} in its config isn't set.
     pub off: Option<String>,
 }
 
@@ -78,7 +76,7 @@ impl Provider {
 #[serde(deny_unknown_fields)]
 pub struct ProviderFile {
     path: String,
-    /// Required in eac.yml; a dataset.yml's providers run in its runtime.
+    /// Required in eac.yml. In a dataset.yml it defaults to the dataset's runtime.
     #[serde(default)]
     runtime: Option<String>,
     #[serde(default)]
@@ -86,8 +84,7 @@ pub struct ProviderFile {
 }
 
 impl Config {
-    /// The providers of kind a dataset uses: its dataset.yml's, else
-    /// eac.yml's for its mode.
+    /// A dataset's providers of kind. Its dataset.yml's override eac.yml's.
     pub fn providers(&self, kind: ProviderKind, mode: Mode, dataset: &str) -> &[Provider] {
         let own = match mode {
             Mode::Offline => (self.offline.datasets.iter())
@@ -112,8 +109,8 @@ impl Config {
         }
     }
 
-    /// Every provider of kind in mode, from eac.yml and every dataset.yml,
-    /// each once.
+    /// Every distinct provider of kind in mode, across eac.yml and all
+    /// dataset.yml files.
     pub fn all_providers(&self, kind: ProviderKind, mode: Mode) -> Vec<&Provider> {
         let overrides: Vec<&[Provider]> = match mode {
             Mode::Offline => (self.offline.datasets.iter())
@@ -134,8 +131,8 @@ impl Config {
 }
 
 impl Loader<'_> {
-    /// Checked provider entries of kind, with their config's ${VAR}s read.
-    /// `dir` is what their ./file references are relative to.
+    /// Checks provider entries and expands the ${VAR}s in their config. `dir`
+    /// is the base for ./file references.
     pub fn providers(
         &self,
         kind: ProviderKind,

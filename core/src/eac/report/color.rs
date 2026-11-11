@@ -1,4 +1,4 @@
-//! Colors, which eac only uses on a terminal and when NO_COLOR is unset.
+//! Colors are only used on a terminal and when NO_COLOR is unset.
 
 use std::io::IsTerminal;
 use std::sync::LazyLock;

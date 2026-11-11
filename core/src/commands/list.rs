@@ -1,5 +1,3 @@
-//! `eac list`: the datasets and cases eac can see.
-
 use anyhow::Result;
 
 use crate::cli::{Scope, Select};
@@ -8,7 +6,7 @@ use crate::eac::{select, OfflineInfo};
 pub fn list(scope: &Scope, sel: &Select) -> Result<()> {
     let mut engine = scope.project.engine()?;
     let found = scope.discover_all(&mut engine)?;
-    // With a selection, show what a run would pick; otherwise every case.
+    // With a selection, list only the cases a run would pick.
     let picked = if sel.is_empty() {
         None
     } else {

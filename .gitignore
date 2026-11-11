@@ -1,13 +1,8 @@
-# Runs and the seed cache, under `artifacts:` in each eac.yml
+# eac's default artifacts directory
 .eac/
 
-# Build (the TS SDK's tsc output, Python sdists and wheels). core/.gitignore
-# covers Rust's target/.
+# Python sdists and wheels. Rust's target/ is in core/.gitignore.
 dist/
-
-# TS
-node_modules/
-*.tsbuildinfo
 
 # Python
 __pycache__/
@@ -15,7 +10,7 @@ __pycache__/
 *.egg-info/
 .venv/
 
-# Secrets, e.g. API keys for the system under test
+# Secrets
 .env
 .env.*
 !.env.example

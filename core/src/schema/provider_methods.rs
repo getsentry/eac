@@ -12,7 +12,7 @@ use super::fields::nullable;
 use super::types::{Handle, HandleSchema, Metrics, Seed};
 use crate::eac::{Manifest, RunResult, Summary};
 
-/// For seed_cache.get, .put (with a handle) and .delete.
+/// Params for seed_cache.get, .put and .delete. Only .put sends a handle.
 #[derive(Serialize, JsonSchema)]
 pub struct SeedCacheParams<'a> {
     /// The dataset's name, from its dataset.yml.

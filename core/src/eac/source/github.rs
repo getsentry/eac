@@ -1,4 +1,4 @@
-//! A GitHub Actions job: the event, ref and run that triggered it.
+//! Reads the event, ref and run of a GitHub Actions job.
 
 use super::detect::{env, Source, Trigger};
 

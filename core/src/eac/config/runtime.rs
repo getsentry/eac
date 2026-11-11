@@ -1,5 +1,4 @@
-//! Runtimes: which ones a dataset can declare, and the commands that start
-//! their SDK workers and providers.
+//! Runtimes and the commands that start their SDK workers and providers.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -12,7 +11,6 @@ use serde_json::Value;
 use super::provider::Provider;
 use super::project::Config;
 
-/// The runtimes a dataset can declare. Python only, to start.
 pub const RUNTIMES: &[&str] = &["python"];
 
 /// An entry in eac.yml's `runtimes`.
@@ -28,8 +26,8 @@ pub struct Runtime {
 }
 
 impl Config {
-    /// The command that starts runtime's SDK worker. EAC_PYTHON overrides the
-    /// interpreter, then eac.yml's runtimes, then the defaults.
+    /// The interpreter comes from EAC_PYTHON, then eac.yml's runtimes, then
+    /// `python_command`.
     pub fn worker_command(&self, runtime: &str) -> Result<Command> {
         let mut cmd = self.runtime_command(runtime, "eac.worker")?;
         cmd.env("EAC_WORKER", "1");
@@ -51,8 +49,6 @@ impl Config {
         Ok(cmd)
     }
 
-    /// Runs module with runtime's interpreter, with the environment eac.yml
-    /// and ENV_FILE give it.
     fn runtime_command(&self, runtime: &str, module: &str) -> Result<Command> {
         let configured = self.runtimes.get(runtime).cloned().unwrap_or_default();
         let configured_command = Some(configured.command).filter(|c| !c.is_empty());
@@ -82,8 +78,7 @@ pub fn check_runtime(runtime: &str) -> Result<()> {
     Ok(())
 }
 
-/// An entry's runtime: its own, which a dataset.yml's entry may leave to its
-/// dataset's.
+/// An entry's own runtime, falling back to its dataset's.
 pub fn entry_runtime(own: Option<String>, dataset: Option<&str>) -> Result<String> {
     let runtime = match (own, dataset) {
         (Some(own), _) => own,
@@ -104,9 +99,8 @@ fn env_command(key: &str) -> Option<Vec<String>> {
         .map(|v| vec![v])
 }
 
-/// The Python to run workers with when none is configured: the active
-/// virtualenv, else the project's .venv, else uv for a uv project, else
-/// python3.
+/// The default Python for workers. Tries the active virtualenv, the
+/// project's .venv, `uv run` in a uv project, then python3.
 pub fn python_command(root: &Path) -> Vec<String> {
     if let Some(venv) = std::env::var_os("VIRTUAL_ENV") {
         let python = PathBuf::from(venv).join("bin/python");

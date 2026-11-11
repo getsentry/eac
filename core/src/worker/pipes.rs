@@ -6,8 +6,7 @@ use std::os::unix::process::CommandExt;
 use std::process::{Child, Command};
 
 /// Spawns cmd with a request pipe as its fd 3 and a response pipe as its fd 4.
-/// Returns the child with eac's ends: where to write requests, and where to
-/// read responses.
+/// Returns the child and eac's ends of both pipes.
 pub fn spawn(cmd: &mut Command) -> io::Result<(Child, PipeWriter, PipeReader)> {
     let (req_read, req_write) = io::pipe()?;
     let (resp_read, resp_write) = io::pipe()?;

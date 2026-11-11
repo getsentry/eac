@@ -10,48 +10,48 @@ evals/assistant/
   dataset.py               that code: runners, cases, a seed and judges
 ```
 
-The "system under test" is the `assistant()` function at the bottom of
-`dataset.py` — replace it with a call to your product and this is a real eval.
+The system under test is the `assistant()` function at the bottom of
+`dataset.py`. Replace it with a call to your product to make this a real eval.
 
-Run from this directory, or from `evals/assistant/`, which picks just that
+Run from this directory, or from `evals/assistant/`, which picks only that
 dataset:
 
 ```sh
 eac list                                  # the datasets eac found, and their cases
 eac offline execute                       # seed, run, judge
-eac offline execute --dataset assistant   # just this dataset, once there are more
+eac offline execute --dataset assistant   # only this dataset, once there are more
 eac offline execute --case get_dsn
 eac offline execute --split smoke
 eac online judge --judge contains         # score "production" records
 eac offline prune                         # tear down the cached seed
 ```
 
-Its `eac.yml` only points `PYTHONPATH` at `sdks/python`, because inside this
-repo the SDK isn't installed. In your own project, `pip install` it and drop
+Its `eac.yml` points `PYTHONPATH` at `sdks/python` because the SDK isn't
+installed inside this repo. In your own project, `pip install` the SDK and drop
 that `runtimes` block. Providers, like a shared seed cache or a results
-upload, would go there too.
+upload, would also go in `eac.yml`.
 
 It shows:
 
-- **A dataset** declared in `dataset.yml`, which points at its code in
-  `dataset.py`: the runner and the `CASES` offline, and online the runner and
-  the judge it names `contains`. No registry, nothing to decorate.
-- **An offline runner** that calls the system under test and returns raw
-  output. It does not score and does not decide pass/fail.
-- **An online runner** (`ProdChats`) and the online judge that
+- A `dataset.yml` that points at its code in `dataset.py`. Offline, that's the
+  runner and `CASES`. Online, it's the runner and the judge it names
+  `contains`.
+- An offline runner that calls the system under test and returns raw output.
+  It doesn't score or decide pass/fail.
+- An online runner, `ProdChats`, and the online judge that
   `eac online judge --judge contains` picks.
-- **A seed** (`FakeProject`) with a `key()`. All three cases ask for the
-  same fixture, so setup runs once and is shared — watch for a single
-  "creating project demo" in the seed phase. It's cached, so the next run
-  reuses it until `eac offline prune`.
-- **Built-in judges** (`Regex`, `Contains`) and a **custom one**
-  (`CalledTool`), which is what anything product-specific looks like.
+- A seed, `FakeProject`, with a `key()`. All three cases ask for the same
+  fixture, so setup runs once and is shared. The seed phase prints
+  "creating project demo" only once. The seed is cached, so later runs reuse it
+  until `eac offline prune`.
+- The built-in `Regex` and `Contains` judges, and a custom one, `CalledTool`,
+  for anything product-specific.
 
 ## Add a dataset of your own
 
-Make a folder for it next to `evals/assistant/`, with a runner, its cases and a
-`dataset.yml` pointing at them, relative to that file. eac finds it there;
-`eac.yml` doesn't change.
+Make a folder next to `evals/assistant/` with a runner, its cases, and a
+`dataset.yml` that points at them with paths relative to itself. eac finds it
+without any change to `eac.yml`.
 
 ```yaml
 # evals/my_feature/dataset.yml
@@ -63,20 +63,18 @@ offline:
 ```
 
 Code in the folder can import its neighbors as `evals.my_feature.runner` and
-so on: eac imports `./runner.py` under that same name.
+so on, because eac imports `./runner.py` under that same name. `python` is the
+only runtime so far.
 
-Each dataset names its runtime; `python` is the only one so far.
+## Common mistakes
 
-## Things that will bite
-
-**Return plain data.** The runner's output is written to disk and read back by
-the judge phase, possibly in another process on another day. Return ids and
-text, not live clients. eac fails the case with an explicit message rather
-than silently dropping the value.
-
-**Make `key()` cover everything that changes the fixture.** Seeds with equal
-keys are set up once and shared. If two cases need genuinely different
-fixtures but hash the same, one of them quietly gets the wrong one.
-
-**Iterate on judges with `eac offline judge --run latest`.** It re-scores recorded
-output without re-executing — seconds, and free.
+- Returning live objects from a runner. The output is written to disk and read
+  back by the judge phase, maybe in another process on another day. Return ids
+  and text, not clients. eac fails the case with an error instead of dropping
+  the value.
+- A `key()` that misses something that changes the fixture. Seeds with equal
+  keys are set up once and shared, so if two cases need different fixtures but
+  hash the same, one of them gets the wrong one.
+- Re-running the system to tweak a judge. `eac offline judge --run latest`
+  re-scores the recorded output without running anything again, which is fast
+  and free.

@@ -1,12 +1,14 @@
 """The integration tests' dataset: an "agent" that echoes the case's reply.
 
-Every call is logged to worker-log.jsonl in the project root (the worker's
-cwd) so the tests can check what eac sent.
+Every call is logged with the worker's pid to worker-log.jsonl in the worker's
+cwd, the project root, so tests can check what eac sent and to which worker.
 """
 
 import json
+import os
+import time
 
-# What the dataset's code knows; eac.yml says the rest.
+# The cases as discover() reports them. eac.yml configures the rest.
 CASES = [
     {
         "name": "greets",
@@ -47,7 +49,27 @@ def discover(dataset):
 
 def log(event, **fields):
     with open("worker-log.jsonl", "a") as f:
-        f.write(json.dumps({"event": event, **fields}) + "\n")
+        f.write(json.dumps({"event": event, "pid": os.getpid(), **fields}) + "\n")
+
+
+def together(event, name):
+    """If a `rendezvous` file holds N, wait up to 5s for N calls for this event
+    to be in flight at once and return whether they were. Returns None without
+    the file."""
+    try:
+        with open("rendezvous") as f:
+            want = int(f.read())
+    except FileNotFoundError:
+        return None
+    arrived = os.path.join("arrived", event)
+    os.makedirs(arrived, exist_ok=True)
+    open(os.path.join(arrived, name), "w").close()
+    deadline = time.monotonic() + 5
+    while time.monotonic() < deadline:
+        if len(os.listdir(arrived)) >= want:
+            return True
+        time.sleep(0.01)
+    return False
 
 
 def validate_args(mode, args, judges, judge_args):
@@ -73,13 +95,27 @@ def seed_teardown(seed, handle):
 
 
 def execute(case, seeds, args, conversation_id):
-    log("execute", case=case["name"], seeds=sorted(seeds), args=args, conversation_id=conversation_id)
+    log(
+        "execute",
+        case=case["name"],
+        seeds=sorted(seeds),
+        args=args,
+        conversation_id=conversation_id,
+        together=together("execute", case["name"]),
+    )
     output = {"reply": case["input"]["reply"], "model": args.get("model"), "attributes": {"turns": 1}}
     return {"output": output, "metrics": {"total_tokens": 10, "cost_usd": 0.001, "llm_calls": 1}}
 
 
 def judge(case, output, judges, seeds, conversation):
-    log("judge", case=case["name"], judges=judges, seeds=sorted(seeds), conversation=conversation)
+    log(
+        "judge",
+        case=case["name"],
+        judges=judges,
+        seeds=sorted(seeds),
+        conversation=conversation,
+        together=together("judge", case["name"]),
+    )
     ok = output is not None and output["reply"] == case["expected_output"]["reply"]
     return [
         {
@@ -102,7 +138,13 @@ def fetch(since, until, limit, args):
 
 
 def online_judge(record, judges, judge_args, conversation):
-    log("online_judge", record=record["id"], judges=judges, judge_args=judge_args)
+    log(
+        "online_judge",
+        record=record["id"],
+        judges=judges,
+        judge_args=judge_args,
+        together=together("online_judge", record["id"]),
+    )
     reply = (record.get("output") or {}).get("reply", "")
     checks = {"nonempty": bool(reply), "polite": "thanks" in reply}
     return [{"name": j, "score": 1.0 if checks[j] else 0.0} for j in judges]

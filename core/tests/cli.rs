@@ -1,6 +1,5 @@
 //! Runs the eac binary against tests/fixtures/project, whose stand-in worker
-//! and provider host log every call they get, and checks what eac sent and
-//! wrote.
+//! and provider host log every call they get.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -10,8 +9,8 @@ use serde_json::{json, Value};
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/project");
 
-/// eac.yml for the fixture, whose chat dataset is in evals/dataset.yml, with
-/// lines for the offline and online sections.
+/// The fixture's eac.yml with the given offline and online lines. The chat
+/// dataset is in evals/dataset.yml.
 fn config(offline: &str, online: &str) -> String {
     let mut yml = String::from("runtimes:\n  python:\n    command: [python3]\n");
     if !offline.is_empty() {
@@ -27,8 +26,8 @@ fn base() -> String {
     config("", "")
 }
 
-/// Every offline provider: a seed cache, two agent trace providers (the
-/// first never has a trace) and a result upload.
+/// Every offline provider kind. The first agent trace provider never has a
+/// trace.
 const OFFLINE_PROVIDERS: &str = r#"
   seed_cache_provider:
     - {path: "providers.cache:Store", runtime: python, config: {label: test}}
@@ -112,6 +111,9 @@ impl Project {
             .args(args)
             .current_dir(self.path(dir))
             .env("NO_COLOR", "1")
+            // Tests edit Python files between commands, often within a second
+            // and keeping their size, which a cached .pyc can't tell apart.
+            .env("PYTHONDONTWRITEBYTECODE", "1")
             .env_remove("EAC_PYTHON")
             .env_remove("EAC_TEST_TOKEN")
             .env_remove("PYTHONPATH")
@@ -227,10 +229,9 @@ fn execute_writes_results_and_fails_on_a_wrong_case() {
         *discovered,
         json!({"name": "chat", "mode": "offline", "runner": "./evals/chat_eval.py:Runner", "cases": "./evals/chat_eval.py:CASES"})
     );
-    // Judges see the case's seeds.
     let judged = p.events("judge");
     assert_eq!(judged[1]["seeds"], json!(["project", "scratch"]));
-    // The uncached seed went with the run; the cached one stays for the next.
+    // The uncached seed is torn down with the run and the cached one stays.
     assert_eq!(names(&p.events("seed_teardown"), "name"), ["scratch"]);
     let cache = p.json(&p.path(".eac/seed-cache.json"));
     assert!(cache["seeds"]["python:project-1"].is_object());
@@ -278,7 +279,7 @@ fn prune_tears_down_seeds_no_case_uses_from_the_cache_and_providers() {
     p.eac(&["offline", "execute", "--split", "smoke"]).code(0);
     assert_eq!(p.calls("seed_cache.put").len(), 1);
 
-    // The project seed's key changes, so the cached one is no longer used.
+    // Changing the project seed's key leaves the cached one unused.
     let dataset = p.path("evals/chat_eval.py");
     let source = fs::read_to_string(&dataset).unwrap();
     fs::write(&dataset, source.replace("project-1", "project-2")).unwrap();
@@ -322,6 +323,68 @@ fn selection_checks_names_and_shards_round_robin() {
     p.eac(&["offline", "execute", "--shard-index", "2"])
         .code(2)
         .says("out of range");
+}
+
+#[test]
+fn concurrency_runs_cases_at_once_on_workers_of_their_own() {
+    let p = Project::new(&base());
+    p.edit(
+        "evals/dataset.yml",
+        "  shard_config:",
+        "  concurrency: 4\n  shard_config:",
+    );
+    p.write("rendezvous", "2");
+    let ran = p.eac(&["offline", "execute"]);
+    ran.code(1).says("starting python worker 2");
+    assert!(
+        !ran.stderr.contains("python worker 3"),
+        "no more workers than cases"
+    );
+    // Both cases ran at once, then were judged at once, each on its own worker.
+    for event in ["execute", "judge"] {
+        let calls = p.events(event);
+        assert_eq!(calls.len(), 2, "{event}");
+        assert!(calls.iter().all(|c| c["together"] == true), "{event}: {calls:?}");
+        assert_ne!(calls[0]["pid"], calls[1]["pid"], "{event}");
+    }
+    // Results keep the cases' order.
+    let results = p.json(&p.latest().join("results/chat.json"));
+    assert_eq!(scenarios(&results), ["greets", "wrong"]);
+    assert_eq!(results["summary"]["failed"], 1);
+
+    // --concurrency overrides dataset.yml.
+    fs::remove_file(p.path("rendezvous")).unwrap();
+    fs::remove_file(p.path("worker-log.jsonl")).unwrap();
+    p.eac(&["offline", "execute", "--concurrency", "1"]).code(1);
+    let discovered = &p.events("discover")[0];
+    for call in p.events("execute").iter().chain(&p.events("judge")) {
+        assert_eq!(call["pid"], discovered["pid"], "one worker for everything");
+    }
+    p.eac(&["offline", "execute", "--concurrency", "0"])
+        .code(2)
+        .says("at least 1");
+}
+
+#[test]
+fn online_records_are_judged_at_once_with_concurrency() {
+    let p = Project::new(&base());
+    p.write("rendezvous", "2");
+    let args = [
+        "online",
+        "judge",
+        "--judge",
+        "nonempty",
+        "--concurrency",
+        "2",
+        "--no-upload",
+    ];
+    p.eac(&args).code(0);
+    let calls = p.events("online_judge");
+    assert_eq!(calls.len(), 2);
+    assert!(calls.iter().all(|c| c["together"] == true), "{calls:?}");
+    assert_ne!(calls[0]["pid"], calls[1]["pid"]);
+    let results = p.json(&p.latest().join("results/chat.json"));
+    assert_eq!(scenarios(&results), ["trace_0", "trace_1"]);
 }
 
 #[test]
@@ -373,8 +436,8 @@ fn providers_cache_seeds_fetch_traces_and_upload() {
     assert_eq!(put[0]["config"], json!({"label": "test"}));
     assert_eq!(put[0]["path"], "providers.cache:Store");
 
-    // The first trace provider had nothing, so for each case the second's
-    // trace reached the judge, and its metrics the results.
+    // The first trace provider has nothing, so the second one's trace reaches
+    // the judge and its metrics reach the results.
     let fetched = p.calls("agent_trace.fetch");
     assert_eq!(
         names(&fetched, "path"),
@@ -402,7 +465,7 @@ fn providers_cache_seeds_fetch_traces_and_upload() {
     );
     assert_eq!(p.calls("result_upload.upload")[0]["config"], json!({"token": "t0k"}));
 
-    // A re-judge reads the saved trace rather than fetching it again.
+    // A re-judge reads the saved trace instead of fetching it again.
     p.eac(&["offline", "judge", "--no-upload"]).code(0);
     assert_eq!(p.calls("agent_trace.fetch").len(), 4);
     assert_eq!(p.calls("result_upload.upload").len(), 1);
@@ -433,7 +496,7 @@ fn providers_are_off_until_their_variables_are_set() {
         .code(2)
         .says("add a result_upload_provider under offline in eac.yml");
 
-    // .env next to eac.yml sets it, for the providers and the processes eac starts.
+    // A .env next to eac.yml sets it for providers and the processes eac starts.
     fs::write(p.path(".env"), "EAC_TEST_TOKEN=from-env-file\n").unwrap();
     p.eac(&["upload"]).code(0);
     assert_eq!(
@@ -455,8 +518,8 @@ fn a_dataset_can_send_its_results_to_its_own_upload_provider() {
         .says("providers.upload:Evals: https://evals.example/runs/")
         .says("providers.upload:Team: https://evals.example/runs/");
 
-    // Each upload provider got the run with just its datasets, totals and
-    // all, both after the judge phase and from `eac upload`'s saved run.
+    // Each upload provider gets only its own datasets and their totals, both
+    // after judging and from `eac upload`'s saved run.
     p.eac(&["upload"]).code(0);
     let uploads = p.calls("result_upload.upload");
     assert_eq!(
@@ -533,7 +596,7 @@ fn compare_runs_each_arm_with_its_args() {
     assert_eq!(manifests[1]["datasets"][0]["args"], json!({"model": "big"}));
     // The cached seed was set up once and shared by both arms.
     assert_eq!(p.events("seed_setup").len(), 1);
-    // Without judges of its own, each case keeps its judges.
+    // The comparison names no judges, so each case keeps its own.
     assert!(p.events("judge").iter().all(|e| e["judges"] == json!([])));
 
     p.eac(&["offline", "compare", "nope"])

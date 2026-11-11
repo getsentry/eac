@@ -1,8 +1,8 @@
-"""Hosts a provider that eac.yml names. eac starts it for each provider entry
-as `python -m eac.plugin`, with the provider's kind in $EAC_PROVIDER, its
-reference in $EAC_PROVIDER_PATH and its config in $EAC_PROVIDER_CONFIG, as
-JSON. A provider class is built with the config as keyword arguments; a
-configured instance is used as it is.
+"""Hosts a provider named in eac.yml.
+
+The CLI runs `python -m eac.plugin` for each provider entry, passing its kind,
+reference and JSON config in $EAC_PROVIDER, $EAC_PROVIDER_PATH and
+$EAC_PROVIDER_CONFIG.
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from eac.trace.provider import AgentTrace, AgentTraceProvider
 from eac.upload.provider import ResultUploadProvider
 from eac.worker import Server, WorkerError, _build, _call, run
 
-#: Each kind of provider, by the capability it declares.
+#: Provider base classes by the capability they declare.
 KINDS: dict[str, type] = {
     "seed_cache": SeedCacheProvider,
     "agent_trace": AgentTraceProvider,

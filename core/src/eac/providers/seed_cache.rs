@@ -13,12 +13,11 @@ use crate::schema::{
 use crate::worker::Interrupted;
 
 impl Providers {
-    /// The seed cache providers a dataset uses that are on.
     fn seed_caches(&self, dataset: &str) -> Vec<Provider> {
         on(self.cfg.providers(ProviderKind::SeedCache, Mode::Offline, dataset))
     }
 
-    /// Every seed cache provider that's on, for finding and forgetting seeds
+    /// Every enabled seed cache provider, for finding and forgetting seeds
     /// across datasets.
     fn all_seed_caches(&self) -> Vec<Provider> {
         let all = self.cfg.all_providers(ProviderKind::SeedCache, Mode::Offline);
@@ -46,8 +45,8 @@ impl Providers {
         Ok(None)
     }
 
-    /// Saves the seed to every seed cache provider its dataset uses; failures
-    /// are warnings.
+    /// Saves the seed to every seed cache provider its dataset uses. Failures
+    /// only warn.
     pub fn cache_put(&mut self, entry: &SeedEntry) {
         for p in self.seed_caches(&entry.dataset) {
             let params = SeedCacheParams {
@@ -105,8 +104,8 @@ impl Providers {
         Ok(entries)
     }
 
-    /// Forgets the seed in every seed cache provider; failures are warnings.
-    /// Forgetting a seed a provider doesn't have is a no-op.
+    /// Forgets the seed in every seed cache provider. Failures only warn, and
+    /// forgetting a seed a provider doesn't have is a no-op.
     pub fn cache_delete(&mut self, entry: &SeedEntry) {
         for p in self.all_seed_caches() {
             let params = SeedCacheParams {

@@ -9,7 +9,7 @@ use crate::schema::{Mode, ResultUploadParams, ResultUploadResult};
 
 impl Providers {
     /// Sends the judged run to the result upload providers its datasets use.
-    /// Each provider gets the run with just the datasets that go to it.
+    /// Each provider only gets the datasets that use it.
     pub fn upload(
         &mut self,
         run: &Run,
@@ -42,8 +42,8 @@ impl Providers {
         !self.upload_routes(m).is_empty()
     }
 
-    /// Each result upload provider that's on, with the run's datasets that
-    /// use it, in the order the datasets first name them.
+    /// Each enabled result upload provider with the run's datasets that use
+    /// it, in the order the datasets first name them.
     fn upload_routes(&self, m: &Manifest) -> Vec<(Provider, Vec<String>)> {
         let mode = if m.online { Mode::Online } else { Mode::Offline };
         let mut routes: Vec<(Provider, Vec<String>)> = Vec::new();
@@ -59,7 +59,7 @@ impl Providers {
     }
 }
 
-/// A judged run with only the named datasets, its totals counted again.
+/// A judged run with only the named datasets, with totals recounted.
 fn only(
     m: &Manifest,
     summary: &Summary,

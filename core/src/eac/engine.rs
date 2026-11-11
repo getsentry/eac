@@ -1,11 +1,10 @@
-//! The engine, which runs the phases. It holds the project's config, an SDK
-//! worker for each runtime and the run's providers; each phase adds its
-//! methods in phases/.
+//! The engine owns the config, each runtime's SDK workers and the providers.
+//! Each phase adds its methods in phases/.
 
-use std::collections::hash_map::Entry;
 use std::collections::HashMap;
 use std::rc::Rc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::AtomicBool;
+use std::thread;
 
 use anyhow::Result;
 use serde::de::DeserializeOwned;
@@ -13,18 +12,18 @@ use serde::Serialize;
 
 use super::providers::Providers;
 use super::report;
-use super::Config;
+use super::{Config, Dataset};
 use crate::schema::Mode;
-use crate::worker::{Interrupted, Worker};
+use crate::worker::Worker;
 
-/// Runs the phases. It starts each worker and provider on first use and
-/// reuses it; dropping the engine closes them.
+/// Starts each worker and provider on first use and closes them on drop.
 pub struct Engine {
-    cancel: &'static AtomicBool,
+    pub(super) cancel: &'static AtomicBool,
     pub(super) cfg: Rc<Config>,
-    /// Each runtime's SDK worker, by runtime.
-    workers: HashMap<String, Worker>,
+    pub(super) workers: Workers,
     pub(super) providers: Providers,
+    /// From --concurrency. Overrides every dataset's setting.
+    concurrency: Option<usize>,
 }
 
 impl Engine {
@@ -33,8 +32,13 @@ impl Engine {
         Engine {
             cancel,
             providers: Providers::new(Rc::clone(&cfg), cancel),
+            workers: Workers {
+                cancel,
+                cfg: Rc::clone(&cfg),
+                by_runtime: HashMap::new(),
+            },
             cfg,
-            workers: HashMap::new(),
+            concurrency: None,
         }
     }
 
@@ -42,21 +46,28 @@ impl Engine {
         &self.cfg
     }
 
-    /// The runtime's SDK worker, started on first use.
-    fn worker(&mut self, runtime: &str) -> Result<&mut Worker> {
-        match self.workers.entry(runtime.to_string()) {
-            Entry::Occupied(e) => Ok(e.into_mut()),
-            Entry::Vacant(e) => {
-                let label = format!("{runtime} worker");
-                let cmd = self.cfg.worker_command(runtime)?;
-                detail!("starting {label}");
-                let worker =
-                    Worker::spawn(&label, cmd, &self.cfg.root, report::worker_log, self.cancel)?;
-                Ok(e.insert(worker))
-            }
-        }
+    /// Runs every dataset's cases n at a time, overriding dataset.yml.
+    pub fn set_concurrency(&mut self, n: Option<usize>) {
+        self.concurrency = n;
     }
 
+    /// How many of d's cases run at once. --concurrency wins over dataset.yml's
+    /// setting for the run's mode, and either is capped at the case count.
+    pub(super) fn concurrency(&self, d: &Dataset) -> usize {
+        let configured = match d.code.mode {
+            Mode::Offline => (self.cfg.offline.datasets.iter())
+                .find(|o| o.name == d.name)
+                .map(|o| o.concurrency),
+            Mode::Online => (self.cfg.online.datasets.iter())
+                .find(|o| o.name == d.name)
+                .map(|o| o.concurrency),
+        };
+        let n = self.concurrency.or(configured).unwrap_or(1);
+        n.min(d.cases.len()).max(1)
+    }
+
+    /// Calls the runtime's first worker. Used for everything except running
+    /// and judging cases.
     pub(super) fn call<T: DeserializeOwned + Default>(
         &mut self,
         runtime: &str,
@@ -64,19 +75,51 @@ impl Engine {
         params: impl Serialize,
     ) -> Result<T> {
         let cancel = self.cancel;
-        self.worker(runtime)?.call(cancel, method, params)
+        self.workers.first(runtime, 1)?[0].call(cancel, method, params)
     }
 
-    /// Starts every provider a run in mode can use, failing fast on a
-    /// misconfigured one rather than midway through the run.
+    /// Starts every provider a run in mode can use, so a misconfigured one
+    /// fails before the run starts.
     pub fn check_providers(&mut self, mode: Mode, uploading: bool) -> Result<()> {
         self.providers.check(mode, uploading)
     }
+}
 
-    pub(super) fn check_interrupted(&self) -> Result<()> {
-        if self.cancel.load(Ordering::Relaxed) {
-            return Err(Interrupted.into());
+/// Each runtime's SDK workers. The first answers most calls, and phases run
+/// cases on as many as the dataset's concurrency.
+pub struct Workers {
+    cancel: &'static AtomicBool,
+    cfg: Rc<Config>,
+    /// In the order they started.
+    by_runtime: HashMap<String, Vec<Worker>>,
+}
+
+impl Workers {
+    /// The runtime's first n workers, starting the ones it doesn't have yet.
+    pub(super) fn first(&mut self, runtime: &str, n: usize) -> Result<&mut [Worker]> {
+        let workers = self.by_runtime.entry(runtime.to_string()).or_default();
+        while workers.len() < n {
+            let label = match workers.len() {
+                0 => format!("{runtime} worker"),
+                i => format!("{runtime} worker {}", i + 1),
+            };
+            let cmd = self.cfg.worker_command(runtime)?;
+            detail!("starting {label}");
+            let worker =
+                Worker::spawn(&label, cmd, &self.cfg.root, report::worker_log, self.cancel)?;
+            workers.push(worker);
         }
-        Ok(())
+        Ok(&mut workers[..n])
+    }
+}
+
+impl Drop for Workers {
+    /// Closes workers in parallel so slow exits don't add up.
+    fn drop(&mut self) {
+        thread::scope(|s| {
+            for worker in self.by_runtime.drain().flat_map(|(_, workers)| workers) {
+                s.spawn(move || drop(worker));
+            }
+        });
     }
 }

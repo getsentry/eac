@@ -13,7 +13,7 @@ use clap::Parser;
 use cli::Cli;
 use commands::FailedRun;
 
-/// Set on Ctrl-C or SIGTERM; in-flight worker calls give up when they see it.
+/// Set on Ctrl-C or SIGTERM. In-flight worker calls give up once it's set.
 static INTERRUPTED: AtomicBool = AtomicBool::new(false);
 
 fn main() -> ExitCode {

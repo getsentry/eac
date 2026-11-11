@@ -1,19 +1,18 @@
-//! Flag groups that several commands share, and what they open: the project,
-//! its datasets, a selection of cases, a run.
+//! Flag groups shared across commands, with helpers to load what they point at.
 
 use std::path::PathBuf;
 
 use anyhow::Result;
 use clap::Args;
 
-use super::parse::{parse_meta, parse_object};
+use super::parse::{parse_count, parse_meta, parse_object};
 use crate::eac::{report, Config, Discovered, Engine, Manifest, Run, Selection, Shard, LATEST};
 use crate::schema::Object;
 
 #[derive(Args)]
 pub struct Project {
-    /// Directory to resolve eac.yml from; below the root, it also picks the
-    /// datasets under it
+    /// Directory to find eac.yml from. Below the root, it also limits datasets to
+    /// those under it
     #[arg(short = 'C', value_name = "DIR", default_value = ".")]
     pub dir: PathBuf,
 }
@@ -65,6 +64,14 @@ pub struct RunArgs {
 }
 
 #[derive(Args)]
+pub struct Concurrency {
+    /// Cases to run at once per dataset, each on its own worker. Overrides
+    /// dataset.yml (default: its concurrency, or 1)
+    #[arg(long, value_name = "N", value_parser = parse_count)]
+    pub concurrency: Option<usize>,
+}
+
+#[derive(Args)]
 pub struct RunRef {
     /// Run id to operate on
     #[arg(long = "run", value_name = "ID", default_value = LATEST)]
@@ -106,7 +113,6 @@ impl Scope {
         engine.discover(&[], &datasets)
     }
 
-    /// Both modes' datasets, for commands that show them all.
     pub fn discover_all(&self, engine: &mut Engine) -> Result<Vec<Discovered>> {
         let (offline, online) = engine.config().select_all(&self.datasets)?;
         report::phase("discover");
@@ -134,7 +140,6 @@ impl Select {
 }
 
 impl RunRef {
-    /// Opens the run and reads its manifest.
     pub fn open(&self, engine: &Engine) -> Result<(Run, Manifest)> {
         let run = Run::open(&engine.config().artifacts, &self.id)?;
         let m = run.read_manifest()?;

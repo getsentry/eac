@@ -1,11 +1,6 @@
-"""The eac Python worker.
-
-The CLI spawns this and sends newline-delimited JSON requests on fd 3; responses
-go back on fd 4. See core/PROTOCOL.md. stdout and stderr are left to user code,
-and the CLI shows them as logs. The worker exits when fd 3 closes.
-
-User code's async methods run on the worker's event loop, and its sync ones in
-a thread, so they can run event loops of their own.
+"""The eac Python worker. The CLI sends it newline-delimited JSON requests on
+fd 3 and reads responses on fd 4, leaving stdout and stderr to user code. See
+core/PROTOCOL.md.
 """
 
 from __future__ import annotations
@@ -33,7 +28,7 @@ from eac.seed.seed import Seed, walk
 
 REQUEST_FD, RESPONSE_FD = 3, 4
 
-# Outputs and handles can be large; the 64 KiB default would truncate them.
+# Outputs and handles can exceed asyncio's 64 KiB default line limit.
 STREAM_LIMIT = 64 * 1024 * 1024
 
 
@@ -48,18 +43,17 @@ async def _maybe_await(value: Any) -> Any:
 
 
 async def _call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-    """Calls user code: a coroutine function on the event loop, anything else
-    in a thread, so sync code can block or run its own loop, as asyncio.run()
-    does, without tripping over the worker's."""
+    """Run a coroutine function on the worker's event loop and anything else
+    in a thread, so sync user code can block or call asyncio.run()."""
     if inspect.iscoroutinefunction(fn):
         return await fn(*args, **kwargs)
     return await _maybe_await(await asyncio.to_thread(fn, *args, **kwargs))
 
 
 class Server:
-    """Answers the CLI's requests: an SDK worker, or a plugin."""
+    """Answers the CLI's requests. Base for the SDK worker and plugin hosts."""
 
-    #: What a plugin provides, for its ready line. Workers provide nothing.
+    #: Sent in the ready line. Only plugins declare any.
     capabilities: Sequence[str] = ()
 
     def __init__(self, reader: asyncio.StreamReader, out: BinaryIO):
@@ -78,8 +72,7 @@ class Server:
             line = await self._reader.readline()
             if not line:
                 break
-            # One task per request, so the CLI can start sending them
-            # concurrently without a worker change.
+            # One task per request, so the CLI can send them concurrently.
             task = asyncio.create_task(self._respond(line))
             tasks.add(task)
             task.add_done_callback(tasks.discard)
@@ -111,9 +104,9 @@ class Server:
 
 
 def import_ref(reference: str) -> Any:
-    """The object a reference names: module.path:attr, or ./file.py:attr
-    relative to the project root, which is the cwd. The CLI has already made a
-    dataset.yml's ./file references relative to the root."""
+    """Resolve `module.path:attr`, or `./file.py:attr` relative to the cwd,
+    which is the project root. The CLI rewrites dataset.yml's ./file
+    references to be relative to the root."""
     specifier, _, attr = reference.rpartition(":")
     if specifier.startswith(("./", "../")):
         module = _import_file(Path(specifier))
@@ -126,9 +119,9 @@ def import_ref(reference: str) -> Any:
 
 
 def _import_file(path: Path) -> ModuleType:
-    """Imports a file by the module name it has under the deepest sys.path
-    entry holding it, so `./evals/chat/cases.py` and `from evals.chat.cases
-    import ...` share one module. A file outside them is loaded by path."""
+    """Import a file by its module name under the deepest sys.path entry that
+    contains it, so `./evals/chat/cases.py` and `from evals.chat.cases import
+    ...` share one module. Files outside sys.path are loaded by path."""
     file = path.resolve()
     if not file.is_file():
         raise WorkerError(f"no such file: {path}")
@@ -159,7 +152,8 @@ def _import_file(path: Path) -> ModuleType:
 
 
 def _build(reference: str, base: type, **config: Any) -> Any:
-    """A reference to a base subclass, built with config, or to an instance."""
+    """Build the referenced `base` subclass with config, or return the
+    referenced instance."""
     target = import_ref(reference)
     if isinstance(target, type) and issubclass(target, base):
         try:
@@ -175,12 +169,12 @@ def _build(reference: str, base: type, **config: Any) -> Any:
 
 
 class LoadedDataset:
-    """A dataset's code, imported from the references its dataset.yml gives it."""
+    """A dataset's code, imported from its dataset.yml references."""
 
     def __init__(self, ref: wire.DatasetRef):
         self.name = ref["name"]
         self.cases: list[Case] = []
-        #: Online: the judges --judge picks from, by the names their YAML gives them.
+        #: Online judges by their dataset.yml names, for --judge to pick from.
         self.judges: dict[str, Judge] = {}
         if ref["mode"] == "offline":
             self.runner: Any = _build(ref["runner"], OfflineRunner)
@@ -214,11 +208,11 @@ class LoadedDataset:
                     f"dataset {self.name!r}: judge {name!r} needs args, but --judge-args are "
                     f"optional, so give every field of its args_model a default ({exc})"
                 ) from None
-        # Judges built by name to score every case, built once each.
+        # Offline judges_named() builds each judge once and caches it here.
         self._named: dict[str, Judge] = {}
 
     def all_judges(self) -> list[tuple[str, Judge]]:
-        """Every judge, under the name --judge-args key it by."""
+        """Every judge, paired with the name --judge-args uses for it."""
         return [*self.judges.items(), *((judge.name, judge) for case in self.cases for judge in case.judges)]
 
     def case(self, name: str) -> Case:
@@ -228,8 +222,8 @@ class LoadedDataset:
         raise WorkerError(f"dataset {self.name!r} has no case {name!r}")
 
     def judges_named(self, names: Sequence[str]) -> list[tuple[str, Judge]]:
-        """Online: the judges picked. Offline: judges built from the classes
-        of the cases' judges of these names, to score every case."""
+        """Online, look the judges up by name. Offline, build one instance of
+        each named judge's class to score every case."""
         if self.judges:
             if unknown := [name for name in names if name not in self.judges]:
                 raise WorkerError(
@@ -259,8 +253,8 @@ class Worker(Server):
     def __init__(self, reader: asyncio.StreamReader, out: BinaryIO):
         super().__init__(reader, out)
         self._datasets: dict[str, LoadedDataset] = {}
-        # Each dataset's top-level seeds by (name, key), built on first use:
-        # keys hash source files, so they're worth computing once.
+        # Each dataset's top-level seeds by (name, key). Built lazily, since
+        # key() hashes source files.
         self._seeds: dict[str, dict[tuple[str, str], Seed]] = {}
 
     async def _dispatch(self, method: str, params: dict[str, Any]) -> Any:
@@ -327,9 +321,8 @@ class Worker(Server):
         seeds = self._seeds[dataset_key]
         if (name, key) in seeds:
             return seeds[(name, key)]
-        # Cleaning up needs only the seed's code and its handle, so a seed
-        # whose key changed since it was set up, like one being pruned, can
-        # still be cleaned up by name.
+        # Cleanup needs only the seed's code and handle, so a seed whose key
+        # changed since setup, like one being pruned, is matched by name.
         if cleanup:
             for (seed_name, _), seed in seeds.items():
                 if seed_name == name:
@@ -367,12 +360,11 @@ class Worker(Server):
     def _validate_args(
         self, ref: wire.DatasetRef, mode: str, judge_names: list[str], judge_args: dict[str, Any]
     ) -> wire.ArgsValidateResult:
-        # Runners don't declare their args yet, so any are accepted as sent
-        # and reach the runner through ctx.args.
+        # Runner args aren't validated. They reach the runner as ctx.args.
         dataset = self._load(ref)
-        # Checked now, so bad judges or judge args fail before anything is set
-        # up or fetched. Args for judges this dataset doesn't use are left to
-        # the CLI, since one run's --judge-args cover all its datasets.
+        # Check judges up front so bad args fail before any setup or fetch.
+        # The CLI checks args for judges this dataset doesn't use, since a
+        # run's --judge-args cover all its datasets.
         if judge_names:
             judges = dataset.judges_named(judge_names)
         else:
@@ -482,7 +474,7 @@ class Worker(Server):
         agent_trace: Any,
         judge_args: dict[str, Any],
     ) -> list[wire.Score]:
-        """Each judge's score, with the --judge-args under its name."""
+        """Score with each judge, passing it the --judge-args under its name."""
         # A case whose execution raised has no output, and gets no scores.
         if output is None:
             return []
@@ -503,7 +495,8 @@ class Worker(Server):
         return scores
 
     async def _score_one(self, judge: Judge, **inputs: Any) -> wire.Score | None:
-        """The judge's score; None if it doesn't apply."""
+        """The judge's score, or None if it doesn't apply. A judge that raises
+        scores 0."""
         try:
             score = await _call(judge.judge, **inputs)
             if score is None:
@@ -530,19 +523,19 @@ class Worker(Server):
 
 
 def _protocol_seed(case: Case, seed: Seed) -> wire.Seed:
-    """A case's top-level seed as the CLI sees it: one seed, children and all."""
+    """A case's top-level seed as the CLI sees it, children included."""
     key = seed.key()
     if not case.cache:
-        # Set up fresh for this case alone, never sharing a cached seed.
+        # A per-case key, so this case never shares a cached seed.
         key = stable_hash({"key": key, "case": case.name})
     cache = case.cache and all(s.cacheable for s in walk([seed]))
     return {"name": seed.name, "key": key, "cache": cache}
 
 
 async def _set_up(seed: Seed) -> wire.Handle:
-    """Sets the seed up, then its children inside it. A seed with children
-    gets the handle {"handle": its own, "children": {name: child's handle}}.
-    If a child fails, cleans up what was set up before raising."""
+    """Set up the seed, then its children. A seed with children gets the
+    handle {"handle": its own, "children": {name: child's handle}}. If a child
+    fails, what was already set up is cleaned up before raising."""
     handle = await _call(seed.setup)
     if handle is None:
         handle = {}
@@ -571,7 +564,7 @@ async def _set_up(seed: Seed) -> wire.Handle:
 
 
 async def _clean_up(seed: Seed, handle: wire.Handle) -> None:
-    """Cleans up the seed's children, last set up first, then the seed."""
+    """Clean up the seed's children in reverse order, then the seed."""
     if seed.children:
         tree, handle = handle, handle["handle"]
         children = tree["children"]
@@ -591,7 +584,7 @@ async def _clean_up(seed: Seed, handle: wire.Handle) -> None:
 
 
 def _seed_handles(case: Case, handles: dict[str, wire.Handle]) -> dict[str, wire.Handle]:
-    """The case's seed handles by name, children included."""
+    """Flatten the handle trees into one handle per seed name."""
     out: dict[str, wire.Handle] = {}
 
     def add(seed: Seed, handle: wire.Handle) -> None:
@@ -620,7 +613,7 @@ def _require_serializable(value: Any, what: str) -> None:
 
 
 async def run(server: Callable[[asyncio.StreamReader, BinaryIO], Server]) -> None:
-    """Serves the CLI on fd 3 and fd 4 until it closes fd 3."""
+    """Serve the CLI on fd 3 and fd 4 until it closes fd 3."""
     reader = asyncio.StreamReader(limit=STREAM_LIMIT)
     loop = asyncio.get_running_loop()
     await loop.connect_read_pipe(

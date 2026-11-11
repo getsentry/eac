@@ -1,4 +1,4 @@
-//! Parsers for flag values: JSON objects, KEY=VALUE pairs and durations.
+//! Value parsers for clap flags.
 
 use std::time::Duration;
 
@@ -12,6 +12,13 @@ pub fn parse_meta(s: &str) -> Result<(String, String), String> {
     match s.split_once('=') {
         Some((key, value)) if !key.is_empty() => Ok((key.to_string(), value.to_string())),
         _ => Err("expected KEY=VALUE".to_string()),
+    }
+}
+
+pub fn parse_count(s: &str) -> Result<usize, String> {
+    match s.parse() {
+        Ok(0) | Err(_) => Err("expected a whole number of at least 1".to_string()),
+        Ok(n) => Ok(n),
     }
 }
 

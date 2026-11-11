@@ -74,7 +74,7 @@
           "type": "object"
         },
         "judges": {
-          "description": "Online: the judges picked. Offline: the judges that score every case\ninstead of each case's own, like a comparison's; empty keeps them.",
+          "description": "Online: the judges picked. Offline: judges that replace every case's\nown, as in a comparison. Empty keeps each case's judges.",
           "items": {
             "type": "string"
           },
@@ -96,7 +96,7 @@
         "args": {
           "additionalProperties": true,
           "default": null,
-          "description": "The args with defaults filled in; absent keeps them as sent.",
+          "description": "The args with defaults filled in. Absent keeps them as sent.",
           "type": [
             "object",
             "null"
@@ -210,7 +210,7 @@
           "additionalProperties": {
             "$ref": "#/$defs/Handle"
           },
-          "description": "seed name -> handle",
+          "description": "Handles by seed name.",
           "type": "object"
         }
       },
@@ -245,7 +245,7 @@
         "output": {
           "additionalProperties": true,
           "default": null,
-          "description": "Must be JSON-serializable: it crosses the phase boundary to judge.",
+          "description": "Must be JSON-serializable, since it's saved for the judge phase.",
           "type": [
             "object",
             "null"
@@ -277,7 +277,7 @@
           "type": "object"
         },
         "judges": {
-          "description": "Judges that score the case instead of its own, by name, like a\ncomparison's; empty keeps its own.",
+          "description": "Judges by name that replace the case's own, as in a comparison. Empty\nkeeps the case's own.",
           "items": {
             "type": "string"
           },
@@ -432,15 +432,15 @@
         },
         "code": {
           "$ref": "#/$defs/DatasetRef",
-          "description": "Where its code is, so a later phase imports what this one did."
+          "description": "Where the dataset's code is, so later phases import the same code."
         },
         "judge_args": {
           "additionalProperties": true,
-          "description": "--judge-args, by judge name, so a re-judge uses the same ones.",
+          "description": "--judge-args by judge name, kept so a re-judge uses the same ones.",
           "type": "object"
         },
         "judges": {
-          "description": "The online judges this run picked, or the judges scoring every offline\ncase instead of its own (a comparison's), so a re-judge uses the same\nones.",
+          "description": "The online judges this run picked, or a comparison's judges, which\nreplace each offline case's own. Kept so a re-judge uses the same ones.",
           "items": {
             "type": "string"
           },
@@ -462,7 +462,7 @@
       "type": "object"
     },
     "DatasetRef": {
-      "description": "Where a dataset's code is, as its dataset.yml points at it. Every worker method\nthat needs the dataset gets this, so a worker can import it in any phase.",
+      "description": "Where a dataset's code is, per its dataset.yml. Every worker method that\nneeds the dataset gets this, so a worker can import it in any phase.",
       "properties": {
         "cases": {
           "description": "Offline: the sequence of Cases.",
@@ -486,7 +486,7 @@
           "type": "string"
         },
         "runner": {
-          "description": "The OfflineRunner or OnlineRunner: a class, or a configured instance.",
+          "description": "The OfflineRunner or OnlineRunner, as a class or a configured instance.",
           "type": "string"
         }
       },
@@ -509,7 +509,7 @@
       "type": "object"
     },
     "DiscoverResult": {
-      "description": "What only the dataset's code knows; its dataset.yml says the rest.",
+      "description": "What only the dataset's code knows. Its dataset.yml says the rest.",
       "properties": {
         "args_schema": {
           "default": null,
@@ -549,14 +549,14 @@
     },
     "Handle": {
       "additionalProperties": true,
-      "description": "What a seed's setup returned. Must be JSON-serializable: written to\nseeds.json, read back by a later phase.",
+      "description": "What a seed's setup returned. It must be JSON-serializable because it's\nwritten to seeds.json and read back by a later phase.",
       "type": "object"
     },
     "JudgeRef": {
-      "description": "A judge a dataset.yml, or eac.yml's online.judges, names.",
+      "description": "A judge named in a dataset.yml or in eac.yml's online.judges.",
       "properties": {
         "name": {
-          "description": "What --judge and --judge-args name it by. Its scores keep the judge's\nown name.",
+          "description": "The name --judge and --judge-args use. Its scores keep the judge's own\nname.",
           "type": "string"
         },
         "path": {
@@ -627,7 +627,7 @@
           "type": "object"
         },
         "online": {
-          "description": "Judges production records rather than running cases.",
+          "description": "Judges production records instead of running cases.",
           "type": "boolean"
         },
         "shard": {
@@ -647,7 +647,7 @@
           }
         },
         "variant": {
-          "description": "Tells apart runs of the same dataset at the same commit.",
+          "description": "Distinguishes runs of the same dataset at the same commit.",
           "type": [
             "string",
             "null"
@@ -752,7 +752,7 @@
           "type": "integer"
         },
         "since": {
-          "description": "RFC 3339; only records in [since, until).",
+          "description": "RFC 3339. Only records in [since, until) are returned.",
           "type": "string"
         },
         "until": {
@@ -926,7 +926,7 @@
       "properties": {
         "capabilities": {
           "default": [],
-          "description": "What a provider provides; see `capability`. Workers leave it empty.",
+          "description": "The provider's kinds. Workers leave it empty.",
           "items": {
             "enum": [
               "seed_cache",
@@ -951,7 +951,7 @@
       "description": "One thing the system already did, observed in production.",
       "properties": {
         "conversation_id": {
-          "description": "The production run's agent trace, for the agent trace provider.",
+          "description": "Identifies the production run's agent trace for the agent trace provider.",
           "type": [
             "string",
             "null"
@@ -1090,7 +1090,7 @@
           "type": "object"
         },
         "scenarios": {
-          "description": "The cases; seer's API still calls them scenarios.",
+          "description": "The cases. Seer's API calls them scenarios.",
           "items": {
             "$ref": "#/$defs/CaseResult"
           },
@@ -1154,7 +1154,7 @@
       "type": "object"
     },
     "Score": {
-      "description": "0..1. null is a diagnostic and does not gate the verdict.",
+      "description": "A score from 0 to 1. A null score is diagnostic and doesn't affect the\nverdict.",
       "properties": {
         "explanation": {
           "type": [
@@ -1204,7 +1204,7 @@
       "type": "object"
     },
     "Seed": {
-      "description": "A fixture. `key` is a content hash: seeds sharing one are set up once and\nshared.",
+      "description": "A fixture. `key` is a content hash, and seeds with the same key are set up\nonce and shared.",
       "properties": {
         "cache": {
           "description": "Cached seeds are reused across runs while their key matches. Uncached\nones are torn down after the run, e.g. because the agent mutates them.",
@@ -1256,7 +1256,7 @@
       "type": "object"
     },
     "SeedCacheParams": {
-      "description": "For seed_cache.get, .put (with a handle) and .delete.",
+      "description": "Params for seed_cache.get, .put and .delete. Only .put sends a handle.",
       "properties": {
         "dataset": {
           "description": "The dataset's name, from its dataset.yml.",
@@ -1460,7 +1460,7 @@
       "type": "object"
     },
     "Trigger": {
-      "description": "What started a run: a local command, or the CI event. The same values as\nseer's Source.trigger.",
+      "description": "What started a run, either a local command or a CI event. Matches seer's\nSource.trigger.",
       "enum": [
         "local",
         "pull_request",
@@ -1532,7 +1532,7 @@
         },
         "case.judge": {
           "additionalProperties": false,
-          "description": "Scores a recorded output with the case's judges, or the judges named instead.",
+          "description": "Scores a recorded output with the case's judges, or with the judges in params if any are named.",
           "properties": {
             "params": {
               "$ref": "#/$defs/CaseJudgeParams"

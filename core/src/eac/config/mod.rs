@@ -1,6 +1,5 @@
-//! The project's config: eac.yml, which marks the project root and holds what
-//! every dataset shares, and the dataset.yml in each dataset's folder.
-//! `Config::load` reads and checks them all.
+//! Project config: eac.yml at the project root, plus a dataset.yml in each
+//! dataset's folder. `Config::load` reads and checks them.
 
 mod dataset_yml;
 mod eac_yml;

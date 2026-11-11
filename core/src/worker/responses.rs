@@ -1,5 +1,5 @@
-//! The worker's responses, read from fd 4 on a thread so a call can wait for
-//! one and still notice the user interrupting.
+//! Responses are read from fd 4 on a thread so a waiting call can still
+//! notice an interrupt.
 
 use std::io::{self, BufRead, BufReader, PipeReader};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -15,7 +15,7 @@ use super::interrupted::Interrupted;
 const POLL: Duration = Duration::from_millis(100);
 
 pub struct Responses {
-    /// Raw lines from fd 4; disconnects when the worker closes it.
+    /// Raw lines from fd 4. Disconnects when the worker closes it.
     lines: Receiver<io::Result<String>>,
 }
 

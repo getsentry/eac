@@ -46,7 +46,7 @@ class AssistantRunner(OfflineRunner):
 
 
 class CalledTool(judges.Judge):
-    """A custom judge."""
+    """A custom judge. Passes if the assistant called the given tool."""
 
     name = "called_tool"
 
@@ -72,8 +72,8 @@ class CalledTool(judges.Judge):
 
 
 class ProdChats(OnlineRunner):
-    """A real online runner queries your traces; this returns a fixed handful
-    so the example runs offline."""
+    """A real online runner would query your production traces. This one
+    returns fixed records so the example runs offline."""
 
     def fetch(self, since: datetime, until: datetime, limit: int) -> list[Record]:
         print(f"fetching chats from {since:%Y-%m-%d %H:%M} to {until:%H:%M}")
@@ -118,8 +118,8 @@ CASES = [
     ),
 ]
 
-# The online judge: production records have no expected output, so it
-# checks the reply on its own.
+# The online judge. Production records have no expected output, so it checks
+# the reply alone.
 ENDS_A_SENTENCE = judges.Contains(["."])
 
 

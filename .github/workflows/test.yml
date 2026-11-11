@@ -1,0 +1,23 @@
+name: Test
+
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    name: make test
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      # The CLI needs Rust 1.87 or newer.
+      - name: Update Rust
+        run: rustup update stable --no-self-update && rustup default stable
+
+      # No Python setup: the tests' stand-in worker uses the image's python3.
+      - name: Test
+        run: make test

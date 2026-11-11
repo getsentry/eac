@@ -18,7 +18,7 @@ if TYPE_CHECKING:
 
 @dataclass(frozen=True)
 class LLMMetrics:
-    """LLM usage. Every field defaults to 0."""
+    """LLM usage."""
 
     input_tokens: float = 0
     output_tokens: float = 0
@@ -34,8 +34,8 @@ class LLMMetrics:
 
 @dataclass(frozen=True)
 class Score:
-    """A judgement, 0..1. None is a diagnostic: recorded and shown, but it
-    does not gate the verdict."""
+    """A judgement between 0 and 1. A None score is recorded and shown but
+    doesn't gate the verdict."""
 
     name: str
     score: float | None = None
@@ -82,8 +82,8 @@ class Case:
     enabled: bool = True
     seeds: Sequence[Seed] = ()
     judges: Sequence[Judge] = ()
-    #: Reuse cached seeds. Set False for a case that changes its fixtures:
-    #: its seeds are then set up fresh for it and cleaned up after the run.
+    #: Set False for a case that changes its fixtures. Its seeds are then set
+    #: up fresh for it and cleaned up after the run.
     cache: bool = True
 
     def __post_init__(self) -> None:
@@ -103,32 +103,34 @@ class Record:
     id: str
     input: dict[str, Any] = field(default_factory=dict)
     output: dict[str, Any] = field(default_factory=dict)
-    #: The production run's agent trace, for the agent trace providers.
+    #: Lets agent trace providers find the production run's trace.
     conversation_id: str | None = None
 
 
 class OfflineRunner(ABC):
     """Calls the system under test on the dataset's cases.
 
-    A dataset.yml names it under `offline.runner`, beside the `cases` it runs:
-    a subclass, built with no arguments, or a configured instance.
+    Reference it from `offline.runner` in dataset.yml, as a configured instance
+    or a subclass that takes no arguments.
     """
 
     @abstractmethod
     def execute(self, case: Case, ctx: Context) -> dict[str, Any]:
-        """Run the case and return JSON-serializable output. May be async."""
+        """Run the case and return its output as a JSON-serializable dict.
+        May be async."""
 
 
 class OnlineRunner(ABC):
     """Reads output the system already produced in production.
 
-    A dataset.yml names it under `online.runner`, with the `judges`
-    that score what it reads.
+    Reference it from `online.runner` in dataset.yml, next to the `judges`
+    that score its records.
     """
 
     @abstractmethod
     def fetch(self, since: datetime, until: datetime, limit: int) -> Iterable[Record]:
-        """At most `limit` records observed in [since, until). May be async."""
+        """Return at most `limit` Records observed in [since, until). May be
+        async."""
 
 
 def stable_hash(value: Any) -> str:

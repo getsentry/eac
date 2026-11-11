@@ -1,6 +1,3 @@
-//! The protocol as one JSON Schema document, which `npm run generate` writes
-//! to protocol.schema.json.
-
 use schemars::generate::SchemaSettings;
 use schemars::{JsonSchema, SchemaGenerator};
 use serde_json::{json, Map, Value};
@@ -64,7 +61,7 @@ pub fn document() -> Value {
             (
                 "case.judge",
                 s.method::<CaseJudgeParams, CaseJudgeResult>(
-                    "Scores a recorded output with the case's judges, or the judges named instead.",
+                    "Scores a recorded output with the case's judges, or with the judges in params if any are named.",
                 ),
             ),
             (
@@ -151,8 +148,8 @@ impl Generators {
         })
     }
 
-    /// Types in both directions, like Case, keep their result schema: it is
-    /// the looser one, allowing the nulls and missing fields eac accepts.
+    /// Types used in both directions, like Case, keep their result schema
+    /// because it's looser and allows the nulls and missing fields eac accepts.
     fn definitions(mut self) -> Map<String, Value> {
         let mut defs = self.params.take_definitions(true);
         defs.extend(self.results.take_definitions(true));

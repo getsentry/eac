@@ -17,7 +17,7 @@ use crate::schema::{Case, Metrics, Object, Score};
 pub struct RunResult {
     pub dataset_name: String,
     pub created_at: DateTime<Utc>,
-    /// The cases; seer's API still calls them scenarios.
+    /// The cases. Seer's API calls them scenarios.
     pub scenarios: Vec<CaseResult>,
     pub duration_seconds: f64,
     pub metadata: Object,

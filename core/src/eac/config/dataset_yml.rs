@@ -1,5 +1,4 @@
-//! dataset.yml: finding every one, the file as written, and the offline and
-//! online datasets it checks into.
+//! Finding and checking dataset.yml files.
 
 use std::collections::HashSet;
 use std::fs;
@@ -15,8 +14,7 @@ use super::loader::{read_yaml, Loader};
 use super::project::DATASET_FILE;
 use crate::schema::{nullable, DatasetRef, JudgeRef, Mode, Object};
 
-/// Never searched for dataset files, along with hidden directories, the
-/// artifacts directory and what eac.yml excludes.
+/// Never searched for dataset files. Hidden directories are skipped too.
 const SKIP_DIRS: &[&str] = &[
     "node_modules",
     "__pycache__",
@@ -27,7 +25,7 @@ const SKIP_DIRS: &[&str] = &[
     "build",
 ];
 
-/// A dataset.yml's `offline` section, with what the file says around it.
+/// A dataset.yml's `offline` section, plus the file's top-level fields.
 #[derive(Clone, Debug)]
 pub struct OfflineDataset {
     pub name: String,
@@ -37,15 +35,17 @@ pub struct OfflineDataset {
     pub agent: Option<String>,
     /// The SDK worker that runs it, one of RUNTIMES.
     pub runtime: String,
-    /// The OfflineRunner, as a reference: module:attr or ./file.py:attr,
-    /// relative to root.
+    /// The OfflineRunner reference, module:attr or ./file.py:attr relative
+    /// to root.
     pub runner: String,
     /// The sequence of Cases, as a reference.
     pub cases: String,
     pub shard_config: Sharding,
+    /// How many cases run at once, each on its own worker.
+    pub concurrency: usize,
     pub comparisons: Vec<Comparison>,
-    /// Each replaces eac.yml's offline providers of its kind for this
-    /// dataset; an empty list turns that kind off for it.
+    /// When set, replaces eac.yml's offline providers of that kind. An empty
+    /// list turns the kind off.
     pub seed_cache_provider: Option<Vec<Provider>>,
     pub agent_trace_provider: Option<Vec<Provider>>,
     pub result_upload_provider: Option<Vec<Provider>>,
@@ -60,11 +60,13 @@ pub struct OnlineDataset {
     pub runtime: String,
     /// The OnlineRunner, as a reference.
     pub runner: String,
-    /// The judges `eac online judge --judge` picks from: the dataset's own,
-    /// then eac.yml's online.judges it doesn't replace.
+    /// What `--judge` picks from. The dataset's own judges come first, then
+    /// eac.yml's online.judges that none of them shadow by name.
     pub judges: Vec<JudgeRef>,
-    /// Each replaces eac.yml's online providers of its kind for this
-    /// dataset; an empty list turns that kind off for it.
+    /// How many records are judged at once, each on its own worker.
+    pub concurrency: usize,
+    /// When set, replaces eac.yml's online providers of that kind. An empty
+    /// list turns the kind off.
     pub agent_trace_provider: Option<Vec<Provider>>,
     pub result_upload_provider: Option<Vec<Provider>>,
 }
@@ -121,8 +123,8 @@ pub struct Comparison {
     /// Limits the comparison to the cases in this split.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub split: Option<String>,
-    /// Judges that score every case of every arm instead of each case's own,
-    /// by name. Empty keeps each case's judges.
+    /// Judge names that replace each case's own judges in every arm. Empty
+    /// keeps the cases' judges.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub judges: Vec<String>,
     #[serde(default, deserialize_with = "nullable")]
@@ -169,7 +171,7 @@ impl Sharding {
     }
 }
 
-/// A dataset.yml.
+/// A dataset.yml as written.
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct DatasetFile {
@@ -191,6 +193,8 @@ struct DatasetOfflineFile {
     #[serde(default)]
     shard_config: Sharding,
     #[serde(default)]
+    concurrency: Option<usize>,
+    #[serde(default)]
     comparisons: Vec<Comparison>,
     #[serde(default)]
     seed_cache_provider: Option<Vec<ProviderFile>>,
@@ -207,6 +211,8 @@ struct DatasetOnlineFile {
     #[serde(default)]
     judges: Vec<JudgeFile>,
     #[serde(default)]
+    concurrency: Option<usize>,
+    #[serde(default)]
     agent_trace_provider: Option<Vec<ProviderFile>>,
     #[serde(default)]
     result_upload_provider: Option<Vec<ProviderFile>>,
@@ -219,14 +225,14 @@ pub struct JudgeFile {
     /// What --judge and --judge-args name it by.
     name: String,
     path: String,
-    /// Required in eac.yml; a dataset.yml's judges run in its runtime.
+    /// Required in eac.yml. In a dataset.yml it defaults to the dataset's runtime.
     #[serde(default)]
     runtime: Option<String>,
 }
 
 impl Loader<'_> {
-    /// A dataset.yml's offline and online definitions. `rel` is its path
-    /// relative to root; its ./file references are relative to its folder.
+    /// Checks a dataset.yml into its offline and online datasets. `rel` is its
+    /// path relative to root, and ./file references are relative to its folder.
     pub fn dataset(
         &self,
         path: &Path,
@@ -271,6 +277,7 @@ impl Loader<'_> {
                     runner: resolve_ref(self.root, dir, &o.runner).context("offline.runner")?,
                     cases: resolve_ref(self.root, dir, &o.cases).context("offline.cases")?,
                     shard_config: o.shard_config,
+                    concurrency: concurrency(o.concurrency).context("offline.concurrency")?,
                     comparisons: o.comparisons,
                     seed_cache_provider,
                     agent_trace_provider,
@@ -321,6 +328,7 @@ impl Loader<'_> {
                     runtime: d.runtime.clone(),
                     runner: resolve_ref(self.root, dir, &o.runner).context("online.runner")?,
                     judges,
+                    concurrency: concurrency(o.concurrency).context("online.concurrency")?,
                     agent_trace_provider,
                     result_upload_provider,
                 })
@@ -329,8 +337,8 @@ impl Loader<'_> {
         Ok((offline, online))
     }
 
-    /// Checked judges, each with the runtime it runs in. `dir` is what their
-    /// ./file references are relative to.
+    /// Checks judge entries, pairing each with its runtime. `dir` is the base
+    /// for ./file references.
     pub fn judges(
         &self,
         entries: Vec<JudgeFile>,
@@ -353,9 +361,8 @@ impl Loader<'_> {
     }
 }
 
-/// Every dataset.yml under root, sorted, skipping hidden directories,
-/// dependencies, build output and the skip paths: the artifacts directory and
-/// what eac.yml excludes.
+/// Every dataset.yml under root, sorted. Skips hidden directories, SKIP_DIRS
+/// and the `skip` paths.
 pub fn find_dataset_files(root: &Path, skip: &[PathBuf]) -> Result<Vec<PathBuf>> {
     let mut found = Vec::new();
     let mut dirs = vec![root.to_path_buf()];
@@ -382,6 +389,14 @@ pub fn find_dataset_files(root: &Path, skip: &[PathBuf]) -> Result<Vec<PathBuf>>
     }
     found.sort();
     Ok(found)
+}
+
+/// A section's concurrency, defaulting to 1.
+fn concurrency(n: Option<usize>) -> Result<usize> {
+    match n {
+        Some(0) => bail!("must be at least 1"),
+        n => Ok(n.unwrap_or(1)),
+    }
 }
 
 /// Dataset names key run files and uploads, so they stay plain.

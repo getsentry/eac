@@ -1,4 +1,4 @@
-//! What a run's source says, and finding it out.
+//! A run's source and how it's detected.
 
 use std::path::Path;
 
@@ -7,8 +7,8 @@ use serde::{Deserialize, Serialize};
 
 use super::{git, github};
 
-/// What started a run: a local command, or the CI event. The same values as
-/// seer's Source.trigger.
+/// What started a run, either a local command or a CI event. Matches seer's
+/// Source.trigger.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "snake_case")]
 pub enum Trigger {

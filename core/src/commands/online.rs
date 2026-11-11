@@ -1,16 +1,14 @@
-//! `eac online judge`: score production records from a window of time.
-
 use std::time::Duration;
 
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, SecondsFormat, Utc};
 
 use super::runs::{check_judge_args, judge_run, new_manifest};
-use crate::cli::{NoUpload, RunArgs, Scope};
+use crate::cli::{Concurrency, NoUpload, RunArgs, Scope};
 use crate::eac::{report, Manifest, Run, Window};
 use crate::schema::Mode;
 
-/// The window of production records to judge, as the flags give it.
+/// The window flags as given, before `online_judge` checks them.
 pub struct OnlineWindow {
     pub since: Duration,
     pub end: Option<String>,
@@ -24,6 +22,7 @@ pub fn online_judge(
     judges: &[String],
     window: &OnlineWindow,
     run_args: &RunArgs,
+    concurrency: &Concurrency,
     upload: &NoUpload,
 ) -> Result<()> {
     if window.since.is_zero() {
@@ -56,6 +55,7 @@ pub fn online_judge(
 
     let uploading = !upload.no_upload;
     let mut engine = scope.project.engine()?;
+    engine.set_concurrency(concurrency.concurrency);
     let found = scope.discover_online(&mut engine)?;
     engine.check_providers(Mode::Online, uploading)?;
     let args = run_args.args.clone().unwrap_or_default();

@@ -1,5 +1,4 @@
-//! The steps commands share: starting a run, seeding, judging and tearing it
-//! down, and what its outcome means for eac's exit code.
+//! Run steps shared by the commands, and how a run's outcome maps to the exit code.
 
 use std::collections::HashSet;
 
@@ -27,8 +26,8 @@ impl std::fmt::Display for FailedRun {
 
 impl std::error::Error for FailedRun {}
 
-/// Picks the cases, has each dataset's SDK check --args, then creates a run
-/// and writes its manifest. Nothing is set up until the args pass.
+/// Has each dataset's SDK validate --args before the run is created, so bad
+/// args leave nothing behind.
 pub fn start_run(
     engine: &mut Engine,
     found: &[Discovered],
@@ -103,7 +102,6 @@ pub fn teardown_uncached(engine: &mut Engine, seeds: &Seeds) -> Result<()> {
     engine.teardown(uncached)
 }
 
-/// Scores the run, writes its summary and results, and uploads them.
 pub fn judge_run(engine: &mut Engine, run: &Run, m: &Manifest, uploading: bool) -> Result<Summary> {
     report::phase("judge");
     let (summary, results) = engine.judge(run, m)?;
@@ -117,9 +115,8 @@ pub fn judge_run(engine: &mut Engine, run: &Run, m: &Manifest, uploading: bool) 
     Ok(summary)
 }
 
-/// Fails on --judge-args for a judge none of the run's datasets use. Each
-/// dataset's SDK only checks the args for its own judges, so a misspelled
-/// name would otherwise be ignored.
+/// Rejects --judge-args for judges the run doesn't use. Each SDK only checks
+/// args for its own judges, so a misspelled name would otherwise be ignored.
 pub fn check_judge_args<'a>(
     judge_args: &Object,
     judges: impl IntoIterator<Item = &'a String>,
@@ -154,7 +151,7 @@ pub fn mode_of(m: &Manifest) -> Mode {
     }
 }
 
-/// Offline runs fail on any non-pass; online runs never fail.
+/// Offline runs fail on any failure or error. Online runs never fail.
 pub fn fail_on(summary: Summary) -> Result<()> {
     if !summary.online && (summary.failed > 0 || summary.errors > 0) {
         return Err(FailedRun {

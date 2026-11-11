@@ -1,8 +1,8 @@
 """A stand-in SDK worker for eac's integration tests.
 
-It speaks protocol v1 over fd 3 / fd 4 and hands each method to a function of
-the same purpose in the module the dataset's runner reference names, so the
-tests control behavior from there.
+It speaks protocol v1 over fd 3 and fd 4 and forwards each method to a
+function in the module named by the dataset's runner reference, so tests
+control behavior from there.
 """
 
 import importlib

@@ -1,5 +1,4 @@
-//! What a run records for each case: its output, its agent trace, and its
-//! scores and status.
+//! The output, agent trace, scores and status a run records for each case.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};

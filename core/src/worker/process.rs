@@ -1,6 +1,3 @@
-//! A running worker: spawned, waited on until it's ready, called, and closed
-//! when dropped.
-
 use std::io::{PipeWriter, Write};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
@@ -121,7 +118,8 @@ impl Worker {
                 Err(e) if e.is::<Interrupted>() => return Err(e),
                 Err(e) => bail!("{} exited during {method}: {e}", self.label),
             };
-            // Anything else is a stale reply to a call we stopped waiting on.
+            // Skip anything that isn't this call's response, such as a stale
+            // reply to a call that stopped waiting.
             let Ok(resp) = serde_json::from_str::<Response>(&line) else {
                 continue;
             };

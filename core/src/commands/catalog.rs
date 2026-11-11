@@ -1,6 +1,3 @@
-//! `eac catalog`: every dataset's cases, splits, comparisons and args schemas,
-//! as JSON.
-
 use std::fs;
 use std::path::Path;
 
@@ -10,7 +7,7 @@ use serde_json::{json, Value};
 use super::list::splits_of;
 use crate::cli::Scope;
 
-/// Everything a client such as a web UI needs to offer a dataset's runs.
+/// Everything a client like a web UI needs to offer runs of each dataset.
 pub fn catalog(scope: &Scope, output: Option<&Path>) -> Result<()> {
     let mut engine = scope.project.engine()?;
     let found = scope.discover_all(&mut engine)?;

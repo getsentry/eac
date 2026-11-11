@@ -1,7 +1,7 @@
 use anyhow::Result;
 
 use super::args::{Command, Offline, Online};
-use super::flags::RunArgs;
+use super::flags::{JudgeArgs, JudgedRunArgs, RunArgs};
 use crate::commands;
 
 pub fn dispatch(command: Command) -> Result<()> {
@@ -26,18 +26,18 @@ pub fn dispatch(command: Command) -> Result<()> {
                 commands::seed(&scope, &select, &shard, &run_args)
             }
         }
-        Command::Offline(Offline::Run {
+        Command::Offline(Offline::Collect {
             project,
             run,
             concurrency,
-        }) => commands::run(&project, &run, &concurrency),
+        }) => commands::collect(&project, &run, &concurrency),
         Command::Offline(Offline::Judge {
             project,
             run,
             concurrency,
             upload,
         }) => commands::judge(&project, &run, &concurrency, &upload),
-        Command::Offline(Offline::Execute {
+        Command::Offline(Offline::Run {
             scope,
             select,
             shard,
@@ -45,7 +45,7 @@ pub fn dispatch(command: Command) -> Result<()> {
             concurrency,
             keep,
             upload,
-        }) => commands::execute(
+        }) => commands::run(
             &scope,
             &select,
             &shard,
@@ -66,11 +66,15 @@ pub fn dispatch(command: Command) -> Result<()> {
             upload,
         }) => {
             // Base args for every arm. Each arm's own args override them.
-            let run_args = RunArgs {
-                args: Some(args.unwrap_or_default()),
-                judge_args: Some(judge_args.unwrap_or_default()),
-                variant: None,
-                meta,
+            let run_args = JudgedRunArgs {
+                run: RunArgs {
+                    args: Some(args.unwrap_or_default()),
+                    variant: None,
+                    meta,
+                },
+                judge: JudgeArgs {
+                    judge_args: Some(judge_args.unwrap_or_default()),
+                },
             };
             commands::compare(
                 &comparison,
@@ -84,22 +88,26 @@ pub fn dispatch(command: Command) -> Result<()> {
         }
         Command::Offline(Offline::Shards { scope, select }) => commands::shards(&scope, &select),
         Command::Offline(Offline::Prune { project, all }) => commands::prune(&project, all),
+        Command::Online(Online::Collect {
+            scope,
+            window,
+            run_args,
+        }) => commands::online_collect(&scope, &window, &run_args),
         Command::Online(Online::Judge {
+            project,
+            run,
+            judges,
+            judge_args,
+            concurrency,
+            upload,
+        }) => commands::online_judge(&project, &run, &judges, &judge_args, &concurrency, &upload),
+        Command::Online(Online::Run {
             scope,
             judges,
-            since,
-            window_end,
-            limit,
+            window,
             run_args,
             concurrency,
             upload,
-        }) => {
-            let window = commands::OnlineWindow {
-                since,
-                end: window_end,
-                limit,
-            };
-            commands::online_judge(&scope, &judges, &window, &run_args, &concurrency, &upload)
-        }
+        }) => commands::online_run(&scope, &judges, &window, &run_args, &concurrency, &upload),
     }
 }

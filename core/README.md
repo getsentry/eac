@@ -165,14 +165,16 @@ eac list                    datasets and cases (--case/--split show what a run w
 eac catalog                 every dataset's cases, splits, comparisons and args schemas as JSON
 
 eac offline seed            create a run and set up its seeds   -> seeds.json
-eac offline run             run the system                      -> outputs/
+eac offline collect         run the system on each case         -> outputs/
 eac offline judge           score the outputs, then upload      -> scores/ traces/ results/ summary.json
-eac offline execute         all three, then tear down uncached seeds
+eac offline run             all three, then tear down uncached seeds
 eac offline compare <name>  run each arm of a dataset's comparison and print them side by side
 eac offline shards          how many shards CI should fan out to
 eac offline prune           tear down cached seeds no case uses anymore (--all: every one)
 
-eac online judge --judge <name> [--judge-args JSON] [--since 1h] [--window-end TIME] [--limit 500]
+eac online collect          fetch production records            -> outputs/ (--since 1h, --window-end, --limit 500)
+eac online judge            score with --judge, then upload     -> scores/ traces/ results/ summary.json
+eac online run              both; takes --judge and the window flags
 eac upload [--run ID]       upload a judged run again
 ```
 
@@ -238,9 +240,9 @@ src/cli/                    the command line
   dispatch.rs               runs the command typed
 src/commands/               what each command does
   list.rs  catalog.rs       eac list, eac catalog
-  offline.rs                eac offline seed / run / judge / execute / shards / prune
+  offline.rs                eac offline seed / collect / judge / run / shards / prune
   compare.rs                eac offline compare
-  online.rs                 eac online judge
+  online.rs                 eac online collect / judge / run
   upload.rs  schema.rs      eac upload, eac schema
   runs.rs                   steps they share: start, seed, judge, tear down, exit code
 src/eac/                    everything short of the command line
@@ -248,7 +250,7 @@ src/eac/                    everything short of the command line
   phases/                   what the engine runs, each adding methods to Engine
     discover.rs             import datasets' code, check --args
     seed.rs                 set up, reuse, tear down and prune seeds
-    execute.rs              run cases offline, fetch records online
+    collect.rs              run cases offline, fetch records online
     judge.rs                score outputs, then upload
   config/                   eac.yml and dataset.yml, read and checked into Config
     project.rs              Config::load, and picking datasets by name or directory

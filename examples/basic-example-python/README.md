@@ -18,11 +18,11 @@ dataset:
 
 ```sh
 eac list                                  # the datasets eac found, and their cases
-eac offline execute                       # seed, run, judge
-eac offline execute --dataset assistant   # only this dataset, once there are more
-eac offline execute --case get_dsn
-eac offline execute --split smoke
-eac online judge --judge contains         # score "production" records
+eac offline run                           # seed, collect, judge
+eac offline run --dataset assistant       # only this dataset, once there are more
+eac offline run --case get_dsn
+eac offline run --split smoke
+eac online run --judge contains           # collect and score "production" records
 eac offline prune                         # tear down the cached seed
 ```
 
@@ -39,7 +39,7 @@ It shows:
 - An offline runner that calls the system under test and returns raw output.
   It doesn't score or decide pass/fail.
 - An online runner, `ProdChats`, and the online judge that
-  `eac online judge --judge contains` picks.
+  `eac online run --judge contains` picks.
 - A seed, `FakeProject`, with a `key()`. All three cases ask for the same
   fixture, so setup runs once and is shared. The seed phase prints
   "creating project demo" only once. The seed is cached, so later runs reuse it

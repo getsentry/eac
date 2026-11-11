@@ -56,7 +56,7 @@ impl Run {
             ids.sort();
             ids.pop().ok_or_else(|| {
                 anyhow!(
-                    "no runs yet in {}: run 'eac offline seed' or 'eac offline execute' first",
+                    "no runs yet in {}: start one with 'eac offline run' or 'eac online run'",
                     root.display()
                 )
             })?
@@ -129,7 +129,7 @@ impl Run {
     pub fn read_summary(&self) -> Result<Summary> {
         read_json(&self.path(&["summary.json"])).with_context(|| {
             format!(
-                "run {} hasn't been judged: run 'eac offline judge' first",
+                "run {} hasn't been judged: judge it with 'eac offline judge' or 'eac online judge'",
                 self.id
             )
         })

@@ -193,9 +193,9 @@ fn scenarios(results: &Value) -> Vec<&str> {
 }
 
 #[test]
-fn execute_writes_results_and_fails_on_a_wrong_case() {
+fn run_writes_results_and_fails_on_a_wrong_case() {
     let p = Project::new(&base());
-    p.eac(&["offline", "execute"]).code(1).says("1 failed");
+    p.eac(&["offline", "run"]).code(1).says("1 failed");
 
     let results = p.json(&p.latest().join("results/chat.json"));
     // Disabled cases stay out of a bare run.
@@ -244,7 +244,7 @@ fn phases_run_separately() {
     let seeded = p.eac(&["offline", "seed", "--case", "wrong"]);
     seeded.code(0);
     let id = seeded.stdout.trim().to_string();
-    p.eac(&["offline", "run", "--run", &id]).code(0);
+    p.eac(&["offline", "collect", "--run", &id]).code(0);
     p.eac(&["offline", "judge", "--run", &id]).code(1);
     assert!(p.events("seed_teardown").is_empty());
     p.eac(&["offline", "seed", "--teardown", "--run", &id])
@@ -255,8 +255,8 @@ fn phases_run_separately() {
 #[test]
 fn cached_seeds_are_reused_until_pruned() {
     let p = Project::new(&base());
-    p.eac(&["offline", "execute", "--split", "smoke"]).code(0);
-    p.eac(&["offline", "execute", "--split", "smoke"])
+    p.eac(&["offline", "run", "--split", "smoke"]).code(0);
+    p.eac(&["offline", "run", "--split", "smoke"])
         .code(0)
         .says("project (project-) cached");
     assert_eq!(p.events("seed_setup").len(), 1);
@@ -276,7 +276,7 @@ fn cached_seeds_are_reused_until_pruned() {
 #[test]
 fn prune_tears_down_seeds_no_case_uses_from_the_cache_and_providers() {
     let p = Project::new(&config(OFFLINE_PROVIDERS, ""));
-    p.eac(&["offline", "execute", "--split", "smoke"]).code(0);
+    p.eac(&["offline", "run", "--split", "smoke"]).code(0);
     assert_eq!(p.calls("seed_cache.put").len(), 1);
 
     // Changing the project seed's key leaves the cached one unused.
@@ -306,21 +306,21 @@ fn selection_checks_names_and_shards_round_robin() {
         .says("chat/slow  [smoke]  (disabled)");
     assert!(!listed.stderr.contains("chat/wrong"));
 
-    p.eac(&["offline", "execute", "--case", "smoke"])
+    p.eac(&["offline", "run", "--case", "smoke"])
         .code(2)
         .says("unknown case smoke; available: greets, slow, wrong");
-    p.eac(&["offline", "execute", "--dataset", "nope"])
+    p.eac(&["offline", "run", "--dataset", "nope"])
         .code(2)
         .says("unknown offline dataset \"nope\"; try one of: chat");
 
     // Two enabled cases at one per shard.
     assert_eq!(p.eac(&["offline", "shards"]).stdout.trim(), "2");
-    p.eac(&["offline", "execute", "--shard-index", "1"]).code(1);
+    p.eac(&["offline", "run", "--shard-index", "1"]).code(1);
     assert_eq!(
         scenarios(&p.json(&p.latest().join("results/chat.json"))),
         ["wrong"]
     );
-    p.eac(&["offline", "execute", "--shard-index", "2"])
+    p.eac(&["offline", "run", "--shard-index", "2"])
         .code(2)
         .says("out of range");
 }
@@ -334,7 +334,7 @@ fn concurrency_runs_cases_at_once_on_workers_of_their_own() {
         "  concurrency: 4\n  shard_config:",
     );
     p.write("rendezvous", "2");
-    let ran = p.eac(&["offline", "execute"]);
+    let ran = p.eac(&["offline", "run"]);
     ran.code(1).says("starting python worker 2");
     assert!(
         !ran.stderr.contains("python worker 3"),
@@ -355,12 +355,12 @@ fn concurrency_runs_cases_at_once_on_workers_of_their_own() {
     // --concurrency overrides dataset.yml.
     fs::remove_file(p.path("rendezvous")).unwrap();
     fs::remove_file(p.path("worker-log.jsonl")).unwrap();
-    p.eac(&["offline", "execute", "--concurrency", "1"]).code(1);
+    p.eac(&["offline", "run", "--concurrency", "1"]).code(1);
     let discovered = &p.events("discover")[0];
     for call in p.events("execute").iter().chain(&p.events("judge")) {
         assert_eq!(call["pid"], discovered["pid"], "one worker for everything");
     }
-    p.eac(&["offline", "execute", "--concurrency", "0"])
+    p.eac(&["offline", "run", "--concurrency", "0"])
         .code(2)
         .says("at least 1");
 }
@@ -371,7 +371,7 @@ fn online_records_are_judged_at_once_with_concurrency() {
     p.write("rendezvous", "2");
     let args = [
         "online",
-        "judge",
+        "run",
         "--judge",
         "nonempty",
         "--concurrency",
@@ -390,7 +390,7 @@ fn online_records_are_judged_at_once_with_concurrency() {
 #[test]
 fn invalid_args_fail_before_anything_is_set_up() {
     let p = Project::new(&base());
-    p.eac(&["offline", "execute", "--args", r#"{"temperature": 1}"#])
+    p.eac(&["offline", "run", "--args", r#"{"temperature": 1}"#])
         .code(2)
         .says("invalid --args or --judge-args for chat: ValueError: unknown args: temperature");
     assert!(p.runs().is_empty());
@@ -408,7 +408,7 @@ fn args_variant_and_metadata_reach_the_runner_and_results() {
         "--meta",
         "team=evals",
     ];
-    p.eac(&[&["offline", "execute", "--split", "smoke"][..], &args].concat())
+    p.eac(&[&["offline", "run", "--split", "smoke"][..], &args].concat())
         .code(0);
 
     assert!(p
@@ -424,7 +424,7 @@ fn args_variant_and_metadata_reach_the_runner_and_results() {
 #[test]
 fn providers_cache_seeds_fetch_traces_and_upload() {
     let p = Project::new(&config(OFFLINE_PROVIDERS, ""));
-    p.eac(&["offline", "execute", "--split", "smoke"])
+    p.eac(&["offline", "run", "--split", "smoke"])
         .code(0)
         .says("providers.upload:Evals: https://evals.example/runs/");
 
@@ -472,7 +472,7 @@ fn providers_cache_seeds_fetch_traces_and_upload() {
 
     // With no local cache, the seed comes from the provider.
     fs::remove_file(p.path(".eac/seed-cache.json")).unwrap();
-    p.eac(&["offline", "execute", "--split", "smoke", "--no-upload"])
+    p.eac(&["offline", "run", "--split", "smoke", "--no-upload"])
         .code(0)
         .says("from seed_cache_provider providers.cache:Store");
     assert_eq!(p.events("seed_setup").len(), 1);
@@ -488,7 +488,7 @@ fn providers_are_off_until_their_variables_are_set() {
     - {path: "providers.upload:Evals", runtime: python, config: {token: "${EAC_TEST_TOKEN}"}}
 "#;
     let p = Project::new(&config(upload, ""));
-    p.eac(&["offline", "execute", "--split", "smoke"])
+    p.eac(&["offline", "run", "--split", "smoke"])
         .code(0)
         .says("result_upload_provider providers.upload:Evals is off: EAC_TEST_TOKEN isn't set");
     assert!(p.calls("result_upload.upload").is_empty());
@@ -513,7 +513,7 @@ fn a_dataset_can_send_its_results_to_its_own_upload_provider() {
         "more/dataset.yml",
         &format!("{MORE_DATASET}  result_upload_provider:\n    - path: \"providers.upload:Team\"\n"),
     );
-    p.eac(&["offline", "execute", "--split", "smoke"])
+    p.eac(&["offline", "run", "--split", "smoke"])
         .code(0)
         .says("providers.upload:Evals: https://evals.example/runs/")
         .says("providers.upload:Team: https://evals.example/runs/");
@@ -539,7 +539,7 @@ fn a_dataset_can_send_its_results_to_its_own_upload_provider() {
 fn a_dataset_can_turn_off_a_shared_provider() {
     let p = Project::new(&config(OFFLINE_PROVIDERS, ""));
     p.edit("evals/dataset.yml", "  shard_config:", "  seed_cache_provider: []\n  shard_config:");
-    p.eac(&["offline", "execute", "--split", "smoke", "--no-upload"])
+    p.eac(&["offline", "run", "--split", "smoke", "--no-upload"])
         .code(0);
     // chat's seeds stay in the local seed cache only.
     assert!(p.calls("seed_cache.get").is_empty());
@@ -554,7 +554,7 @@ fn a_provider_must_declare_its_kind() {
     - {path: "providers.traces:Sentry", runtime: python, config: {declare: [seed_cache]}}
 "#;
     let p = Project::new(&config(traces, ""));
-    p.eac(&["offline", "execute", "--split", "smoke"])
+    p.eac(&["offline", "run", "--split", "smoke"])
         .code(2)
         .says("agent_trace_provider providers.traces:Sentry doesn't provide agent_trace; it declares seed_cache");
     assert!(p.events("execute").is_empty());
@@ -568,7 +568,7 @@ fn a_dataset_can_use_its_own_agent_trace_provider() {
         "  shard_config:",
         "  agent_trace_provider:\n    - path: \"providers.traces:Own\"\n  shard_config:",
     );
-    p.eac(&["offline", "execute", "--split", "smoke", "--no-upload"])
+    p.eac(&["offline", "run", "--split", "smoke", "--no-upload"])
         .code(0);
     // One fetch per case, all from the dataset's provider.
     let fetched = p.calls("agent_trace.fetch");
@@ -629,7 +629,7 @@ fn judge_args_must_name_a_judge_in_the_run() {
     let p = Project::new(&base());
     let args = [
         "online",
-        "judge",
+        "run",
         "--judge",
         "polite",
         "--judge-args",
@@ -643,11 +643,11 @@ fn judge_args_must_name_a_judge_in_the_run() {
 }
 
 #[test]
-fn online_judge_fetches_the_window_with_judge_args() {
+fn online_run_fetches_the_window_with_judge_args() {
     let p = Project::new(&config("", ONLINE_PROVIDERS));
     let args = [
         "online",
-        "judge",
+        "run",
         "--judge",
         "nonempty",
         "--judge",
@@ -690,9 +690,43 @@ fn online_judge_fetches_the_window_with_judge_args() {
     assert_eq!(results["scenarios"][1]["otel_metrics"]["total_tokens"], 0.0);
     assert!(p.calls("result_upload.upload").is_empty());
 
-    p.eac(&["online", "judge", "--judge", "rude"])
+    p.eac(&["online", "run", "--judge", "rude"])
         .code(2)
         .says("has no online judge rude");
+}
+
+#[test]
+fn online_runs_can_collect_then_judge() {
+    let p = Project::new(&base());
+    let collected = p.eac(&["online", "collect", "--limit", "5"]);
+    collected.code(0);
+    let id = collected.stdout.trim().to_string();
+    assert_eq!(p.events("fetch").len(), 1);
+    assert!(p.events("online_judge").is_empty());
+
+    p.eac(&["online", "judge", "--run", &id])
+        .code(2)
+        .says("--judge is required, since run");
+    p.eac(&["online", "judge", "--run", &id, "--judge", "nonempty"])
+        .code(0)
+        .says("nonempty");
+    let manifest = p.json(&p.path(&format!(".eac/runs/{id}/manifest.json")));
+    assert_eq!(manifest["datasets"][0]["judges"], json!(["nonempty"]));
+
+    // A re-judge uses the run's last judges, without fetching again.
+    p.eac(&["online", "judge", "--run", &id]).code(0);
+    let calls = p.events("online_judge");
+    assert_eq!(calls.len(), 4);
+    assert!(calls.iter().all(|c| c["judges"] == json!(["nonempty"])));
+    assert_eq!(p.events("fetch").len(), 1);
+
+    // Each mode's commands only work on its runs.
+    p.eac(&["offline", "judge", "--run", &id])
+        .code(2)
+        .says("is an online run, and 'eac offline judge' only works on offline runs");
+    p.eac(&["offline", "collect", "--run", &id])
+        .code(2)
+        .says("'eac offline collect' only works on offline runs");
 }
 
 #[test]

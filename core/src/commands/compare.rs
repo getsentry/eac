@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use anyhow::{bail, Context, Result};
 
 use super::runs::{check_judge_args, judge_run, new_manifest, seed_run, teardown_uncached};
-use crate::cli::{Concurrency, KeepSeeds, NoUpload, RunArgs, Scope, Select};
+use crate::cli::{Concurrency, JudgedRunArgs, KeepSeeds, NoUpload, Scope, Select};
 use crate::eac::{report, select, ArmRef, Comparison, Dataset, Discovered, Engine, Manifest, Run};
 use crate::schema::Mode;
 
@@ -13,7 +13,7 @@ pub fn compare(
     name: &str,
     scope: &Scope,
     sel: &Select,
-    run_args: &RunArgs,
+    run_args: &JudgedRunArgs,
     concurrency: &Concurrency,
     keep: &KeepSeeds,
     upload: &NoUpload,
@@ -64,7 +64,7 @@ fn compare_dataset(
     d: &Discovered,
     comparison: &Comparison,
     sel: &Select,
-    run_args: &RunArgs,
+    run_args: &JudgedRunArgs,
     keep: &KeepSeeds,
     uploading: bool,
 ) -> Result<()> {
@@ -107,7 +107,7 @@ fn compare_dataset(
         }
         base.judges = comparison.judges.clone();
     }
-    base.judge_args = run_args.judge_args.clone().unwrap_or_default();
+    base.judge_args = run_args.judge.judge_args.clone().unwrap_or_default();
     if base.judges.is_empty() {
         check_judge_args(&base.judge_args, base.cases.iter().flat_map(|c| &c.judges))?;
     } else {
@@ -130,7 +130,7 @@ fn compare_dataset(
     );
 
     // Check every arm's args before setting anything up.
-    let base_args = run_args.args.clone().unwrap_or_default();
+    let base_args = run_args.run.args.clone().unwrap_or_default();
     let mut arms: Vec<(String, Dataset)> = Vec::new();
     for arm in &comparison.arms {
         let mut args = base_args.clone();
@@ -154,15 +154,15 @@ fn compare_dataset(
                 arm: arm.clone(),
             }),
             datasets: vec![dataset],
-            ..new_manifest(engine, &run, run_args)
+            ..new_manifest(engine, &run, &run_args.run)
         };
         run.write_manifest(&m)?;
         report::phase(&format!("arm {arm}"));
         info!("run {}", run.id);
         let seeds = seed_run(engine, &run, &m)?;
         let result = (|| {
-            report::phase("run");
-            engine.execute(&run, &m, &seeds)?;
+            report::phase("collect");
+            engine.collect(&run, &m, &seeds)?;
             judge_run(engine, &run, &m, uploading)
         })();
         if !keep.keep_seeds {

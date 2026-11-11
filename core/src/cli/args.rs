@@ -1,14 +1,14 @@
 //! The commands and the flags each takes.
 
 use std::path::PathBuf;
-use std::time::Duration;
 
 use clap::{Parser, Subcommand};
 
 use super::flags::{
-    Concurrency, KeepSeeds, NoUpload, Project, RunArgs, RunRef, Scope, Select, ShardArgs,
+    Concurrency, JudgeArgs, JudgedRunArgs, KeepSeeds, NoUpload, Project, RunArgs, RunRef, Scope,
+    Select, ShardArgs, WindowArgs,
 };
-use super::parse::{parse_duration, parse_meta, parse_object};
+use super::parse::{parse_meta, parse_object};
 use crate::schema::Object;
 
 #[derive(Parser)]
@@ -68,15 +68,15 @@ pub enum Offline {
         #[command(flatten)]
         shard: ShardArgs,
         #[command(flatten)]
-        run_args: RunArgs,
+        run_args: JudgedRunArgs,
         /// Tear down an existing run's uncached seeds instead
         #[arg(long)]
         teardown: bool,
         #[command(flatten)]
         run: RunRef,
     },
-    /// Run the system under test -> outputs/
-    Run {
+    /// Collect outputs by running the system under test on a seeded run -> outputs/
+    Collect {
         #[command(flatten)]
         project: Project,
         #[command(flatten)]
@@ -95,8 +95,8 @@ pub enum Offline {
         #[command(flatten)]
         upload: NoUpload,
     },
-    /// Seed, run and judge in one go
-    Execute {
+    /// Seed, collect and judge in one go
+    Run {
         #[command(flatten)]
         scope: Scope,
         #[command(flatten)]
@@ -104,7 +104,7 @@ pub enum Offline {
         #[command(flatten)]
         shard: ShardArgs,
         #[command(flatten)]
-        run_args: RunArgs,
+        run_args: JudgedRunArgs,
         #[command(flatten)]
         concurrency: Concurrency,
         #[command(flatten)]
@@ -154,24 +154,43 @@ pub enum Offline {
 
 #[derive(Subcommand)]
 pub enum Online {
-    /// Fetch production records and score them with --judge
+    /// Collect production records from a window -> outputs/, printing the new run's id
+    Collect {
+        #[command(flatten)]
+        scope: Scope,
+        #[command(flatten)]
+        window: WindowArgs,
+        #[command(flatten)]
+        run_args: RunArgs,
+    },
+    /// Score a collected run's records with --judge -> scores/, results/, summary.json
     Judge {
+        #[command(flatten)]
+        project: Project,
+        #[command(flatten)]
+        run: RunRef,
+        /// One of the datasets' online judges to score with (repeatable). Defaults
+        /// to the ones the run was last judged with
+        #[arg(long = "judge", visible_alias = "judges", value_name = "NAME")]
+        judges: Vec<String>,
+        #[command(flatten)]
+        judge_args: JudgeArgs,
+        #[command(flatten)]
+        concurrency: Concurrency,
+        #[command(flatten)]
+        upload: NoUpload,
+    },
+    /// Collect and judge in one go
+    Run {
         #[command(flatten)]
         scope: Scope,
         /// One of the dataset's online judges to score with (required, repeatable)
         #[arg(long = "judge", visible_alias = "judges", value_name = "NAME")]
         judges: Vec<String>,
-        /// How far back from --window-end to fetch records, e.g. 30m, 24h
-        #[arg(long, visible_alias = "lookback", value_name = "DURATION", default_value = "1h", value_parser = parse_duration)]
-        since: Duration,
-        /// End of the window, as an RFC 3339 time (default: now)
-        #[arg(long, value_name = "TIME")]
-        window_end: Option<String>,
-        /// Most records to fetch per dataset
-        #[arg(long, default_value_t = 500, allow_negative_numbers = true)]
-        limit: i64,
         #[command(flatten)]
-        run_args: RunArgs,
+        window: WindowArgs,
+        #[command(flatten)]
+        run_args: JudgedRunArgs,
         #[command(flatten)]
         concurrency: Concurrency,
         #[command(flatten)]

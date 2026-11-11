@@ -1,9 +1,6 @@
+# The project: settings every dataset under it shares. Each dataset is a
+# dataset.yml in its own folder, which eac finds; see evals/assistant/.
 artifacts: .eac
-
-datasets:
-  - name: basic_example_python
-    runtime: python
-    path: dataset.py
 
 # Only needed inside this repo, where the SDK isn't installed.
 runtimes:

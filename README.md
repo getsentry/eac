@@ -44,17 +44,25 @@ Each dataset names its runtime in the config. Python is the only one so far.
 
 ## Datasets
 
+A dataset is code, which `eac.yml` points at:
+
 ```python
-dataset = Dataset(
-    name="chat",
-    offline=ChatRunner(cases=[...]),  # OfflineRunner: runs the system on your cases
-    online=ProdChats(),               # OnlineRunner: fetches records from production
-    online_judges=[CitesSource()],    # judges `eac online judge` can pick from
-)
+class ChatRunner(OfflineRunner):    # runs the system on your cases
+    def execute(self, case, ctx): ...
+
+CASES = [Case(name="greets", input={...}, judges=[...])]
+
+class ProdChats(OnlineRunner):      # fetches records from production
+    def fetch(self, since, until, limit): ...
 ```
 
-Either half is optional. Cases carry their own judges. Online judges can't need
-`expected_output`, because production records have none.
+A dataset can run offline, online or both. Cases carry their own judges;
+online judges are named in `eac.yml`, and can't need `expected_output`,
+because production records have none.
+
+Runner, judge, seed and provider methods can be sync or async. Async ones run
+on the worker's event loop and sync ones in a thread, so sync code can call
+`asyncio.run()`.
 
 ## Commands
 
@@ -77,22 +85,31 @@ JSON-serializable.
 
 ## Config
 
-`eac.yml` is found in the current directory (or `-C dir`) or a parent. Paths
-are relative to it. It defines each dataset by name, runtime and file, and the
-file must define a dataset of that name:
+Each dataset is a `dataset.yml` in the folder with its code, which eac finds
+anywhere under the project. It says how the dataset runs in each mode, with
+references to its code, `./file.py:attr` relative to the file or
+`module.path:attr`:
 
 ```yaml
-artifacts: .eac
-datasets:
-  - name: chat
-    runtime: python
-    path: chat/dataset.py
-  - name: search
-    runtime: python
-    path: search/dataset.py
+# chat/dataset.yml
+name: chat
+runtime: python
+
+offline:
+  runner: ./dataset.py:ChatRunner
+  cases: ./dataset.py:CASES
+
+online:
+  runner: ./dataset.py:ProdChats
+  judges:
+    - {name: cites_source, path: "./judges.py:CitesSource"}
 ```
 
-[`core/README.md`](core/README.md#eacyml) covers the rest of its keys.
+`eac.yml` marks the project root, found in the current directory (or
+`-C dir`) or a parent, and holds what datasets share: runtimes, the providers
+that cache seeds, fetch agent traces and upload results, and judges every
+online dataset offers. [`core/README.md`](core/README.md#eacyml) covers both
+files.
 
 ## Results
 

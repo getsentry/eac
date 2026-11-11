@@ -7,27 +7,28 @@ from typing import Any, Iterable
 
 @dataclass(frozen=True)
 class SeedRef:
-    """A cached seed, as a seed provider files it."""
+    """A cached seed, as a seed cache provider files it."""
 
-    #: The dataset's name in eac.yml.
+    #: The dataset's name, from its dataset.yml.
     dataset: str
     name: str
     key: str
 
 
 @dataclass(frozen=True)
-class StoredSeed:
+class CachedSeed:
     ref: SeedRef
     handle: dict[str, Any]
 
 
-class SeedProvider(ABC):
+class SeedCacheProvider(ABC):
     """Shares cached seeds between machines, e.g. in a GCS bucket.
 
     eac looks a cached seed up here after its local seed cache and before
     setting it up, saves each one it sets up, and deletes the ones it prunes.
-    Run it with eac.plugin.serve(seed_store=...) and name that plugin under
-    seed_store in eac.yml. Every method may be async.
+    Name it under offline.seed_cache_provider in eac.yml, or in a dataset.yml
+    for that dataset alone; eac builds it with the entry's config as keyword
+    arguments. Every method may be async.
     """
 
     @abstractmethod
@@ -43,6 +44,6 @@ class SeedProvider(ABC):
         """Forget a seed. Forgetting one that isn't saved is not an error."""
 
     @abstractmethod
-    def list(self) -> Iterable[StoredSeed]:
+    def list(self) -> Iterable[CachedSeed]:
         """Every saved seed, so `eac offline prune` can find the ones no
         case uses anymore."""

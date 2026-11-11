@@ -1,29 +1,35 @@
 """A stand-in SDK worker for eac's integration tests.
 
 It speaks protocol v1 over fd 3 / fd 4 and hands each method to a function of
-the same purpose in the dataset file, so the tests control behavior from there.
+the same purpose in the module the dataset's runner reference names, so the
+tests control behavior from there.
 """
 
+import importlib
 import importlib.util
 import json
 import os
 
-datasets = {}
+modules = {}
 
 
-def load(path):
-    if path not in datasets:
-        spec = importlib.util.spec_from_file_location(f"dataset_{len(datasets)}", path)
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        datasets[path] = module
-    return datasets[path]
+def load(dataset):
+    specifier, _ = dataset["runner"].rsplit(":", 1)
+    if specifier not in modules:
+        if specifier.startswith("./"):
+            spec = importlib.util.spec_from_file_location(f"dataset_{len(modules)}", specifier)
+            module = importlib.util.module_from_spec(spec)
+            spec.loader.exec_module(module)
+        else:
+            module = importlib.import_module(specifier)
+        modules[specifier] = module
+    return modules[specifier]
 
 
 def handle(method, p):
-    if method == "discover":
-        return load(p["path"]).DATASET
     ds = load(p["dataset"])
+    if method == "discover":
+        return ds.discover(p["dataset"])
     if method == "args.validate":
         args = ds.validate_args(p["mode"], p.get("args", {}), p.get("judges", []), p.get("judge_args", {}))
         return {"args": args}
@@ -35,7 +41,9 @@ def handle(method, p):
     if method == "case.execute":
         return ds.execute(p["case"], p.get("seeds", {}), p.get("args", {}), p["conversation_id"])
     if method == "case.judge":
-        scores = ds.judge(p["case"], p.get("output"), p.get("error"), p.get("seeds", {}), p.get("conversation"))
+        scores = ds.judge(
+            p["case"], p.get("output"), p.get("judges", []), p.get("seeds", {}), p.get("conversation")
+        )
         return {"scores": scores}
     if method == "online.fetch":
         return {"records": ds.fetch(p["since"], p["until"], p["limit"], p.get("args", {}))}

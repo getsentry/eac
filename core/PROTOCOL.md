@@ -1,6 +1,6 @@
 # eac worker protocol, v1
 
-SDK workers and plugins are both processes that speak this protocol. eac
+SDK workers and providers are both processes that speak this protocol. eac
 starts each one on first use, in the project root (the directory holding
 `eac.yml`), and reuses it for the rest of the command.
 
@@ -17,7 +17,7 @@ the SDKs' types are generated from, is in `src/schema/protocol.schema.json`.
 - When eac closes fd 3, the process should exit. After 5 seconds eac kills it.
 
 ```jsonc
-{"protocol": 1, "capabilities": ["seeds", "traces"]}  // ready line: plugins list capabilities, workers send []
+{"protocol": 1, "capabilities": ["agent_trace"]}     // ready line: a provider declares its kind, workers send []
 {"id": 1, "method": "discover", "params": {...}}      // request
 {"id": 1, "result": {...}}                            // response
 {"id": 1, "error": {"message": "...", "traceback": "..."}}
@@ -31,10 +31,14 @@ eac refuses a process whose `protocol` isn't exactly 1. A missing or null
 | Variable | Set for | Value |
 |---|---|---|
 | `EAC_WORKER=1` | workers | Tells the worker the CLI started it |
-| `EAC_PLUGIN` | plugins | The plugin's name in `eac.yml` |
-| `EAC_PLUGIN_CONFIG` | plugins | The plugin's `config` from `eac.yml`, as JSON (`{}` if none) |
+| `EAC_PROVIDER` | providers | Its kind: `seed_cache`, `agent_trace` or `result_upload` |
+| `EAC_PROVIDER_PATH` | providers | Its `path` from `eac.yml`, a reference to its code |
+| `EAC_PROVIDER_CONFIG` | providers | Its `config` from `eac.yml`, with `${VAR}`s read, as JSON (`{}` if none) |
 | `EAC_ROOT` | both | The project root |
-| `EAC_ARTIFACTS` | plugins | The artifacts directory |
+| `EAC_ARTIFACTS` | providers | The artifacts directory |
+
+Both also get `.env`'s variables, from next to `eac.yml`, under the real
+environment and the runtime's `env` from `eac.yml`.
 
 ## Shared types
 
@@ -46,8 +50,15 @@ eac refuses a process whose `protocol` isn't exactly 1. A missing or null
 
 // Seed: key is a content hash; seeds sharing one are set up once
 {"name": "project", "key": "4d950d98...",
- "cache": true,                              // false: torn down after each run (e.g. the agent mutates it)
- "plugin": "sentry", "params": {}}           // optional: set up by this plugin instead of the worker
+ "cache": true}                              // false: torn down after each run (e.g. the agent mutates it)
+
+// DatasetRef: where a dataset's code is, as its dataset.yml points at it.
+// References are "module.path:attr", or "./file.py:attr" relative to the
+// project root: eac rewrites a dataset.yml's ./file references to be.
+{"name": "chat", "mode": "offline",
+ "runner": "evals.chat.runner:Runner",       // an OfflineRunner or OnlineRunner: a class or an instance
+ "cases": "evals.chat.cases:CASES",          // offline: a sequence of Cases
+ "judges": [{"name": "polite", "path": "evals.chat.judges:Polite"}]}   // online: named judges
 
 // Score: 0..1; null is a diagnostic that doesn't gate pass/fail
 {"name": "regex", "score": 1.0, "label": null, "explanation": null, "metadata": {},
@@ -64,31 +75,27 @@ eac refuses a process whose `protocol` isn't exactly 1. A missing or null
 
 ## Worker methods
 
-The `dataset` param is always the dataset file's path, relative to the project
-root.
+The `dataset` param is always a DatasetRef, so a worker can import the
+dataset in any phase, whichever process it runs in.
 
 ### `discover`
 
-Params: `{"path"}`. Imports the dataset file and describes it, with no side
-effects beyond the import.
+Params: `{"dataset"}`. Imports the dataset's code and describes what only the
+code knows, with no side effects beyond the import. The dataset.yml says the
+rest: the name, agent, comparisons, shard config and online judges.
 
 ```jsonc
-{"name": "chat", "agent": "chat_agent",   // agent: optional, the production agent, for traces
- "offline": {                             // absent if the dataset has no offline runner
-   "cases": [Case],
-   "comparisons": [{"name": "models", "split": null,
-                    "arms": [{"name": "small", "args": {}}, {"name": "big", "args": {"model": "big"}}]}],
-   "sharding": {"cases_per_shard": 20, "max_shards": 8},
-   "args_schema": {}},                    // JSON Schema of the runner's args, for `eac catalog`
- "online": {"judges": ["polite"], "args_schema": {}},   // absent if no online runner
+{"cases": [Case],                          // offline: every case
+ "args_schema": {},                        // optional: JSON Schema of the runner's args, for `eac catalog`
  "judge_args_schemas": {"llm_judge": {}}}  // JSON Schema of each judge's args, for judges that take any
 ```
 
 ### `args.validate`
 
 Params: `{"dataset", "mode": "offline"|"online", "args", "judges"?, "judge_args"?}`.
-eac calls this before setting anything up, with `--args` and `--judge-args`
-(and for online runs, the chosen judges).
+eac calls this before setting anything up, with `--args` and `--judge-args`.
+`judges` is an online run's chosen judges, or the judges a comparison scores
+every case with; check that those can be built.
 
 - `judge_args` is keyed by judge name, e.g. `{"llm_judge": {"rubric_file": "r.md"}}`.
   Check the entries for this dataset's judges and ignore the rest: one run's
@@ -104,21 +111,22 @@ eac calls this before setting anything up, with `--args` and `--judge-args`
   The handle must be JSON: later phases read it back from `seeds.json`.
 - `seed.teardown` takes `{"dataset", "seed", "handle"}`.
 
-eac sends these only for seeds without a `plugin`.
-
 ### `case.execute`
 
 Params: `{"dataset", "case", "seeds": {name: handle}, "args", "conversation_id"}`.
 
-- Tag the agent run with `conversation_id`, so the traces plugin can find it.
+- Tag the agent run with `conversation_id`, so an agent trace provider can find it.
 - Return `{"output": {...}, "conversation_id"?, "metrics"?}`. A returned
   `conversation_id` replaces eac's, if the agent used its own.
 
 ### `case.judge`
 
-Params: `{"dataset", "case", "output", "error"?, "seeds": {name: handle}, "conversation"?, "judge_args"?}`.
-`conversation` is the agent trace from the traces plugin, when there is one.
-`judge_args` is `--judge-args`, keyed by judge name. Returns `{"scores": [Score]}`.
+Params: `{"dataset", "case", "judges"?, "output", "error"?, "seeds": {name: handle}, "conversation"?, "judge_args"?}`.
+`judges`, when given, names the judges to score with instead of the case's
+own, like a comparison's: build each from the class of the case judges with
+that name. `conversation` is the agent trace from an agent trace provider,
+when there is one. `judge_args` is `--judge-args`, keyed by judge name.
+Returns `{"scores": [Score]}`.
 
 ### `online.fetch`
 
@@ -129,33 +137,41 @@ are RFC 3339 times. Return at most `limit` records from that window:
 ### `online.judge`
 
 Params: `{"dataset", "record", "judges", "judge_args"?, "conversation"?}`.
-Score the record with the named online judges, configured by `judge_args`
-(keyed by judge name). Returns `{"scores": [Score]}`.
+Score the record with the online judges named, by their names in the
+DatasetRef, configured by `judge_args` (keyed by those names). Returns
+`{"scores": [Score]}`.
 
-## Plugin methods
+## Provider methods
 
-A plugin declares capabilities in its ready line. eac checks them before a
-run starts and only sends methods for capabilities the plugin declared.
+eac starts a process for each provider entry; the Python SDK's
+`python -m eac.plugin` imports it from `$EAC_PROVIDER_PATH`. The process
+declares its kind as its one capability, which eac checks before a run
+starts, and answers that kind's methods.
 
 | Capability | `eac.yml` | Methods |
 |---|---|---|
-| `seeds` | used by seeds with `"plugin": "<name>"` | `seed.setup`, `seed.teardown`, with the same params as the worker's |
-| `seed_store` | `seed_store: <name>` | `seed_store.get {dataset, seed}` → `{"handle": {...} or null}`, `seed_store.put {dataset, seed, handle}`, `seed_store.delete {dataset, seed}`, `seed_store.list {}` → `{"seeds": [{dataset, seed, handle}]}`. `dataset` is the dataset's name in `eac.yml` |
-| `traces` | `traces: <name>` | `trace.fetch {conversation_id, dataset, agent?, case, started_at?, ended_at?}` → `{"trace": any or null, "metrics"?}` |
-| `upload` | `upload: <name>` or a list | `run.upload {run_id, run_dir, manifest, summary, results}` → `{"url"?}` |
+| `seed_cache` | `offline.seed_cache_provider`, in `eac.yml` or a `dataset.yml` | `seed_cache.get {dataset, seed}` → `{"handle": {...} or null}`, `seed_cache.put {dataset, seed, handle}`, `seed_cache.delete {dataset, seed}`, `seed_cache.list {}` → `{"seeds": [{dataset, seed, handle}]}`. `dataset` is the dataset's name |
+| `agent_trace` | `agent_trace_provider`, under `offline` or `online`, in `eac.yml` or a `dataset.yml` | `agent_trace.fetch {conversation_id, dataset, agent?, case, started_at?, ended_at?}` → `{"trace": any or null, "metrics"?}` |
+| `result_upload` | `result_upload_provider`, under `offline` or `online`, in `eac.yml` or a `dataset.yml` | `result_upload.upload {run_id, run_dir, manifest, summary, results}` → `{"url"?}` |
 
 - **Seed lifecycle:**
   - A cached seed (`cache: true`, the default) is looked up in
-    `<artifacts>/seed-cache.json` first, then in the seed store. Only if
-    neither has it is the seed set up; the handle then goes into both.
+    `<artifacts>/seed-cache.json` first, then in each seed cache provider in
+    order. Only if none has it is the seed set up; the handle then goes into
+    the local cache and every provider.
   - Cached seeds outlive runs. `eac offline prune` tears down the ones no
-    case in `eac.yml` uses anymore, from the seed cache and the store's list,
-    and deletes them from the store; `--all` tears down every one.
+    case in any `dataset.yml` uses anymore, from the local cache and the
+    providers' lists, and deletes them from every provider; `--all` tears
+    down every one.
   - Uncached seeds are set up for each run and torn down after it.
-- **Traces** are fetched during the judge phase, once per case, and saved
-  under `traces/` in the run so a re-judge doesn't fetch them again. A null
-  trace means none was found. The trace's metrics replace the runner's in the
-  results.
+- **Traces** are fetched during the judge phase, once per case, from each
+  agent trace provider in order until one has it, and saved under `traces/`
+  in the run so a re-judge doesn't fetch them again. A null trace means that
+  provider has none. The trace's metrics replace the runner's in the results.
 - **Upload** happens after every judge phase unless `--no-upload` is passed;
-  `eac upload` sends a judged run again. `results` holds one entry per
-  dataset in seer's `RunResult` shape. eac prints the returned `url`.
+  `eac upload` sends a judged run again. Each result upload provider the
+  run's datasets use gets the run with just those datasets: `manifest`,
+  `summary` and `results` are cut down to them. `results` holds one entry per
+  dataset in seer's `RunResult` shape. eac prints each returned `url`.
+- **Off:** a provider whose `config` needs a `${VAR}` that isn't set isn't
+  started, and eac says so once per command.

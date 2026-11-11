@@ -1,5 +1,6 @@
 //! Runs the eac binary against tests/fixtures/project, whose stand-in worker
-//! and plugin log every call they get, and checks what eac sent and wrote.
+//! and provider host log every call they get, and checks what eac sent and
+//! wrote.
 
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -9,35 +10,43 @@ use serde_json::{json, Value};
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/project");
 
-const BASE: &str = r#"
-datasets:
-  - {name: chat, runtime: python, path: evals/chat_eval.py}
-runtimes:
-  python:
-    command: [python3]
+/// eac.yml for the fixture, whose chat dataset is in evals/dataset.yml, with
+/// lines for the offline and online sections.
+fn config(offline: &str, online: &str) -> String {
+    let mut yml = String::from("runtimes:\n  python:\n    command: [python3]\n");
+    if !offline.is_empty() {
+        yml += &format!("offline:{offline}");
+    }
+    if !online.is_empty() {
+        yml += &format!("online:{online}");
+    }
+    yml
+}
+
+fn base() -> String {
+    config("", "")
+}
+
+/// Every offline provider: a seed cache, two agent trace providers (the
+/// first never has a trace) and a result upload.
+const OFFLINE_PROVIDERS: &str = r#"
+  seed_cache_provider:
+    - {path: "providers.cache:Store", runtime: python, config: {label: test}}
+  agent_trace_provider:
+    - {path: "providers.traces:Empty", runtime: python, config: {none: true}}
+    - {path: "providers.traces:Sentry", runtime: python}
+  result_upload_provider:
+    - {path: "providers.upload:Evals", runtime: python, config: {token: "${EAC_TEST_TOKEN:-t0k}"}}
 "#;
 
-const PLUGINS: &str = r#"
-plugins:
-  recorder:
-    command: [python3, plugins/recorder.py]
-    config: {label: test}
-upload: recorder
-traces: recorder
-seed_store: recorder
+const ONLINE_PROVIDERS: &str = r#"
+  agent_trace_provider:
+    - {path: "providers.traces:Sentry", runtime: python}
 "#;
 
 /// A second dataset that behaves like chat under another name.
-const MORE: &str = r#"
-import importlib.util, pathlib
-_spec = importlib.util.spec_from_file_location("chat_base", pathlib.Path(__file__).parent.parent / "evals" / "chat_eval.py")
-_base = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(_base)
-DATASET = {**_base.DATASET, "name": "more"}
-
-def __getattr__(name):
-    return getattr(_base, name)
-"#;
+const MORE: &str = "from evals.chat_eval import *  # noqa: F403\n";
+const MORE_DATASET: &str = "name: more\nruntime: python\noffline:\n  runner: ./more_eval.py:Runner\n  cases: ./more_eval.py:CASES\n";
 
 struct Project {
     dir: tempfile::TempDir,
@@ -81,6 +90,19 @@ impl Project {
         self.dir.path().join(rel)
     }
 
+    fn write(&self, rel: &str, text: &str) {
+        let path = self.path(rel);
+        fs::create_dir_all(path.parent().unwrap()).unwrap();
+        fs::write(path, text).unwrap();
+    }
+
+    /// Replaces from with to in a project file, which must have from once.
+    fn edit(&self, rel: &str, from: &str, to: &str) {
+        let text = fs::read_to_string(self.path(rel)).unwrap();
+        assert_eq!(text.matches(from).count(), 1, "{from:?} in {rel}");
+        self.write(rel, &text.replacen(from, to, 1));
+    }
+
     fn eac(&self, args: &[&str]) -> Ran {
         self.eac_in(".", args)
     }
@@ -91,6 +113,7 @@ impl Project {
             .current_dir(self.path(dir))
             .env("NO_COLOR", "1")
             .env_remove("EAC_PYTHON")
+            .env_remove("EAC_TEST_TOKEN")
             .env_remove("PYTHONPATH")
             .env_remove("GITHUB_ACTIONS")
             .output()
@@ -119,7 +142,7 @@ impl Project {
             .collect()
     }
 
-    /// The plugin's log entries for method.
+    /// The providers' log entries for method.
     fn calls(&self, method: &str) -> Vec<Value> {
         self.lines("plugin-log.jsonl")
             .into_iter()
@@ -169,7 +192,7 @@ fn scenarios(results: &Value) -> Vec<&str> {
 
 #[test]
 fn execute_writes_results_and_fails_on_a_wrong_case() {
-    let p = Project::new(BASE);
+    let p = Project::new(&base());
     p.eac(&["offline", "execute"]).code(1).says("1 failed");
 
     let results = p.json(&p.latest().join("results/chat.json"));
@@ -197,6 +220,13 @@ fn execute_writes_results_and_fails_on_a_wrong_case() {
     assert_eq!(results["source"]["trigger"], "local");
     assert_eq!(results["summary"]["failed"], 1);
 
+    // The worker got the dataset's code references from its dataset.yml,
+    // made relative to the project root, where it runs.
+    let discovered = &p.events("discover")[0]["dataset"];
+    assert_eq!(
+        *discovered,
+        json!({"name": "chat", "mode": "offline", "runner": "./evals/chat_eval.py:Runner", "cases": "./evals/chat_eval.py:CASES"})
+    );
     // Judges see the case's seeds.
     let judged = p.events("judge");
     assert_eq!(judged[1]["seeds"], json!(["project", "scratch"]));
@@ -209,7 +239,7 @@ fn execute_writes_results_and_fails_on_a_wrong_case() {
 
 #[test]
 fn phases_run_separately() {
-    let p = Project::new(BASE);
+    let p = Project::new(&base());
     let seeded = p.eac(&["offline", "seed", "--case", "wrong"]);
     seeded.code(0);
     let id = seeded.stdout.trim().to_string();
@@ -223,7 +253,7 @@ fn phases_run_separately() {
 
 #[test]
 fn cached_seeds_are_reused_until_pruned() {
-    let p = Project::new(BASE);
+    let p = Project::new(&base());
     p.eac(&["offline", "execute", "--split", "smoke"]).code(0);
     p.eac(&["offline", "execute", "--split", "smoke"])
         .code(0)
@@ -243,10 +273,10 @@ fn cached_seeds_are_reused_until_pruned() {
 }
 
 #[test]
-fn prune_tears_down_seeds_no_case_uses_from_the_cache_and_store() {
-    let p = Project::new(&format!("{BASE}{PLUGINS}"));
+fn prune_tears_down_seeds_no_case_uses_from_the_cache_and_providers() {
+    let p = Project::new(&config(OFFLINE_PROVIDERS, ""));
     p.eac(&["offline", "execute", "--split", "smoke"]).code(0);
-    assert_eq!(p.calls("seed_store.put").len(), 1);
+    assert_eq!(p.calls("seed_cache.put").len(), 1);
 
     // The project seed's key changes, so the cached one is no longer used.
     let dataset = p.path("evals/chat_eval.py");
@@ -257,8 +287,8 @@ fn prune_tears_down_seeds_no_case_uses_from_the_cache_and_store() {
         .code(0)
         .says("tore down 1 unused cached seed");
     assert_eq!(names(&p.events("seed_teardown"), "name"), ["project"]);
-    assert_eq!(p.calls("seed_store.list").len(), 1);
-    let deleted = p.calls("seed_store.delete");
+    assert_eq!(p.calls("seed_cache.list").len(), 1);
+    let deleted = p.calls("seed_cache.delete");
     assert_eq!(deleted[0]["params"]["dataset"], "chat");
     assert_eq!(deleted[0]["params"]["seed"]["key"], "project-1");
     assert_eq!(p.json(&p.path(".eac/seed-cache.json"))["seeds"], json!({}));
@@ -267,7 +297,7 @@ fn prune_tears_down_seeds_no_case_uses_from_the_cache_and_store() {
 
 #[test]
 fn selection_checks_names_and_shards_round_robin() {
-    let p = Project::new(BASE);
+    let p = Project::new(&base());
     let listed = p.eac(&["list", "--split", "smoke"]);
     listed
         .code(0)
@@ -277,7 +307,10 @@ fn selection_checks_names_and_shards_round_robin() {
 
     p.eac(&["offline", "execute", "--case", "smoke"])
         .code(2)
-        .says("unknown case smoke; available: greets, remote, slow, wrong");
+        .says("unknown case smoke; available: greets, slow, wrong");
+    p.eac(&["offline", "execute", "--dataset", "nope"])
+        .code(2)
+        .says("unknown offline dataset \"nope\"; try one of: chat");
 
     // Two enabled cases at one per shard.
     assert_eq!(p.eac(&["offline", "shards"]).stdout.trim(), "2");
@@ -293,7 +326,7 @@ fn selection_checks_names_and_shards_round_robin() {
 
 #[test]
 fn invalid_args_fail_before_anything_is_set_up() {
-    let p = Project::new(BASE);
+    let p = Project::new(&base());
     p.eac(&["offline", "execute", "--args", r#"{"temperature": 1}"#])
         .code(2)
         .says("invalid --args or --judge-args for chat: ValueError: unknown args: temperature");
@@ -303,7 +336,7 @@ fn invalid_args_fail_before_anything_is_set_up() {
 
 #[test]
 fn args_variant_and_metadata_reach_the_runner_and_results() {
-    let p = Project::new(BASE);
+    let p = Project::new(&base());
     let args = [
         "--args",
         r#"{"model": "big"}"#,
@@ -326,27 +359,29 @@ fn args_variant_and_metadata_reach_the_runner_and_results() {
 }
 
 #[test]
-fn plugins_set_up_seeds_fetch_traces_and_upload() {
-    let p = Project::new(&format!("{BASE}{PLUGINS}"));
-    p.eac(&["offline", "execute", "--split", "plugin"])
+fn providers_cache_seeds_fetch_traces_and_upload() {
+    let p = Project::new(&config(OFFLINE_PROVIDERS, ""));
+    p.eac(&["offline", "execute", "--split", "smoke"])
         .code(0)
-        .says("recorder: https://evals.example/runs/");
+        .says("providers.upload:Evals: https://evals.example/runs/");
 
-    // The plugin seed went to the plugin, with its params, and into the store.
-    let setup = p.calls("seed.setup");
-    assert_eq!(setup.len(), 1);
+    // The new seed went into the seed cache provider, which got its config.
+    assert_eq!(p.calls("seed_cache.get").len(), 1);
+    let put = p.calls("seed_cache.put");
+    assert_eq!(put.len(), 1);
+    assert_eq!(put[0]["params"]["dataset"], "chat");
+    assert_eq!(put[0]["config"], json!({"label": "test"}));
+    assert_eq!(put[0]["path"], "providers.cache:Store");
+
+    // The first trace provider had nothing, so for each case the second's
+    // trace reached the judge, and its metrics the results.
+    let fetched = p.calls("agent_trace.fetch");
     assert_eq!(
-        setup[0]["params"]["seed"]["params"],
-        json!({"slug": "demo"})
+        names(&fetched, "path"),
+        ["providers.traces:Empty", "providers.traces:Sentry", "providers.traces:Empty", "providers.traces:Sentry"]
     );
-    assert_eq!(p.calls("seed_store.get").len(), 1);
-    assert_eq!(p.calls("seed_store.put").len(), 1);
-    assert!(p.events("seed_setup").is_empty());
-
-    // The trace reached the judge, and its metrics the results.
-    let fetched = p.calls("trace.fetch");
-    assert_eq!(fetched[0]["params"]["agent"], "chat_agent");
-    assert_eq!(p.events("judge")[0]["conversation"]["spans"], 3);
+    assert_eq!(fetched[1]["params"]["agent"], "chat_agent");
+    assert_eq!(p.events("judge")[0]["conversation"]["from"], "providers.traces:Sentry");
     let run = p.latest();
     let results = p.json(&run.join("results/chat.json"));
     assert_eq!(
@@ -354,50 +389,132 @@ fn plugins_set_up_seeds_fetch_traces_and_upload() {
         99.0
     );
     assert_eq!(results["scenarios"][0]["cost_usd"], 0.5);
-    assert_eq!(
-        results["scenarios"][0]["scores"][0]["metadata"]["saw_trace"],
-        true
-    );
 
-    // The upload carried the run, and the plugin got its config.
+    // The upload carried the run, and a ${VAR} default filled its config.
     let id = run.file_name().unwrap().to_str().unwrap();
-    let uploaded = p.json(&p.path(&format!("uploads/{id}.json")));
+    let uploaded = &p.calls("result_upload.upload")[0]["params"];
     assert_eq!(uploaded["results"][0]["dataset_name"], "chat");
-    assert_eq!(uploaded["summary"]["passed"], 1);
+    assert_eq!(uploaded["summary"]["passed"], 2);
     assert_eq!(uploaded["manifest"]["id"], id);
-    assert_eq!(p.calls("run.upload")[0]["config"], json!({"label": "test"}));
+    assert_eq!(
+        uploaded["manifest"]["datasets"][0]["code"]["cases"],
+        "./evals/chat_eval.py:CASES"
+    );
+    assert_eq!(p.calls("result_upload.upload")[0]["config"], json!({"token": "t0k"}));
 
     // A re-judge reads the saved trace rather than fetching it again.
     p.eac(&["offline", "judge", "--no-upload"]).code(0);
-    assert_eq!(p.calls("trace.fetch").len(), 1);
-    assert_eq!(p.calls("run.upload").len(), 1);
+    assert_eq!(p.calls("agent_trace.fetch").len(), 4);
+    assert_eq!(p.calls("result_upload.upload").len(), 1);
 
-    // With no local cache, the seed comes from the store.
+    // With no local cache, the seed comes from the provider.
     fs::remove_file(p.path(".eac/seed-cache.json")).unwrap();
-    p.eac(&["offline", "execute", "--split", "plugin", "--no-upload"])
+    p.eac(&["offline", "execute", "--split", "smoke", "--no-upload"])
         .code(0)
-        .says("from the seed store");
-    assert_eq!(p.calls("seed.setup").len(), 1);
+        .says("from seed_cache_provider providers.cache:Store");
+    assert_eq!(p.events("seed_setup").len(), 1);
 
     p.eac(&["upload"]).code(0);
-    assert_eq!(p.calls("run.upload").len(), 2);
+    assert_eq!(p.calls("result_upload.upload").len(), 2);
 }
 
 #[test]
-fn a_plugin_missing_a_capability_fails_before_running() {
-    let yml = format!(
-        "{BASE}plugins:\n  recorder:\n    command: [python3, plugins/recorder.py]\n    config: {{capabilities: [seeds]}}\ntraces: recorder\n"
+fn providers_are_off_until_their_variables_are_set() {
+    let upload = r#"
+  result_upload_provider:
+    - {path: "providers.upload:Evals", runtime: python, config: {token: "${EAC_TEST_TOKEN}"}}
+"#;
+    let p = Project::new(&config(upload, ""));
+    p.eac(&["offline", "execute", "--split", "smoke"])
+        .code(0)
+        .says("result_upload_provider providers.upload:Evals is off: EAC_TEST_TOKEN isn't set");
+    assert!(p.calls("result_upload.upload").is_empty());
+    p.eac(&["upload"])
+        .code(2)
+        .says("add a result_upload_provider under offline in eac.yml");
+
+    // .env next to eac.yml sets it, for the providers and the processes eac starts.
+    fs::write(p.path(".env"), "EAC_TEST_TOKEN=from-env-file\n").unwrap();
+    p.eac(&["upload"]).code(0);
+    assert_eq!(
+        p.calls("result_upload.upload")[0]["config"],
+        json!({"token": "from-env-file"})
     );
-    let p = Project::new(&yml);
+}
+
+#[test]
+fn a_dataset_can_send_its_results_to_its_own_upload_provider() {
+    let p = Project::new(&config(OFFLINE_PROVIDERS, ""));
+    p.write("more/more_eval.py", MORE);
+    p.write(
+        "more/dataset.yml",
+        &format!("{MORE_DATASET}  result_upload_provider:\n    - path: \"providers.upload:Team\"\n"),
+    );
+    p.eac(&["offline", "execute", "--split", "smoke"])
+        .code(0)
+        .says("providers.upload:Evals: https://evals.example/runs/")
+        .says("providers.upload:Team: https://evals.example/runs/");
+
+    // Each upload provider got the run with just its datasets, totals and
+    // all, both after the judge phase and from `eac upload`'s saved run.
+    p.eac(&["upload"]).code(0);
+    let uploads = p.calls("result_upload.upload");
+    assert_eq!(
+        names(&uploads, "path"),
+        ["providers.upload:Evals", "providers.upload:Team", "providers.upload:Evals", "providers.upload:Team"]
+    );
+    for (upload, dataset) in uploads.iter().zip(["chat", "more", "chat", "more"]) {
+        let params = &upload["params"];
+        assert_eq!(names(params["results"].as_array().unwrap(), "dataset_name"), [dataset]);
+        assert_eq!(names(params["manifest"]["datasets"].as_array().unwrap(), "name"), [dataset]);
+        assert_eq!(params["summary"]["total"], 2);
+        assert_eq!(params["summary"]["passed"], 2);
+    }
+}
+
+#[test]
+fn a_dataset_can_turn_off_a_shared_provider() {
+    let p = Project::new(&config(OFFLINE_PROVIDERS, ""));
+    p.edit("evals/dataset.yml", "  shard_config:", "  seed_cache_provider: []\n  shard_config:");
+    p.eac(&["offline", "execute", "--split", "smoke", "--no-upload"])
+        .code(0);
+    // chat's seeds stay in the local seed cache only.
+    assert!(p.calls("seed_cache.get").is_empty());
+    assert!(p.calls("seed_cache.put").is_empty());
+    assert_eq!(p.events("seed_setup").len(), 1);
+}
+
+#[test]
+fn a_provider_must_declare_its_kind() {
+    let traces = r#"
+  agent_trace_provider:
+    - {path: "providers.traces:Sentry", runtime: python, config: {declare: [seed_cache]}}
+"#;
+    let p = Project::new(&config(traces, ""));
     p.eac(&["offline", "execute", "--split", "smoke"])
         .code(2)
-        .says("recorder plugin doesn't provide traces; it declares seeds");
+        .says("agent_trace_provider providers.traces:Sentry doesn't provide agent_trace; it declares seed_cache");
     assert!(p.events("execute").is_empty());
 }
 
 #[test]
+fn a_dataset_can_use_its_own_agent_trace_provider() {
+    let p = Project::new(&config(OFFLINE_PROVIDERS, ""));
+    p.edit(
+        "evals/dataset.yml",
+        "  shard_config:",
+        "  agent_trace_provider:\n    - path: \"providers.traces:Own\"\n  shard_config:",
+    );
+    p.eac(&["offline", "execute", "--split", "smoke", "--no-upload"])
+        .code(0);
+    // One fetch per case, all from the dataset's provider.
+    let fetched = p.calls("agent_trace.fetch");
+    assert_eq!(names(&fetched, "path"), ["providers.traces:Own", "providers.traces:Own"]);
+}
+
+#[test]
 fn compare_runs_each_arm_with_its_args() {
-    let p = Project::new(BASE);
+    let p = Project::new(&base());
     p.eac(&["offline", "compare", "models", "--split", "smoke"])
         .code(0)
         .says("COMPARE CHAT.MODELS");
@@ -416,15 +533,37 @@ fn compare_runs_each_arm_with_its_args() {
     assert_eq!(manifests[1]["datasets"][0]["args"], json!({"model": "big"}));
     // The cached seed was set up once and shared by both arms.
     assert_eq!(p.events("seed_setup").len(), 1);
+    // Without judges of its own, each case keeps its judges.
+    assert!(p.events("judge").iter().all(|e| e["judges"] == json!([])));
 
     p.eac(&["offline", "compare", "nope"])
         .code(2)
-        .says("available: chat.models");
+        .says("available: chat.models, chat.strict");
+}
+
+#[test]
+fn a_comparisons_judges_score_every_case() {
+    let p = Project::new(&base());
+    p.eac(&["offline", "compare", "strict", "--split", "smoke"])
+        .code(0);
+    assert!(p.events("judge").iter().all(|e| e["judges"] == json!(["matches"])));
+    assert!(p
+        .events("validate")
+        .iter()
+        .all(|e| e["judges"] == json!(["matches"])));
+    let manifest = p.json(&p.latest().join("manifest.json"));
+    assert_eq!(manifest["datasets"][0]["judges"], json!(["matches"]));
+
+    let p = Project::new(&base());
+    p.edit("evals/dataset.yml", "judges: [matches]", "judges: [exact]");
+    p.eac(&["offline", "compare", "strict"])
+        .code(2)
+        .says("chat.strict judges with exact, which no case it compares uses; their judges: matches");
 }
 
 #[test]
 fn judge_args_must_name_a_judge_in_the_run() {
-    let p = Project::new(BASE);
+    let p = Project::new(&base());
     let args = [
         "online",
         "judge",
@@ -442,7 +581,7 @@ fn judge_args_must_name_a_judge_in_the_run() {
 
 #[test]
 fn online_judge_fetches_the_window_with_judge_args() {
-    let p = Project::new(&format!("{BASE}{PLUGINS}"));
+    let p = Project::new(&config("", ONLINE_PROVIDERS));
     let args = [
         "online",
         "judge",
@@ -462,6 +601,11 @@ fn online_judge_fetches_the_window_with_judge_args() {
     ];
     p.eac(&args).code(0).says("polite").says("0.5");
 
+    // The online section's code, with its judges by their dataset.yml names.
+    let discovered = &p.events("discover")[0]["dataset"];
+    assert_eq!(discovered["mode"], "online");
+    assert_eq!(discovered["runner"], "./evals/chat_eval.py:Prod");
+    assert_eq!(names(discovered["judges"].as_array().unwrap(), "name"), ["nonempty", "polite"]);
     let fetched = &p.events("fetch")[0];
     assert_eq!(fetched["since"], "2026-10-31T10:00:00Z");
     assert_eq!(fetched["until"], "2026-10-31T12:00:00Z");
@@ -475,13 +619,13 @@ fn online_judge_fetches_the_window_with_judge_args() {
     let results = p.json(&p.latest().join("results/chat.json"));
     assert_eq!(scenarios(&results), ["trace_0", "trace_1"]);
     assert_eq!(results["metadata"]["online"], true);
-    // Only conv-0 has a trace in the plugin.
+    // Only conv-0 has a trace in the provider.
     assert_eq!(
         results["scenarios"][0]["otel_metrics"]["total_tokens"],
         99.0
     );
     assert_eq!(results["scenarios"][1]["otel_metrics"]["total_tokens"], 0.0);
-    assert!(p.calls("run.upload").is_empty());
+    assert!(p.calls("result_upload.upload").is_empty());
 
     p.eac(&["online", "judge", "--judge", "rude"])
         .code(2)
@@ -490,16 +634,15 @@ fn online_judge_fetches_the_window_with_judge_args() {
 
 #[test]
 fn datasets_are_picked_by_name_or_the_directory_eac_runs_in() {
-    let p = Project::new(
-        "datasets:\n  - {name: chat, runtime: python, path: evals/chat_eval.py}\n  - {name: more, runtime: python, path: more/more_eval.py}\nruntimes:\n  python:\n    command: [python3]\n",
-    );
-    fs::create_dir_all(p.path("more")).unwrap();
-    fs::write(p.path("more/more_eval.py"), MORE).unwrap();
+    let p = Project::new(&base());
+    p.write("more/more_eval.py", MORE);
+    p.write("more/dataset.yml", MORE_DATASET);
 
     p.eac(&["list"])
         .code(0)
         .says("chat/greets")
-        .says("more/greets");
+        .says("more/greets")
+        .says("evals/dataset.yml");
     let scoped = p.eac_in("more", &["list"]);
     scoped.code(0).says("more/greets");
     assert!(!scoped.stderr.contains("chat/"));
@@ -515,20 +658,22 @@ fn datasets_are_picked_by_name_or_the_directory_eac_runs_in() {
     let catalog: Value = serde_json::from_str(&ran.stdout).unwrap();
     let entries = catalog.as_array().unwrap();
     assert_eq!(names(entries, "name"), ["chat", "more"]);
+    assert_eq!(names(entries, "file"), ["evals/dataset.yml", "more/dataset.yml"]);
     let chat = &entries[0];
-    assert_eq!(
-        chat["offline"]["splits"],
-        json!(["hard", "plugin", "smoke"])
-    );
-    assert_eq!(chat["offline"]["comparisons"][0]["name"], "models");
+    assert_eq!(chat["offline"]["splits"], json!(["hard", "smoke"]));
+    assert_eq!(chat["offline"]["comparisons"][1]["judges"], json!(["matches"]));
     assert_eq!(chat["offline"]["shard_count"], 2);
+    assert_eq!(chat["offline"]["agent"], "chat_agent");
     assert_eq!(chat["online"]["judges"], json!(["nonempty", "polite"]));
+    assert!(entries[1]["online"].is_null());
 }
 
 #[test]
-fn a_dataset_file_must_define_the_name_eac_yml_gives_it() {
-    let p = Project::new(&BASE.replace("name: chat", "name: talk"));
-    p.eac(&["list"]).code(2).says(
-        "evals/chat_eval.py defines a dataset named \"chat\", but eac.yml names it \"talk\"",
-    );
+fn every_dataset_needs_its_own_name() {
+    let p = Project::new(&base());
+    p.write("more/more_eval.py", MORE);
+    p.write("more/dataset.yml", &MORE_DATASET.replace("name: more", "name: chat"));
+    p.eac(&["list"])
+        .code(2)
+        .says("evals/dataset.yml and more/dataset.yml both define a dataset named \"chat\"");
 }

@@ -6,56 +6,43 @@ cwd) so the tests can check what eac sent.
 
 import json
 
-DATASET = {
-    "name": "chat",
-    "agent": "chat_agent",
-    "offline": {
-        "cases": [
-            {
-                "name": "greets",
-                "input": {"reply": "hello"},
-                "expected_output": {"reply": "hello"},
-                "splits": ["smoke"],
-                "seeds": [{"name": "project", "key": "project-1"}],
-                "judges": ["matches"],
-            },
-            {
-                "name": "wrong",
-                "input": {"reply": "nope"},
-                "expected_output": {"reply": "yes"},
-                "splits": ["hard"],
-                "seeds": [
-                    {"name": "project", "key": "project-1"},
-                    {"name": "scratch", "key": "scratch-1", "cache": False},
-                ],
-                "judges": ["matches"],
-            },
-            {
-                "name": "slow",
-                "input": {"reply": "zzz"},
-                "expected_output": {"reply": "zzz"},
-                "splits": ["smoke"],
-                "enabled": False,
-                "judges": ["matches"],
-            },
-            {
-                "name": "remote",
-                "input": {"reply": "hi"},
-                "expected_output": {"reply": "hi"},
-                "splits": ["plugin"],
-                "enabled": False,
-                "seeds": [
-                    {"name": "sentry_project", "key": "sentry-1", "plugin": "recorder", "params": {"slug": "demo"}}
-                ],
-                "judges": ["matches"],
-            },
-        ],
-        "comparisons": [{"name": "models", "arms": [{"name": "small"}, {"name": "big", "args": {"model": "big"}}]}],
-        "sharding": {"cases_per_shard": 1, "max_shards": 4},
-        "args_schema": {"type": "object", "properties": {"model": {"type": "string"}}},
+# What the dataset's code knows; eac.yml says the rest.
+CASES = [
+    {
+        "name": "greets",
+        "input": {"reply": "hello"},
+        "expected_output": {"reply": "hello"},
+        "splits": ["smoke"],
+        "seeds": [{"name": "project", "key": "project-1"}],
+        "judges": ["matches"],
     },
-    "online": {"judges": ["nonempty", "polite"], "args_schema": {"type": "object"}},
-}
+    {
+        "name": "wrong",
+        "input": {"reply": "nope"},
+        "expected_output": {"reply": "yes"},
+        "splits": ["hard"],
+        "seeds": [
+            {"name": "project", "key": "project-1"},
+            {"name": "scratch", "key": "scratch-1", "cache": False},
+        ],
+        "judges": ["matches"],
+    },
+    {
+        "name": "slow",
+        "input": {"reply": "zzz"},
+        "expected_output": {"reply": "zzz"},
+        "splits": ["smoke"],
+        "enabled": False,
+        "judges": ["matches"],
+    },
+]
+
+
+def discover(dataset):
+    log("discover", dataset=dataset)
+    if dataset["mode"] == "offline":
+        return {"cases": CASES, "args_schema": {"type": "object", "properties": {"model": {"type": "string"}}}}
+    return {"args_schema": {"type": "object"}}
 
 
 def log(event, **fields):
@@ -91,16 +78,17 @@ def execute(case, seeds, args, conversation_id):
     return {"output": output, "metrics": {"total_tokens": 10, "cost_usd": 0.001, "llm_calls": 1}}
 
 
-def judge(case, output, error, seeds, conversation):
-    log("judge", case=case["name"], seeds=sorted(seeds), conversation=conversation)
+def judge(case, output, judges, seeds, conversation):
+    log("judge", case=case["name"], judges=judges, seeds=sorted(seeds), conversation=conversation)
     ok = output is not None and output["reply"] == case["expected_output"]["reply"]
     return [
         {
-            "name": "matches",
+            "name": name,
             "score": 1.0 if ok else 0.0,
             "explanation": None if ok else f"replied {output['reply']!r}",
             "metadata": {"saw_trace": conversation is not None, "seeds": sorted(seeds)},
         }
+        for name in judges or ["matches"]
     ]
 
 

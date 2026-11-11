@@ -3,12 +3,16 @@
 The CLI spawns this and sends newline-delimited JSON requests on fd 3; responses
 go back on fd 4. See core/PROTOCOL.md. stdout and stderr are left to user code,
 and the CLI shows them as logs. The worker exits when fd 3 closes.
+
+User code's async methods run on the worker's event loop, and its sync ones in
+a thread, so they can run event loops of their own.
 """
 
 from __future__ import annotations
 
 import asyncio
 import copy
+import importlib
 import importlib.util
 import inspect
 import json
@@ -19,11 +23,12 @@ import traceback
 from dataclasses import asdict
 from pathlib import Path
 from datetime import datetime
+from types import ModuleType
 from typing import Any, BinaryIO, Callable, Sequence
 
 from eac import protocol as wire
 from eac.judge.judge import Judge
-from eac.models import Case, Context, Dataset, Record, Score, stable_hash
+from eac.models import Case, Context, OfflineRunner, OnlineRunner, Record, Score, stable_hash
 from eac.seed.seed import Seed, walk
 
 REQUEST_FD, RESPONSE_FD = 3, 4
@@ -40,6 +45,15 @@ async def _maybe_await(value: Any) -> Any:
     if inspect.isawaitable(value):
         return await value
     return value
+
+
+async def _call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Calls user code: a coroutine function on the event loop, anything else
+    in a thread, so sync code can block or run its own loop, as asyncio.run()
+    does, without tripping over the worker's."""
+    if inspect.iscoroutinefunction(fn):
+        return await fn(*args, **kwargs)
+    return await _maybe_await(await asyncio.to_thread(fn, *args, **kwargs))
 
 
 class Server:
@@ -96,54 +110,197 @@ class Server:
         raise NotImplementedError
 
 
+def import_ref(reference: str) -> Any:
+    """The object a reference names: module.path:attr, or ./file.py:attr
+    relative to the project root, which is the cwd. The CLI has already made a
+    dataset.yml's ./file references relative to the root."""
+    specifier, _, attr = reference.rpartition(":")
+    if specifier.startswith(("./", "../")):
+        module = _import_file(Path(specifier))
+    else:
+        module = importlib.import_module(specifier)
+    try:
+        return getattr(module, attr)
+    except AttributeError:
+        raise WorkerError(f"{specifier} has no {attr!r}, which is referenced as {reference}") from None
+
+
+def _import_file(path: Path) -> ModuleType:
+    """Imports a file by the module name it has under the deepest sys.path
+    entry holding it, so `./evals/chat/cases.py` and `from evals.chat.cases
+    import ...` share one module. A file outside them is loaded by path."""
+    file = path.resolve()
+    if not file.is_file():
+        raise WorkerError(f"no such file: {path}")
+    roots = sorted({Path(entry or ".").resolve() for entry in sys.path}, key=lambda r: len(r.parts), reverse=True)
+    for root in roots:
+        if not file.is_relative_to(root):
+            continue
+        parts = file.relative_to(root).with_suffix("").parts
+        if not all(part.isidentifier() for part in parts):
+            break
+        name = ".".join(parts)
+        module = importlib.import_module(name)
+        if Path(module.__file__ or "").resolve() != file:
+            raise WorkerError(f"{path} imports as {name}, but that name is {module.__file__}, which shadows it")
+        return module
+
+    # So the file can import its neighbors by name.
+    if str(file.parent) not in sys.path:
+        sys.path.insert(0, str(file.parent))
+    name = f"eac_file_{abs(hash(str(file)))}"
+    spec = importlib.util.spec_from_file_location(name, file)
+    if spec is None or spec.loader is None:
+        raise WorkerError(f"cannot import {path}")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[name] = module
+    spec.loader.exec_module(module)
+    return module
+
+
+def _build(reference: str, base: type, **config: Any) -> Any:
+    """A reference to a base subclass, built with config, or to an instance."""
+    target = import_ref(reference)
+    if isinstance(target, type) and issubclass(target, base):
+        try:
+            return target(**config)
+        except TypeError as exc:
+            hint = "check its config" if config else "reference a configured instance instead"
+            raise WorkerError(f"can't build {reference}: {exc}; {hint}") from None
+    if isinstance(target, base):
+        if config:
+            raise WorkerError(f"{reference} is an instance, so it can't take config")
+        return target
+    raise WorkerError(f"{reference} isn't a {base.__name__} subclass or instance")
+
+
+class LoadedDataset:
+    """A dataset's code, imported from the references its dataset.yml gives it."""
+
+    def __init__(self, ref: wire.DatasetRef):
+        self.name = ref["name"]
+        self.cases: list[Case] = []
+        #: Online: the judges --judge picks from, by the names their YAML gives them.
+        self.judges: dict[str, Judge] = {}
+        if ref["mode"] == "offline":
+            self.runner: Any = _build(ref["runner"], OfflineRunner)
+            cases = import_ref(ref["cases"])
+            if isinstance(cases, (str, bytes)) or not isinstance(cases, Sequence):
+                raise WorkerError(f"{ref['cases']} isn't a sequence of Cases")
+            if bad := [c for c in cases if not isinstance(c, Case)]:
+                raise WorkerError(f"{ref['cases']} has a {type(bad[0]).__name__}, not a Case")
+            self.cases = list(cases)
+            names = [case.name for case in self.cases]
+            if duplicates := sorted({name for name in names if names.count(name) > 1}):
+                raise WorkerError(f"{ref['cases']} has more than one case named {', '.join(duplicates)}")
+        else:
+            self.runner = _build(ref["runner"], OnlineRunner)
+            for entry in ref.get("judges") or []:
+                self.judges[entry["name"]] = _build(entry["path"], Judge)
+        # --judge-args are keyed by judge name and always optional.
+        args_models: dict[str, Any] = {}
+        for name, judge in self.all_judges():
+            if judge.args_model is None:
+                continue
+            if args_models.setdefault(name, judge.args_model) is not judge.args_model:
+                raise WorkerError(
+                    f"dataset {self.name!r} has judges named {name!r} with different args models, "
+                    f"which --judge-args can't tell apart"
+                )
+            try:
+                judge.args_model.model_validate({})
+            except Exception as exc:
+                raise WorkerError(
+                    f"dataset {self.name!r}: judge {name!r} needs args, but --judge-args are "
+                    f"optional, so give every field of its args_model a default ({exc})"
+                ) from None
+        # Judges built by name to score every case, built once each.
+        self._named: dict[str, Judge] = {}
+
+    def all_judges(self) -> list[tuple[str, Judge]]:
+        """Every judge, under the name --judge-args key it by."""
+        return [*self.judges.items(), *((judge.name, judge) for case in self.cases for judge in case.judges)]
+
+    def case(self, name: str) -> Case:
+        for case in self.cases:
+            if case.name == name:
+                return case
+        raise WorkerError(f"dataset {self.name!r} has no case {name!r}")
+
+    def judges_named(self, names: Sequence[str]) -> list[tuple[str, Judge]]:
+        """Online: the judges picked. Offline: judges built from the classes
+        of the cases' judges of these names, to score every case."""
+        if self.judges:
+            if unknown := [name for name in names if name not in self.judges]:
+                raise WorkerError(
+                    f"dataset {self.name!r} has no online judge {', '.join(unknown)}; "
+                    f"available: {', '.join(self.judges)}"
+                )
+            return [(name, self.judges[name]) for name in names]
+        out = []
+        for name in names:
+            if name not in self._named:
+                classes = {type(judge) for case in self.cases for judge in case.judges if judge.name == name}
+                if len(classes) != 1:
+                    found = "no case uses it" if not classes else "more than one class has that name"
+                    raise WorkerError(f"dataset {self.name!r} can't judge with {name}: {found}")
+                [cls] = classes
+                try:
+                    self._named[name] = cls()
+                except TypeError:
+                    raise WorkerError(
+                        f"judge {name} needs a case's arguments to build, so it can't score every case"
+                    ) from None
+            out.append((name, self._named[name]))
+        return out
+
+
 class Worker(Server):
     def __init__(self, reader: asyncio.StreamReader, out: BinaryIO):
         super().__init__(reader, out)
-        self._datasets: dict[str, Dataset] = {}
+        self._datasets: dict[str, LoadedDataset] = {}
         # Each dataset's top-level seeds by (name, key), built on first use:
         # keys hash source files, so they're worth computing once.
         self._seeds: dict[str, dict[tuple[str, str], Seed]] = {}
 
     async def _dispatch(self, method: str, params: dict[str, Any]) -> Any:
+        ref: wire.DatasetRef = params["dataset"]
         match method:
             case "discover":
-                return self._discover(params["path"])
+                return self._discover(ref)
             case "args.validate":
                 return self._validate_args(
-                    params["dataset"],
+                    ref,
                     params["mode"],
                     params.get("judges") or [],
                     params.get("judge_args") or {},
                 )
             case "seed.setup":
-                return await self._seed_setup(params["dataset"], params["seed"])
+                return await self._seed_setup(ref, params["seed"])
             case "seed.teardown":
-                return await self._seed_cleanup(
-                    params["dataset"], params["seed"], params.get("handle") or {}
-                )
+                return await self._seed_cleanup(ref, params["seed"], params.get("handle") or {})
             case "case.execute":
                 ctx = Context(
                     seeds=params.get("seeds") or {},
                     args=params.get("args") or {},
                     conversation_id=params.get("conversation_id"),
                 )
-                return await self._execute(params["dataset"], params["case"], ctx)
+                return await self._execute(ref, params["case"], ctx)
             case "case.judge":
                 return await self._judge(
-                    params["dataset"],
+                    ref,
                     params["case"],
+                    params.get("judges") or [],
                     params.get("output"),
                     params.get("seeds") or {},
                     params.get("conversation"),
                     params.get("judge_args") or {},
                 )
             case "online.fetch":
-                return await self._online_fetch(
-                    params["dataset"], params["since"], params["until"], params["limit"]
-                )
+                return await self._online_fetch(ref, params["since"], params["until"], params["limit"])
             case "online.judge":
                 return await self._online_judge(
-                    params["dataset"],
+                    ref,
                     params["record"],
                     params["judges"],
                     params.get("judge_args") or {},
@@ -152,71 +309,22 @@ class Worker(Server):
             case _:
                 raise WorkerError(f"unknown method {method!r}")
 
-    def _load(self, path: str) -> Dataset:
-        if path in self._datasets:
-            return self._datasets[path]
+    def _load(self, ref: wire.DatasetRef) -> LoadedDataset:
+        key = json.dumps(ref, sort_keys=True)
+        if key not in self._datasets:
+            self._datasets[key] = LoadedDataset(ref)
+        return self._datasets[key]
 
-        file = Path(path).resolve()
-        if not file.exists():
-            raise WorkerError(f"no such dataset file: {path}")
-
-        # So a dataset can import its own helpers by relative name.
-        parent = str(file.parent)
-        if parent not in sys.path:
-            sys.path.insert(0, parent)
-
-        module_name = f"eva_dataset_{abs(hash(str(file)))}"
-        spec = importlib.util.spec_from_file_location(module_name, file)
-        if spec is None or spec.loader is None:
-            raise WorkerError(f"cannot import {path}")
-        module = importlib.util.module_from_spec(spec)
-        sys.modules[module_name] = module
-        spec.loader.exec_module(module)
-
-        found = [v for v in vars(module).values() if isinstance(v, Dataset)]
-        if not found:
-            raise WorkerError(
-                f"{path} defines no Dataset. Assign one to a module-level name, "
-                f"e.g. `dataset = Dataset(name=..., offline=YourRunner(cases=[...]))`."
-            )
-        if len(found) > 1:
-            names = ", ".join(sorted(d.name for d in found))
-            raise WorkerError(f"{path} defines more than one Dataset ({names}); keep one per file")
-
-        self._datasets[path] = found[0]
-        return found[0]
-
-    def _offline(self, dataset_path: str):
-        dataset = self._load(dataset_path)
-        if dataset.offline is None:
-            raise WorkerError(f"dataset {dataset.name!r} has no offline runner")
-        return dataset, dataset.offline
-
-    def _online(self, dataset_path: str):
-        dataset = self._load(dataset_path)
-        if dataset.online is None:
-            raise WorkerError(
-                f"dataset {dataset.name!r} has no online runner; "
-                f"add `online=YourOnlineRunner()` to use 'eac online judge'"
-            )
-        return dataset, dataset.online
-
-    def _case(self, dataset_path: str, name: str) -> tuple[Dataset, Case]:
-        dataset, runner = self._offline(dataset_path)
-        for case in runner.cases:
-            if case.name == name:
-                return dataset, case
-        raise WorkerError(f"dataset {dataset.name!r} has no case {name!r}")
-
-    def _seed(self, dataset_path: str, name: str, key: str, *, cleanup: bool = False) -> Seed:
-        dataset, runner = self._offline(dataset_path)
-        if dataset_path not in self._seeds:
-            self._seeds[dataset_path] = {
+    def _seed(self, ref: wire.DatasetRef, name: str, key: str, *, cleanup: bool = False) -> Seed:
+        dataset = self._load(ref)
+        dataset_key = json.dumps(ref, sort_keys=True)
+        if dataset_key not in self._seeds:
+            self._seeds[dataset_key] = {
                 (seed.name, _protocol_seed(case, seed)["key"]): seed
-                for case in runner.cases
+                for case in dataset.cases
                 for seed in case.seeds
             }
-        seeds = self._seeds[dataset_path]
+        seeds = self._seeds[dataset_key]
         if (name, key) in seeds:
             return seeds[(name, key)]
         # Cleaning up needs only the seed's code and its handle, so a seed
@@ -231,29 +339,25 @@ class Worker(Server):
             f"If the dataset changed since 'eac offline seed', re-seed the run."
         )
 
-    def _discover(self, path: str) -> wire.DiscoverResult:
-        dataset = self._load(path)
-        result: wire.DiscoverResult = {"name": dataset.name}
-        if dataset.offline is not None:
-            result["offline"] = {
-                "cases": [
-                    {
-                        "name": c.name,
-                        "input": c.input,
-                        "expected_output": c.expected_output,
-                        "splits": list(c.splits),
-                        "enabled": c.enabled,
-                        "seeds": [_protocol_seed(c, seed) for seed in c.seeds],
-                        "judges": [judge.name for judge in c.judges],
-                    }
-                    for c in dataset.offline.cases
-                ]
-            }
-        if dataset.online is not None:
-            result["online"] = {"judges": [judge.name for judge in dataset.online_judges]}
+    def _discover(self, ref: wire.DatasetRef) -> wire.DiscoverResult:
+        dataset = self._load(ref)
+        result: wire.DiscoverResult = {}
+        if ref["mode"] == "offline":
+            result["cases"] = [
+                {
+                    "name": c.name,
+                    "input": c.input,
+                    "expected_output": c.expected_output,
+                    "splits": list(c.splits),
+                    "enabled": c.enabled,
+                    "seeds": [_protocol_seed(c, seed) for seed in c.seeds],
+                    "judges": [judge.name for judge in c.judges],
+                }
+                for c in dataset.cases
+            ]
         schemas = {
-            judge.name: judge.args_model.model_json_schema()
-            for judge in dataset.all_judges()
+            name: judge.args_model.model_json_schema()
+            for name, judge in dataset.all_judges()
             if judge.args_model is not None
         }
         if schemas:
@@ -261,46 +365,45 @@ class Worker(Server):
         return result
 
     def _validate_args(
-        self, dataset_path: str, mode: str, judge_names: list[str], judge_args: dict[str, Any]
+        self, ref: wire.DatasetRef, mode: str, judge_names: list[str], judge_args: dict[str, Any]
     ) -> wire.ArgsValidateResult:
         # Runners don't declare their args yet, so any are accepted as sent
         # and reach the runner through ctx.args.
-        dataset = self._load(dataset_path)
-        # Checked now, so bad judge args fail before anything is set up or
-        # fetched. Args for judges this dataset doesn't use are left to the
-        # CLI, since one run's --judge-args cover all its datasets.
-        if mode == "online":
-            judges = [judge for judge in dataset.online_judges if judge.name in judge_names]
+        dataset = self._load(ref)
+        # Checked now, so bad judges or judge args fail before anything is set
+        # up or fetched. Args for judges this dataset doesn't use are left to
+        # the CLI, since one run's --judge-args cover all its datasets.
+        if judge_names:
+            judges = dataset.judges_named(judge_names)
         else:
-            cases = dataset.offline.cases if dataset.offline is not None else []
-            judges = [judge for case in cases for judge in case.judges]
-        for judge in {judge.name: judge for judge in judges}.values():
-            if judge.name not in judge_args:
+            judges = [(judge.name, judge) for case in dataset.cases for judge in case.judges]
+        for name, judge in dict(judges).items():
+            if name not in judge_args:
                 continue
             if judge.args_model is None:
-                raise WorkerError(f"judge {judge.name!r} takes no --judge-args")
-            judge.args_model.model_validate(judge_args[judge.name])
+                raise WorkerError(f"judge {name!r} takes no --judge-args")
+            judge.args_model.model_validate(judge_args[name])
         return {}
 
-    async def _seed_setup(self, dataset_path: str, seed_ref: wire.Seed) -> wire.SeedSetupResult:
-        seed = self._seed(dataset_path, seed_ref["name"], seed_ref["key"])
+    async def _seed_setup(self, ref: wire.DatasetRef, seed_ref: wire.Seed) -> wire.SeedSetupResult:
+        seed = self._seed(ref, seed_ref["name"], seed_ref["key"])
         return {"handle": await _set_up(seed)}
 
     async def _seed_cleanup(
-        self, dataset_path: str, seed_ref: wire.Seed, handle: wire.Handle
-    ) -> wire.SeedTeardownResult:
-        seed = self._seed(dataset_path, seed_ref["name"], seed_ref["key"], cleanup=True)
+        self, ref: wire.DatasetRef, seed_ref: wire.Seed, handle: wire.Handle
+    ) -> dict[str, Any]:
+        seed = self._seed(ref, seed_ref["name"], seed_ref["key"], cleanup=True)
         await _clean_up(seed, handle)
         return {}
 
     async def _execute(
-        self, dataset_path: str, case_ref: wire.Case, ctx: Context
+        self, ref: wire.DatasetRef, case_ref: wire.Case, ctx: Context
     ) -> wire.CaseExecuteResult:
-        dataset, case = self._case(dataset_path, case_ref["name"])
-        runner = dataset.offline
-        assert runner is not None
+        dataset = self._load(ref)
+        case = dataset.case(case_ref["name"])
+        runner = dataset.runner
         ctx.seeds = _seed_handles(case, ctx.seeds)
-        output = await _maybe_await(runner.execute(case, ctx))
+        output = await _call(runner.execute, case, ctx)
         if output is None:
             output = {}
         if not isinstance(output, dict):
@@ -313,24 +416,30 @@ class Worker(Server):
 
     async def _judge(
         self,
-        dataset_path: str,
+        ref: wire.DatasetRef,
         case_ref: wire.Case,
+        judge_names: list[str],
         output: dict[str, Any] | None,
         seed_results: dict[str, wire.Handle],
         agent_trace: Any,
         judge_args: dict[str, Any],
     ) -> wire.CaseJudgeResult:
-        _, case = self._case(dataset_path, case_ref["name"])
+        dataset = self._load(ref)
+        case = dataset.case(case_ref["name"])
+        if judge_names:
+            judges = dataset.judges_named(judge_names)
+        else:
+            judges = [(judge.name, judge) for judge in case.judges]
         seed_results = _seed_handles(case, seed_results)
-        scores = await self._score(case.judges, case, output, seed_results, agent_trace, judge_args)
+        scores = await self._score(judges, case, output, seed_results, agent_trace, judge_args)
         return {"scores": scores}
 
     async def _online_fetch(
-        self, dataset_path: str, since: str, until: str, limit: int
+        self, ref: wire.DatasetRef, since: str, until: str, limit: int
     ) -> wire.OnlineFetchResult:
-        _, runner = self._online(dataset_path)
+        runner = self._load(ref).runner
         window = (datetime.fromisoformat(since), datetime.fromisoformat(until))
-        records = await _maybe_await(runner.fetch(*window, limit))
+        records = await _call(runner.fetch, *window, limit)
 
         out: list[wire.Record] = []
         for record in records:
@@ -352,43 +461,36 @@ class Worker(Server):
 
     async def _online_judge(
         self,
-        dataset_path: str,
+        ref: wire.DatasetRef,
         record: wire.Record,
         judge_names: list[str],
         judge_args: dict[str, Any],
         conversation: Any,
-    ) -> wire.OnlineJudgeResult:
-        dataset, _ = self._online(dataset_path)
-        available = {judge.name: judge for judge in dataset.online_judges}
-        unknown = [name for name in judge_names if name not in available]
-        if unknown:
-            raise WorkerError(
-                f"dataset {dataset.name!r} has no online judge {', '.join(unknown)}; "
-                f"available: {', '.join(available)}"
-            )
+    ) -> wire.CaseJudgeResult:
+        judges = self._load(ref).judges_named(judge_names)
         # Wrapped in a case so judges cannot tell online from offline.
         case = Case(name=record["id"], input=record.get("input") or {})
-        judges = [available[name] for name in judge_names]
         scores = await self._score(judges, case, record.get("output"), {}, conversation, judge_args)
         return {"scores": scores}
 
     async def _score(
         self,
-        judges: Sequence[Judge],
+        judges: Sequence[tuple[str, Judge]],
         case: Case,
         output: dict[str, Any] | None,
         seed_results: dict[str, wire.Handle],
         agent_trace: Any,
         judge_args: dict[str, Any],
     ) -> list[wire.Score]:
+        """Each judge's score, with the --judge-args under its name."""
         # A case whose execution raised has no output, and gets no scores.
         if output is None:
             return []
         scores: list[wire.Score] = []
-        for judge in judges:
+        for name, judge in judges:
             if judge.args_model is not None:
                 judge = copy.copy(judge)
-                judge.args = judge.args_model.model_validate(judge_args.get(judge.name) or {})
+                judge.args = judge.args_model.model_validate(judge_args.get(name) or {})
             score = await self._score_one(
                 judge,
                 case_output=output,
@@ -403,7 +505,7 @@ class Worker(Server):
     async def _score_one(self, judge: Judge, **inputs: Any) -> wire.Score | None:
         """The judge's score; None if it doesn't apply."""
         try:
-            score = await _maybe_await(judge.judge(**inputs))
+            score = await _call(judge.judge, **inputs)
             if score is None:
                 return None
             if not isinstance(score, Score):
@@ -441,7 +543,7 @@ async def _set_up(seed: Seed) -> wire.Handle:
     """Sets the seed up, then its children inside it. A seed with children
     gets the handle {"handle": its own, "children": {name: child's handle}}.
     If a child fails, cleans up what was set up before raising."""
-    handle = await _maybe_await(seed.setup())
+    handle = await _call(seed.setup)
     if handle is None:
         handle = {}
     if not isinstance(handle, dict):
@@ -485,7 +587,7 @@ async def _clean_up(seed: Seed, handle: wire.Handle) -> None:
                 if child.name in children:
                     child.parent = shared
                     await _clean_up(child, children[child.name])
-    await _maybe_await(seed.cleanup(handle))
+    await _call(seed.cleanup, handle)
 
 
 def _seed_handles(case: Case, handles: dict[str, wire.Handle]) -> dict[str, wire.Handle]:

@@ -1,0 +1,12 @@
+name: assistant
+runtime: python
+
+offline:
+  runner: ./dataset.py:AssistantRunner
+  cases: ./dataset.py:CASES
+
+online:
+  runner: ./dataset.py:ProdChats
+  judges:
+    - name: contains
+      path: ./dataset.py:ENDS_A_SENTENCE

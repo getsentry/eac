@@ -1,0 +1,26 @@
+name: chat
+agent: chat_agent
+runtime: python
+
+offline:
+  runner: ./chat_eval.py:Runner
+  cases: ./chat_eval.py:CASES
+  shard_config: {cases_per_shard: 1, max_shards: 4}
+  comparisons:
+    - name: models
+      arms:
+        - name: small
+        - name: big
+          args: {model: big}
+    - name: strict
+      judges: [matches]
+      arms:
+        - name: small
+        - name: big
+          args: {model: big}
+
+online:
+  runner: ./chat_eval.py:Prod
+  judges:
+    - {name: nonempty, path: "./chat_eval.py:Nonempty"}
+    - {name: polite, path: "./chat_eval.py:Polite"}

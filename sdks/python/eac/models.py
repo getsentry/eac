@@ -103,27 +103,16 @@ class Record:
     id: str
     input: dict[str, Any] = field(default_factory=dict)
     output: dict[str, Any] = field(default_factory=dict)
-    #: The production run's agent trace, for the traces plugin.
+    #: The production run's agent trace, for the agent trace providers.
     conversation_id: str | None = None
 
 
 class OfflineRunner(ABC):
     """Calls the system under test on the dataset's cases.
 
-    A subclass with its own config must forward cases:
-
-        def __init__(self, model, **kw):
-            super().__init__(**kw)
-            self.model = model
+    A dataset.yml names it under `offline.runner`, beside the `cases` it runs:
+    a subclass, built with no arguments, or a configured instance.
     """
-
-    def __init__(self, cases: Sequence[Case] = ()):
-        self.cases = list(cases)
-        seen: set[str] = set()
-        for case in self.cases:
-            if case.name in seen:
-                raise ValueError(f"duplicate case name {case.name!r}")
-            seen.add(case.name)
 
     @abstractmethod
     def execute(self, case: Case, ctx: Context) -> dict[str, Any]:
@@ -131,54 +120,15 @@ class OfflineRunner(ABC):
 
 
 class OnlineRunner(ABC):
-    """Reads output the system already produced in production."""
+    """Reads output the system already produced in production.
+
+    A dataset.yml names it under `online.runner`, with the `judges`
+    that score what it reads.
+    """
 
     @abstractmethod
     def fetch(self, since: datetime, until: datetime, limit: int) -> Iterable[Record]:
         """At most `limit` records observed in [since, until). May be async."""
-
-
-@dataclass(frozen=True)
-class Dataset:
-    name: str
-    offline: OfflineRunner | None = None
-    online: OnlineRunner | None = None
-    #: Judges `eac online judge --judge` can pick from. Production records
-    #: have no expected_output, so a judge that needs one returns None.
-    online_judges: Sequence[Judge] = ()
-
-    def __post_init__(self) -> None:
-        if self.offline is None and self.online is None:
-            raise ValueError(f"dataset {self.name!r} needs an offline runner, an online runner, or both")
-        if self.online is not None and not self.online_judges:
-            raise ValueError(f"dataset {self.name!r} has an online runner but no online_judges")
-        if self.online is None and self.online_judges:
-            raise ValueError(f"dataset {self.name!r} has online_judges but no online runner")
-        names = [judge.name for judge in self.online_judges]
-        if len(names) != len(set(names)):
-            raise ValueError(f"dataset {self.name!r} has duplicate online judge names")
-        # --judge-args are keyed by judge name and always optional.
-        args_models: dict[str, Any] = {}
-        for judge in self.all_judges():
-            if judge.args_model is None:
-                continue
-            if args_models.setdefault(judge.name, judge.args_model) is not judge.args_model:
-                raise ValueError(
-                    f"dataset {self.name!r} has judges named {judge.name!r} with different "
-                    f"args models, which --judge-args can't tell apart"
-                )
-            try:
-                judge.args_model.model_validate({})
-            except Exception as exc:
-                raise ValueError(
-                    f"dataset {self.name!r}: judge {judge.name!r} needs args, but --judge-args "
-                    f"are optional, so give every field of its args_model a default ({exc})"
-                ) from None
-
-    def all_judges(self) -> list[Judge]:
-        """Every judge the dataset uses, online and offline."""
-        cases = self.offline.cases if self.offline is not None else []
-        return [*self.online_judges, *(judge for case in cases for judge in case.judges)]
 
 
 def stable_hash(value: Any) -> str:

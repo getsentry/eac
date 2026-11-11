@@ -42,5 +42,5 @@ class Regex(Judge):
             name=self.name,
             score=len(matched) / len(self.patterns),
             explanation=None if not missed else f"no match for: {', '.join(missed)}",
-            metadata={"matched": matched, "missed": missed, "field": self.field},
+            metadata={"matched": matched, "missed": missed},
         )

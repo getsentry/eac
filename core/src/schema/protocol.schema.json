@@ -1,5 +1,64 @@
 {
   "$defs": {
+    "AgentTraceFetchParams": {
+      "properties": {
+        "agent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "case": {
+          "type": "string"
+        },
+        "conversation_id": {
+          "type": "string"
+        },
+        "dataset": {
+          "type": "string"
+        },
+        "ended_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "started_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "conversation_id",
+        "dataset",
+        "case"
+      ],
+      "type": "object"
+    },
+    "AgentTraceFetchResult": {
+      "properties": {
+        "metrics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Metrics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "trace": {
+          "default": null,
+          "description": "null if the provider has no trace for the conversation."
+        }
+      },
+      "type": "object"
+    },
     "ArgsValidateParams": {
       "properties": {
         "args": {
@@ -7,7 +66,7 @@
           "type": "object"
         },
         "dataset": {
-          "type": "string"
+          "$ref": "#/$defs/DatasetRef"
         },
         "judge_args": {
           "additionalProperties": true,
@@ -15,7 +74,7 @@
           "type": "object"
         },
         "judges": {
-          "description": "The online judges picked; offline runs use the cases' judges.",
+          "description": "Online: the judges picked. Offline: the judges that score every case\ninstead of each case's own, like a comparison's; empty keeps them.",
           "items": {
             "type": "string"
           },
@@ -46,27 +105,6 @@
       },
       "type": "object"
     },
-    "Arm": {
-      "properties": {
-        "args": {
-          "additionalProperties": true,
-          "type": "object"
-        },
-        "name": {
-          "type": "string"
-        },
-        "sha": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "type": "object"
-    },
     "ArmRef": {
       "description": "Which comparison arm a run is.",
       "properties": {
@@ -80,6 +118,27 @@
       "required": [
         "comparison",
         "arm"
+      ],
+      "type": "object"
+    },
+    "CachedSeed": {
+      "description": "A seed a seed cache provider has saved.",
+      "properties": {
+        "dataset": {
+          "description": "The dataset's name, from its dataset.yml.",
+          "type": "string"
+        },
+        "handle": {
+          "$ref": "#/$defs/Handle",
+          "default": {}
+        },
+        "seed": {
+          "$ref": "#/$defs/Seed"
+        }
+      },
+      "required": [
+        "dataset",
+        "seed"
       ],
       "type": "object"
     },
@@ -145,7 +204,7 @@
           "type": "string"
         },
         "dataset": {
-          "type": "string"
+          "$ref": "#/$defs/DatasetRef"
         },
         "seeds": {
           "additionalProperties": {
@@ -201,10 +260,10 @@
           "$ref": "#/$defs/Case"
         },
         "conversation": {
-          "description": "The agent trace from the traces plugin."
+          "description": "The agent trace from the agent trace provider."
         },
         "dataset": {
-          "type": "string"
+          "$ref": "#/$defs/DatasetRef"
         },
         "error": {
           "type": [
@@ -216,6 +275,13 @@
           "additionalProperties": true,
           "description": "--judge-args, by judge name.",
           "type": "object"
+        },
+        "judges": {
+          "description": "Judges that score the case instead of its own, by name, like a\ncomparison's; empty keeps its own.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
         },
         "output": {
           "additionalProperties": true,
@@ -344,32 +410,6 @@
       ],
       "type": "object"
     },
-    "Comparison": {
-      "description": "Runs a dataset's cases once per arm, each with different args.",
-      "properties": {
-        "arms": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/Arm"
-          },
-          "type": "array"
-        },
-        "name": {
-          "type": "string"
-        },
-        "split": {
-          "description": "Limits the comparison to the cases in this split.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "name"
-      ],
-      "type": "object"
-    },
     "Dataset": {
       "properties": {
         "agent": {
@@ -390,13 +430,17 @@
           },
           "type": "array"
         },
+        "code": {
+          "$ref": "#/$defs/DatasetRef",
+          "description": "Where its code is, so a later phase imports what this one did."
+        },
         "judge_args": {
           "additionalProperties": true,
           "description": "--judge-args, by judge name, so a re-judge uses the same ones.",
           "type": "object"
         },
         "judges": {
-          "description": "The online judges this run picked, so a re-judge uses the same ones.",
+          "description": "The online judges this run picked, or the judges scoring every offline\ncase instead of its own (a comparison's), so a re-judge uses the same\nones.",
           "items": {
             "type": "string"
           },
@@ -405,78 +449,87 @@
         "name": {
           "type": "string"
         },
-        "path": {
-          "type": "string"
-        },
         "runtime": {
           "type": "string"
         }
       },
       "required": [
-        "path",
+        "code",
         "runtime",
         "name",
         "cases"
       ],
       "type": "object"
     },
-    "DiscoverParams": {
+    "DatasetRef": {
+      "description": "Where a dataset's code is, as its dataset.yml points at it. Every worker method\nthat needs the dataset gets this, so a worker can import it in any phase.",
       "properties": {
-        "path": {
-          "description": "Dataset file, relative to the worker cwd.",
-          "type": "string"
-        }
-      },
-      "required": [
-        "path"
-      ],
-      "type": "object"
-    },
-    "DiscoverResult": {
-      "properties": {
-        "agent": {
-          "default": null,
-          "description": "The production agent the dataset exercises, for trace attribution.",
+        "cases": {
+          "description": "Offline: the sequence of Cases.",
           "type": [
             "string",
             "null"
           ]
+        },
+        "judges": {
+          "description": "Online: the judges `eac online judge --judge` picks from.",
+          "items": {
+            "$ref": "#/$defs/JudgeRef"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        },
+        "name": {
+          "description": "The dataset's name, from its dataset.yml.",
+          "type": "string"
+        },
+        "runner": {
+          "description": "The OfflineRunner or OnlineRunner: a class, or a configured instance.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "mode",
+        "runner"
+      ],
+      "type": "object"
+    },
+    "DiscoverParams": {
+      "properties": {
+        "dataset": {
+          "$ref": "#/$defs/DatasetRef"
+        }
+      },
+      "required": [
+        "dataset"
+      ],
+      "type": "object"
+    },
+    "DiscoverResult": {
+      "description": "What only the dataset's code knows; its dataset.yml says the rest.",
+      "properties": {
+        "args_schema": {
+          "default": null,
+          "description": "JSON Schema of the runner's --args."
+        },
+        "cases": {
+          "default": [],
+          "description": "Offline: every case.",
+          "items": {
+            "$ref": "#/$defs/Case"
+          },
+          "type": "array"
         },
         "judge_args_schemas": {
           "additionalProperties": true,
           "default": {},
           "description": "JSON Schema of each judge's --judge-args, by judge name, for the\njudges that take any.",
           "type": "object"
-        },
-        "name": {
-          "type": "string"
-        },
-        "offline": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/OfflineInfo"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Absent if the dataset has no offline runner."
-        },
-        "online": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/OnlineInfo"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Absent if the dataset has no online runner."
         }
       },
-      "required": [
-        "name"
-      ],
       "type": "object"
     },
     "Error": {
@@ -497,6 +550,24 @@
     "Handle": {
       "additionalProperties": true,
       "description": "What a seed's setup returned. Must be JSON-serializable: written to\nseeds.json, read back by a later phase.",
+      "type": "object"
+    },
+    "JudgeRef": {
+      "description": "A judge a dataset.yml, or eac.yml's online.judges, names.",
+      "properties": {
+        "name": {
+          "description": "What --judge and --judge-args name it by. Its scores keep the judge's\nown name.",
+          "type": "string"
+        },
+        "path": {
+          "description": "A Judge class, built with no arguments, or a configured instance.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "path"
+      ],
       "type": "object"
     },
     "JudgeStat": {
@@ -572,7 +643,7 @@
         "source": {
           "$ref": "#/$defs/Source",
           "default": {
-            "trigger": ""
+            "trigger": "local"
           }
         },
         "variant": {
@@ -666,36 +737,6 @@
       ],
       "type": "string"
     },
-    "OfflineInfo": {
-      "properties": {
-        "args_schema": {
-          "default": null,
-          "description": "JSON Schema of the runner's --args."
-        },
-        "cases": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/Case"
-          },
-          "type": "array"
-        },
-        "comparisons": {
-          "default": [],
-          "items": {
-            "$ref": "#/$defs/Comparison"
-          },
-          "type": "array"
-        },
-        "sharding": {
-          "$ref": "#/$defs/Sharding",
-          "default": {
-            "cases_per_shard": 20,
-            "max_shards": 8
-          }
-        }
-      },
-      "type": "object"
-    },
     "OnlineFetchParams": {
       "properties": {
         "args": {
@@ -703,7 +744,7 @@
           "type": "object"
         },
         "dataset": {
-          "type": "string"
+          "$ref": "#/$defs/DatasetRef"
         },
         "limit": {
           "format": "uint",
@@ -738,27 +779,11 @@
       },
       "type": "object"
     },
-    "OnlineInfo": {
-      "properties": {
-        "args_schema": {
-          "default": null
-        },
-        "judges": {
-          "default": [],
-          "description": "Judges `eac online judge --judge` can pick from.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        }
-      },
-      "type": "object"
-    },
     "OnlineJudgeParams": {
       "properties": {
         "conversation": true,
         "dataset": {
-          "type": "string"
+          "$ref": "#/$defs/DatasetRef"
         },
         "judge_args": {
           "additionalProperties": true,
@@ -766,6 +791,7 @@
           "type": "object"
         },
         "judges": {
+          "description": "The judges picked, by the names their YAML gives them.",
           "items": {
             "type": "string"
           },
@@ -782,19 +808,19 @@
       ],
       "type": "object"
     },
-    "PluginMethods": {
+    "ProviderMethods": {
       "additionalProperties": false,
-      "description": "The methods a plugin answers, for the capabilities it declares.",
+      "description": "The methods a provider answers, for the capability it declares.",
       "properties": {
-        "run.upload": {
+        "agent_trace.fetch": {
           "additionalProperties": false,
-          "description": "upload: sends a judged run somewhere.",
+          "description": "agent_trace: fetches the agent trace tagged with conversation_id.",
           "properties": {
             "params": {
-              "$ref": "#/$defs/UploadParams"
+              "$ref": "#/$defs/AgentTraceFetchParams"
             },
             "result": {
-              "$ref": "#/$defs/UploadResult"
+              "$ref": "#/$defs/AgentTraceFetchResult"
             }
           },
           "required": [
@@ -803,15 +829,15 @@
           ],
           "type": "object"
         },
-        "seed.setup": {
+        "result_upload.upload": {
           "additionalProperties": false,
-          "description": "seeds: sets up a seed whose plugin is this one.",
+          "description": "result_upload: sends a judged run somewhere.",
           "properties": {
             "params": {
-              "$ref": "#/$defs/SeedSetupParams"
+              "$ref": "#/$defs/ResultUploadParams"
             },
             "result": {
-              "$ref": "#/$defs/SeedSetupResult"
+              "$ref": "#/$defs/ResultUploadResult"
             }
           },
           "required": [
@@ -820,12 +846,12 @@
           ],
           "type": "object"
         },
-        "seed.teardown": {
+        "seed_cache.delete": {
           "additionalProperties": false,
-          "description": "seeds: tears down a seed that seed.setup returned.",
+          "description": "seed_cache: forgets a pruned seed.",
           "properties": {
             "params": {
-              "$ref": "#/$defs/SeedTeardownParams"
+              "$ref": "#/$defs/SeedCacheParams"
             },
             "result": true
           },
@@ -835,30 +861,15 @@
           ],
           "type": "object"
         },
-        "seed_store.delete": {
+        "seed_cache.get": {
           "additionalProperties": false,
-          "description": "seed_store: forgets a pruned seed.",
+          "description": "seed_cache: looks up a cached seed's handle, null if there is none.",
           "properties": {
             "params": {
-              "$ref": "#/$defs/SeedStoreParams"
-            },
-            "result": true
-          },
-          "required": [
-            "params",
-            "result"
-          ],
-          "type": "object"
-        },
-        "seed_store.get": {
-          "additionalProperties": false,
-          "description": "seed_store: looks up a cached seed's handle, null if there is none.",
-          "properties": {
-            "params": {
-              "$ref": "#/$defs/SeedStoreParams"
+              "$ref": "#/$defs/SeedCacheParams"
             },
             "result": {
-              "$ref": "#/$defs/SeedStoreGetResult"
+              "$ref": "#/$defs/SeedCacheGetResult"
             }
           },
           "required": [
@@ -867,14 +878,16 @@
           ],
           "type": "object"
         },
-        "seed_store.put": {
+        "seed_cache.list": {
           "additionalProperties": false,
-          "description": "seed_store: saves a cached seed's handle.",
+          "description": "seed_cache: lists every saved seed, so eac can prune the ones no case uses.",
           "properties": {
             "params": {
-              "$ref": "#/$defs/SeedStoreParams"
+              "$ref": "#/$defs/SeedCacheListParams"
             },
-            "result": true
+            "result": {
+              "$ref": "#/$defs/SeedCacheListResult"
+            }
           },
           "required": [
             "params",
@@ -882,16 +895,14 @@
           ],
           "type": "object"
         },
-        "trace.fetch": {
+        "seed_cache.put": {
           "additionalProperties": false,
-          "description": "traces: fetches the agent trace tagged with conversation_id.",
+          "description": "seed_cache: saves a cached seed's handle.",
           "properties": {
             "params": {
-              "$ref": "#/$defs/TraceFetchParams"
+              "$ref": "#/$defs/SeedCacheParams"
             },
-            "result": {
-              "$ref": "#/$defs/TraceFetchResult"
-            }
+            "result": true
           },
           "required": [
             "params",
@@ -901,28 +912,26 @@
         }
       },
       "required": [
-        "run.upload",
-        "seed.setup",
-        "seed.teardown",
-        "seed_store.delete",
-        "seed_store.get",
-        "seed_store.put",
-        "trace.fetch"
+        "agent_trace.fetch",
+        "result_upload.upload",
+        "seed_cache.delete",
+        "seed_cache.get",
+        "seed_cache.list",
+        "seed_cache.put"
       ],
       "type": "object"
     },
     "Ready": {
-      "description": "The first line a worker or plugin sends.",
+      "description": "The first line a worker or provider sends.",
       "properties": {
         "capabilities": {
           "default": [],
-          "description": "What a plugin provides; see `capability`. Workers leave it empty.",
+          "description": "What a provider provides; see `capability`. Workers leave it empty.",
           "items": {
             "enum": [
-              "seeds",
-              "seed_store",
-              "traces",
-              "upload"
+              "seed_cache",
+              "agent_trace",
+              "result_upload"
             ]
           },
           "type": "array"
@@ -942,7 +951,7 @@
       "description": "One thing the system already did, observed in production.",
       "properties": {
         "conversation_id": {
-          "description": "The production run's agent trace, for the traces plugin.",
+          "description": "The production run's agent trace, for the agent trace provider.",
           "type": [
             "string",
             "null"
@@ -1017,6 +1026,50 @@
       "required": [
         "id"
       ],
+      "type": "object"
+    },
+    "ResultUploadParams": {
+      "description": "What a judged run's result upload providers receive.",
+      "properties": {
+        "manifest": {
+          "$ref": "#/$defs/Manifest"
+        },
+        "results": {
+          "items": {
+            "$ref": "#/$defs/RunResult"
+          },
+          "type": "array"
+        },
+        "run_dir": {
+          "type": "string"
+        },
+        "run_id": {
+          "type": "string"
+        },
+        "summary": {
+          "$ref": "#/$defs/Summary"
+        }
+      },
+      "required": [
+        "run_id",
+        "run_dir",
+        "manifest",
+        "summary",
+        "results"
+      ],
+      "type": "object"
+    },
+    "ResultUploadResult": {
+      "properties": {
+        "url": {
+          "default": null,
+          "description": "Where the uploaded run can be seen, if anywhere.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
       "type": "object"
     },
     "RunResult": {
@@ -1162,21 +1215,6 @@
         },
         "name": {
           "type": "string"
-        },
-        "params": {
-          "additionalProperties": true,
-          "description": "For a plugin seed: what to set up.",
-          "type": [
-            "object",
-            "null"
-          ]
-        },
-        "plugin": {
-          "description": "Set up by this plugin instead of the dataset's worker.",
-          "type": [
-            "string",
-            "null"
-          ]
         }
       },
       "required": [
@@ -1185,10 +1223,69 @@
       ],
       "type": "object"
     },
+    "SeedCacheGetResult": {
+      "properties": {
+        "handle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Handle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        }
+      },
+      "type": "object"
+    },
+    "SeedCacheListParams": {
+      "description": "seed_cache.list takes no params.",
+      "type": "object"
+    },
+    "SeedCacheListResult": {
+      "properties": {
+        "seeds": {
+          "description": "Every seed the provider has saved.",
+          "items": {
+            "$ref": "#/$defs/CachedSeed"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "SeedCacheParams": {
+      "description": "For seed_cache.get, .put (with a handle) and .delete.",
+      "properties": {
+        "dataset": {
+          "description": "The dataset's name, from its dataset.yml.",
+          "type": "string"
+        },
+        "handle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Handle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "seed": {
+          "$ref": "#/$defs/Seed"
+        }
+      },
+      "required": [
+        "dataset",
+        "seed"
+      ],
+      "type": "object"
+    },
     "SeedSetupParams": {
       "properties": {
         "dataset": {
-          "type": "string"
+          "$ref": "#/$defs/DatasetRef"
         },
         "seed": {
           "$ref": "#/$defs/Seed"
@@ -1209,48 +1306,10 @@
       },
       "type": "object"
     },
-    "SeedStoreGetResult": {
-      "properties": {
-        "handle": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Handle"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "type": "object"
-    },
-    "SeedStoreParams": {
-      "description": "For seed_store.get, .put (with a handle) and .delete.",
-      "properties": {
-        "handle": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Handle"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "seed": {
-          "$ref": "#/$defs/Seed"
-        }
-      },
-      "required": [
-        "seed"
-      ],
-      "type": "object"
-    },
     "SeedTeardownParams": {
       "properties": {
         "dataset": {
-          "type": "string"
+          "$ref": "#/$defs/DatasetRef"
         },
         "handle": {
           "$ref": "#/$defs/Handle"
@@ -1288,27 +1347,15 @@
       ],
       "type": "object"
     },
-    "Sharding": {
-      "description": "How CI splits a full run: ceil(cases / cases_per_shard) shards, at least\none and at most max_shards.",
-      "properties": {
-        "cases_per_shard": {
-          "default": 20,
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        },
-        "max_shards": {
-          "default": 8,
-          "format": "uint",
-          "minimum": 0,
-          "type": "integer"
-        }
-      },
-      "type": "object"
-    },
     "Source": {
       "properties": {
         "actor": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "base_sha": {
           "type": [
             "string",
             "null"
@@ -1341,8 +1388,7 @@
           ]
         },
         "trigger": {
-          "description": "\"local\", or the CI event, e.g. \"pull_request\" or \"schedule\".",
-          "type": "string"
+          "$ref": "#/$defs/Trigger"
         }
       },
       "required": [
@@ -1413,108 +1459,16 @@
       ],
       "type": "object"
     },
-    "TraceFetchParams": {
-      "properties": {
-        "agent": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "case": {
-          "type": "string"
-        },
-        "conversation_id": {
-          "type": "string"
-        },
-        "dataset": {
-          "type": "string"
-        },
-        "ended_at": {
-          "format": "date-time",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "started_at": {
-          "format": "date-time",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "conversation_id",
-        "dataset",
-        "case"
+    "Trigger": {
+      "description": "What started a run: a local command, or the CI event. The same values as\nseer's Source.trigger.",
+      "enum": [
+        "local",
+        "pull_request",
+        "push",
+        "workflow_dispatch",
+        "schedule"
       ],
-      "type": "object"
-    },
-    "TraceFetchResult": {
-      "properties": {
-        "metrics": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Metrics"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "trace": {
-          "default": null,
-          "description": "null if the plugin has no trace for the conversation."
-        }
-      },
-      "type": "object"
-    },
-    "UploadParams": {
-      "description": "What a judged run's upload plugins receive.",
-      "properties": {
-        "manifest": {
-          "$ref": "#/$defs/Manifest"
-        },
-        "results": {
-          "items": {
-            "$ref": "#/$defs/RunResult"
-          },
-          "type": "array"
-        },
-        "run_dir": {
-          "type": "string"
-        },
-        "run_id": {
-          "type": "string"
-        },
-        "summary": {
-          "$ref": "#/$defs/Summary"
-        }
-      },
-      "required": [
-        "run_id",
-        "run_dir",
-        "manifest",
-        "summary",
-        "results"
-      ],
-      "type": "object"
-    },
-    "UploadResult": {
-      "properties": {
-        "url": {
-          "default": null,
-          "description": "Where the uploaded run can be seen, if anywhere.",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "type": "object"
+      "type": "string"
     },
     "Window": {
       "description": "The production records an online run fetched.",
@@ -1544,7 +1498,7 @@
       "properties": {
         "args.validate": {
           "additionalProperties": false,
-          "description": "Checks --args before anything is set up. Return an error to reject them.",
+          "description": "Checks --args and --judge-args before anything is set up. Return an error to reject them.",
           "properties": {
             "params": {
               "$ref": "#/$defs/ArgsValidateParams"
@@ -1578,7 +1532,7 @@
         },
         "case.judge": {
           "additionalProperties": false,
-          "description": "Scores a recorded output with the case's judges.",
+          "description": "Scores a recorded output with the case's judges, or the judges named instead.",
           "properties": {
             "params": {
               "$ref": "#/$defs/CaseJudgeParams"
@@ -1595,7 +1549,7 @@
         },
         "discover": {
           "additionalProperties": false,
-          "description": "Imports the dataset file and describes it, with no side effects beyond the import.",
+          "description": "Imports the dataset's code and describes it, with no side effects beyond the import.",
           "properties": {
             "params": {
               "$ref": "#/$defs/DiscoverParams"
@@ -1646,7 +1600,7 @@
         },
         "seed.setup": {
           "additionalProperties": false,
-          "description": "Sets up a seed without a plugin. eac sends each seed key once.",
+          "description": "Sets up a seed. eac sends each seed key once.",
           "properties": {
             "params": {
               "$ref": "#/$defs/SeedSetupParams"

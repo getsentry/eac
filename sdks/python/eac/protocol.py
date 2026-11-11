@@ -16,18 +16,24 @@ Handle = dict[str, Any]
 
 Mode = Literal["offline", "online"]
 
-#: The methods a plugin answers, for the capabilities it declares.
-PluginMethod = Literal[
-    "run.upload",
-    "seed.setup",
-    "seed.teardown",
-    "seed_store.delete",
-    "seed_store.get",
-    "seed_store.put",
-    "trace.fetch",
+#: The methods a provider answers, for the capability it declares.
+ProviderMethod = Literal[
+    "agent_trace.fetch",
+    "result_upload.upload",
+    "seed_cache.delete",
+    "seed_cache.get",
+    "seed_cache.list",
+    "seed_cache.put",
 ]
 
+#: seed_cache.list takes no params.
+SeedCacheListParams = dict[str, Any]
+
 Status = Literal["passed", "failed", "error"]
+
+#: What started a run: a local command, or the CI event. The same values as seer's
+#: Source.trigger.
+Trigger = Literal["local", "pull_request", "push", "workflow_dispatch", "schedule"]
 
 #: The methods an SDK worker answers.
 WorkerMethod = Literal[
@@ -42,12 +48,28 @@ WorkerMethod = Literal[
 ]
 
 
+class AgentTraceFetchParams(TypedDict):
+    agent: NotRequired[str | None]
+    case: str
+    conversation_id: str
+    dataset: str
+    ended_at: NotRequired[str | None]
+    started_at: NotRequired[str | None]
+
+
+class AgentTraceFetchResult(TypedDict):
+    metrics: NotRequired[Metrics | None]
+    #: null if the provider has no trace for the conversation.
+    trace: NotRequired[Any]
+
+
 class ArgsValidateParams(TypedDict):
     args: dict[str, Any]
-    dataset: str
+    dataset: DatasetRef
     #: --judge-args, by judge name.
     judge_args: NotRequired[dict[str, Any]]
-    #: The online judges picked; offline runs use the cases' judges.
+    #: Online: the judges picked. Offline: the judges that score every case instead of
+    #: each case's own, like a comparison's; empty keeps them.
     judges: NotRequired[list[str]]
     mode: Mode
 
@@ -57,17 +79,20 @@ class ArgsValidateResult(TypedDict):
     args: NotRequired[dict[str, Any] | None]
 
 
-class Arm(TypedDict):
-    args: NotRequired[dict[str, Any]]
-    name: str
-    sha: NotRequired[str | None]
-
-
 class ArmRef(TypedDict):
     """Which comparison arm a run is."""
 
     arm: str
     comparison: str
+
+
+class CachedSeed(TypedDict):
+    """A seed a seed cache provider has saved."""
+
+    #: The dataset's name, from its dataset.yml.
+    dataset: str
+    handle: NotRequired[Handle]
+    seed: Seed
 
 
 class Case(TypedDict):
@@ -87,7 +112,7 @@ class CaseExecuteParams(TypedDict):
     case: Case
     #: Tag the agent run with this so its trace can be fetched for judging.
     conversation_id: str
-    dataset: str
+    dataset: DatasetRef
     #: seed name -> handle
     seeds: NotRequired[dict[str, Handle]]
 
@@ -102,12 +127,15 @@ class CaseExecuteResult(TypedDict):
 
 class CaseJudgeParams(TypedDict):
     case: Case
-    #: The agent trace from the traces plugin.
+    #: The agent trace from the agent trace provider.
     conversation: NotRequired[Any]
-    dataset: str
+    dataset: DatasetRef
     error: NotRequired[str | None]
     #: --judge-args, by judge name.
     judge_args: NotRequired[dict[str, Any]]
+    #: Judges that score the case instead of its own, by name, like a comparison's;
+    #: empty keeps its own.
+    judges: NotRequired[list[str]]
     output: dict[str, Any] | None
     seeds: NotRequired[dict[str, Handle]]
 
@@ -136,50 +164,66 @@ class CaseResult(TypedDict):
     status: Status
 
 
-class Comparison(TypedDict):
-    """Runs a dataset's cases once per arm, each with different args."""
-
-    arms: NotRequired[list[Arm]]
-    name: str
-    #: Limits the comparison to the cases in this split.
-    split: NotRequired[str | None]
-
-
 class Dataset(TypedDict):
     agent: NotRequired[str | None]
     #: Validated --args, with the runner's defaults filled in.
     args: NotRequired[dict[str, Any]]
     cases: list[Case]
+    #: Where its code is, so a later phase imports what this one did.
+    code: DatasetRef
     #: --judge-args, by judge name, so a re-judge uses the same ones.
     judge_args: NotRequired[dict[str, Any]]
-    #: The online judges this run picked, so a re-judge uses the same ones.
+    #: The online judges this run picked, or the judges scoring every offline case
+    #: instead of its own (a comparison's), so a re-judge uses the same ones.
     judges: NotRequired[list[str]]
     name: str
-    path: str
     runtime: str
 
 
+class DatasetRef(TypedDict):
+    """Where a dataset's code is, as its dataset.yml points at it. Every worker method
+    that needs the dataset gets this, so a worker can import it in any phase.
+    """
+
+    #: Offline: the sequence of Cases.
+    cases: NotRequired[str | None]
+    #: Online: the judges `eac online judge --judge` picks from.
+    judges: NotRequired[list[JudgeRef]]
+    mode: Mode
+    #: The dataset's name, from its dataset.yml.
+    name: str
+    #: The OfflineRunner or OnlineRunner: a class, or a configured instance.
+    runner: str
+
+
 class DiscoverParams(TypedDict):
-    #: Dataset file, relative to the worker cwd.
-    path: str
+    dataset: DatasetRef
 
 
 class DiscoverResult(TypedDict):
-    #: The production agent the dataset exercises, for trace attribution.
-    agent: NotRequired[str | None]
+    """What only the dataset's code knows; its dataset.yml says the rest."""
+
+    #: JSON Schema of the runner's --args.
+    args_schema: NotRequired[Any]
+    #: Offline: every case.
+    cases: NotRequired[list[Case]]
     #: JSON Schema of each judge's --judge-args, by judge name, for the judges that take
     #: any.
     judge_args_schemas: NotRequired[dict[str, Any]]
-    name: str
-    #: Absent if the dataset has no offline runner.
-    offline: NotRequired[OfflineInfo | None]
-    #: Absent if the dataset has no online runner.
-    online: NotRequired[OnlineInfo | None]
 
 
 class Error(TypedDict):
     message: str
     traceback: NotRequired[str]
+
+
+class JudgeRef(TypedDict):
+    """A judge a dataset.yml, or eac.yml's online.judges, names."""
+
+    #: What --judge and --judge-args name it by. Its scores keep the judge's own name.
+    name: str
+    #: A Judge class, built with no arguments, or a configured instance.
+    path: str
 
 
 class JudgeStat(TypedDict):
@@ -219,17 +263,9 @@ class Metrics(TypedDict):
     total_tokens: NotRequired[float]
 
 
-class OfflineInfo(TypedDict):
-    #: JSON Schema of the runner's --args.
-    args_schema: NotRequired[Any]
-    cases: NotRequired[list[Case]]
-    comparisons: NotRequired[list[Comparison]]
-    sharding: NotRequired[Sharding]
-
-
 class OnlineFetchParams(TypedDict):
     args: NotRequired[dict[str, Any]]
-    dataset: str
+    dataset: DatasetRef
     limit: int
     #: RFC 3339; only records in [since, until).
     since: str
@@ -240,33 +276,28 @@ class OnlineFetchResult(TypedDict):
     records: NotRequired[list[Record]]
 
 
-class OnlineInfo(TypedDict):
-    args_schema: NotRequired[Any]
-    #: Judges `eac online judge --judge` can pick from.
-    judges: NotRequired[list[str]]
-
-
 class OnlineJudgeParams(TypedDict):
     conversation: NotRequired[Any]
-    dataset: str
+    dataset: DatasetRef
     #: --judge-args, by judge name.
     judge_args: NotRequired[dict[str, Any]]
+    #: The judges picked, by the names their YAML gives them.
     judges: list[str]
     record: Record
 
 
 class Ready(TypedDict):
-    """The first line a worker or plugin sends."""
+    """The first line a worker or provider sends."""
 
-    #: What a plugin provides; see `capability`. Workers leave it empty.
-    capabilities: NotRequired[list[Literal["seeds", "seed_store", "traces", "upload"]]]
+    #: What a provider provides; see `capability`. Workers leave it empty.
+    capabilities: NotRequired[list[Literal["seed_cache", "agent_trace", "result_upload"]]]
     protocol: Literal[1]
 
 
 class Record(TypedDict):
     """One thing the system already did, observed in production."""
 
-    #: The production run's agent trace, for the traces plugin.
+    #: The production run's agent trace, for the agent trace provider.
     conversation_id: NotRequired[str | None]
     id: str
     input: NotRequired[dict[str, Any] | None]
@@ -283,6 +314,21 @@ class Response(TypedDict):
     error: NotRequired[Error | None]
     id: int
     result: NotRequired[Any]
+
+
+class ResultUploadParams(TypedDict):
+    """What a judged run's result upload providers receive."""
+
+    manifest: Manifest
+    results: list[RunResult]
+    run_dir: str
+    run_id: str
+    summary: Summary
+
+
+class ResultUploadResult(TypedDict):
+    #: Where the uploaded run can be seen, if anywhere.
+    url: NotRequired[str | None]
 
 
 class RunResult(TypedDict):
@@ -326,14 +372,28 @@ class Seed(TypedDict):
     cache: NotRequired[bool]
     key: str
     name: str
-    #: For a plugin seed: what to set up.
-    params: NotRequired[dict[str, Any] | None]
-    #: Set up by this plugin instead of the dataset's worker.
-    plugin: NotRequired[str | None]
+
+
+class SeedCacheGetResult(TypedDict):
+    handle: NotRequired[Handle | None]
+
+
+class SeedCacheListResult(TypedDict):
+    #: Every seed the provider has saved.
+    seeds: NotRequired[list[CachedSeed]]
+
+
+class SeedCacheParams(TypedDict):
+    """For seed_cache.get, .put (with a handle) and .delete."""
+
+    #: The dataset's name, from its dataset.yml.
+    dataset: str
+    handle: NotRequired[Handle | None]
+    seed: Seed
 
 
 class SeedSetupParams(TypedDict):
-    dataset: str
+    dataset: DatasetRef
     seed: Seed
 
 
@@ -341,19 +401,8 @@ class SeedSetupResult(TypedDict):
     handle: NotRequired[Handle]
 
 
-class SeedStoreGetResult(TypedDict):
-    handle: NotRequired[Handle | None]
-
-
-class SeedStoreParams(TypedDict):
-    """For seed_store.get, .put (with a handle) and .delete."""
-
-    handle: NotRequired[Handle | None]
-    seed: Seed
-
-
 class SeedTeardownParams(TypedDict):
-    dataset: str
+    dataset: DatasetRef
     handle: Handle
     seed: Seed
 
@@ -364,23 +413,14 @@ class Shard(TypedDict):
     index: int
 
 
-class Sharding(TypedDict):
-    """How CI splits a full run: ceil(cases / cases_per_shard) shards, at least one and
-    at most max_shards.
-    """
-
-    cases_per_shard: NotRequired[int]
-    max_shards: NotRequired[int]
-
-
 class Source(TypedDict):
     actor: NotRequired[str | None]
+    base_sha: NotRequired[str | None]
     branch: NotRequired[str | None]
     pr_number: NotRequired[int | None]
     run_url: NotRequired[str | None]
     sha: NotRequired[str | None]
-    #: "local", or the CI event, e.g. "pull_request" or "schedule".
-    trigger: str
+    trigger: Trigger
 
 
 class Summary(TypedDict):
@@ -394,36 +434,6 @@ class Summary(TypedDict):
     passed: int
     run_id: str
     total: int
-
-
-class TraceFetchParams(TypedDict):
-    agent: NotRequired[str | None]
-    case: str
-    conversation_id: str
-    dataset: str
-    ended_at: NotRequired[str | None]
-    started_at: NotRequired[str | None]
-
-
-class TraceFetchResult(TypedDict):
-    metrics: NotRequired[Metrics | None]
-    #: null if the plugin has no trace for the conversation.
-    trace: NotRequired[Any]
-
-
-class UploadParams(TypedDict):
-    """What a judged run's upload plugins receive."""
-
-    manifest: Manifest
-    results: list[RunResult]
-    run_dir: str
-    run_id: str
-    summary: Summary
-
-
-class UploadResult(TypedDict):
-    #: Where the uploaded run can be seen, if anywhere.
-    url: NotRequired[str | None]
 
 
 class Window(TypedDict):

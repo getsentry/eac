@@ -16,6 +16,7 @@ repo root wraps the commands, and `make` alone lists its targets:
 make build             # cargo build --release -> core/target/release/eac
 make install           # cargo install --path core, into ~/.cargo/bin
 make test              # unit tests, plus end-to-end tests against a stand-in worker and provider host
+make lint              # clippy, failing on any warning
 make generate          # after changing the protocol types in src/schema/
 make generate-check    # fails if a generated file is stale
 ```

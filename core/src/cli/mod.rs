@@ -8,5 +8,6 @@ mod parse;
 pub use args::Cli;
 pub use dispatch::dispatch;
 pub use flags::{
-    Concurrency, KeepSeeds, NoUpload, Project, RunArgs, RunRef, Scope, Select, ShardArgs,
+    Concurrency, JudgeArgs, JudgedRunArgs, KeepSeeds, NoUpload, Project, RunArgs, RunRef, Scope,
+    Select, ShardArgs, WindowArgs,
 };

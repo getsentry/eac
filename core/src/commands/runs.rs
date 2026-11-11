@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use anyhow::{bail, Result};
 use chrono::Utc;
 
-use crate::cli::RunArgs;
+use crate::cli::{JudgedRunArgs, RunArgs, RunRef};
 use crate::eac::{
     detect_source, report, select, Discovered, Engine, Manifest, Run, Seeds, Selection, Summary,
 };
@@ -32,7 +32,7 @@ pub fn start_run(
     engine: &mut Engine,
     found: &[Discovered],
     selection: Selection,
-    run_args: &RunArgs,
+    run_args: &JudgedRunArgs,
 ) -> Result<(Run, Manifest)> {
     let mut datasets = select(found, &selection)?;
     for f in found {
@@ -51,8 +51,8 @@ pub fn start_run(
             f.file
         );
     }
-    let args = run_args.args.clone().unwrap_or_default();
-    let judge_args = run_args.judge_args.clone().unwrap_or_default();
+    let args = run_args.run.args.clone().unwrap_or_default();
+    let judge_args = run_args.judge.judge_args.clone().unwrap_or_default();
     check_judge_args(
         &judge_args,
         datasets
@@ -68,7 +68,7 @@ pub fn start_run(
     let m = Manifest {
         shard: selection.shard,
         datasets,
-        ..new_manifest(engine, &run, run_args)
+        ..new_manifest(engine, &run, &run_args.run)
     };
     run.write_manifest(&m)?;
     Ok((run, m))
@@ -141,6 +141,34 @@ pub fn check_judge_args<'a>(
         );
     }
     Ok(())
+}
+
+/// Opens an existing run for a command of mode, which only works on runs of
+/// that mode.
+pub fn open_run(
+    engine: &Engine,
+    run_ref: &RunRef,
+    mode: Mode,
+    command: &str,
+) -> Result<(Run, Manifest)> {
+    let (run, m) = run_ref.open(engine)?;
+    if mode_of(&m) != mode {
+        bail!(
+            "run {} is an {} run, and 'eac {} {command}' only works on {} runs",
+            run.id,
+            mode_name(mode_of(&m)),
+            mode_name(mode),
+            mode_name(mode)
+        );
+    }
+    Ok((run, m))
+}
+
+pub fn mode_name(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Offline => "offline",
+        Mode::Online => "online",
+    }
 }
 
 pub fn mode_of(m: &Manifest) -> Mode {

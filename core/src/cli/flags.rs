@@ -1,11 +1,12 @@
 //! Flag groups shared across commands, with helpers to load what they point at.
 
 use std::path::PathBuf;
+use std::time::Duration;
 
 use anyhow::Result;
 use clap::Args;
 
-use super::parse::{parse_count, parse_meta, parse_object};
+use super::parse::{parse_count, parse_duration, parse_meta, parse_object};
 use crate::eac::{report, Config, Discovered, Engine, Manifest, Run, Selection, Shard, LATEST};
 use crate::schema::Object;
 
@@ -46,21 +47,49 @@ pub struct ShardArgs {
     pub shard_count: Option<usize>,
 }
 
+/// What a new run records: its runner args, variant and metadata.
 #[derive(Args)]
 pub struct RunArgs {
     /// JSON args for the runner, checked by the dataset's SDK
     #[arg(long, value_name = "JSON", value_parser = parse_object)]
     pub args: Option<Object>,
-    /// JSON args for the judges, by judge name, e.g.
-    /// '{"llm_judge": {"rubric_file": "rubric.md"}}'
-    #[arg(long, value_name = "JSON", value_parser = parse_object)]
-    pub judge_args: Option<Object>,
     /// Label telling this run apart from others at the same commit
     #[arg(long)]
     pub variant: Option<String>,
     /// Extra metadata for results and uploads (repeatable)
     #[arg(long = "meta", value_name = "KEY=VALUE", value_parser = parse_meta)]
     pub meta: Vec<(String, String)>,
+}
+
+#[derive(Args)]
+pub struct JudgeArgs {
+    /// JSON args for the judges, by judge name, e.g.
+    /// '{"llm_judge": {"rubric_file": "rubric.md"}}'
+    #[arg(long, value_name = "JSON", value_parser = parse_object)]
+    pub judge_args: Option<Object>,
+}
+
+/// A new run's args, and the judge args it's judged with.
+#[derive(Args)]
+pub struct JudgedRunArgs {
+    #[command(flatten)]
+    pub run: RunArgs,
+    #[command(flatten)]
+    pub judge: JudgeArgs,
+}
+
+/// The window of production records an online run collects.
+#[derive(Args)]
+pub struct WindowArgs {
+    /// How far back from --window-end to fetch records, e.g. 30m, 24h
+    #[arg(long, visible_alias = "lookback", value_name = "DURATION", default_value = "1h", value_parser = parse_duration)]
+    pub since: Duration,
+    /// End of the window, as an RFC 3339 time (default: now)
+    #[arg(long, value_name = "TIME")]
+    pub window_end: Option<String>,
+    /// Most records to fetch per dataset
+    #[arg(long, default_value_t = 500, allow_negative_numbers = true)]
+    pub limit: i64,
 }
 
 #[derive(Args)]

@@ -260,7 +260,9 @@ class ProdChats(OnlineRunner):
 `fetch` returns at most `limit` records from `[since, until)`.
 
 Online judges are named in `dataset.yml`, or shared from `eac.yml`, and picked
-with `eac online judge --judge <name>`. Production records have no
+with `--judge <name>`. `eac online run --judge <name>` collects records and
+judges them in one go, or `eac online collect` saves them in a run for
+`eac online judge --run <id> --judge <name>` to score later. Production records have no
 `expected_output`, so judges like `Equals` don't apply. Online runs report each
 judge's mean score and never fail.
 
@@ -297,9 +299,9 @@ There are three kinds, each a base class to subclass:
 
 ```sh
 eac list                        # the datasets and cases eac found
-eac offline execute             # seed, run and judge, then print the results
+eac offline run                 # seed, collect outputs and judge them, then print the results
 eac offline judge --run latest  # judge the last run again, without re-running it
-eac online judge --judge polite --since 24h
+eac online run --judge polite --since 24h
 eac --help                      # every command and flag
 ```
 

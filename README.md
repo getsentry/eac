@@ -56,7 +56,7 @@ sets up fixtures, runs every case, scores the outputs and saves each run.
 
    ```sh
    eac list                     # the datasets and cases eac found
-   eac offline execute          # run every case, judge it, print the results
+   eac offline run              # seed, collect and judge every case, then print the results
    ```
 
 [`examples/basic-example-python`](examples/basic-example-python) is a fuller

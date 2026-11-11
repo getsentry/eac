@@ -1,5 +1,5 @@
-//! Gets each case's output by running the system under test offline, or by
-//! fetching production records online.
+//! Collects each case's output by running the system under test offline, or
+//! by fetching production records online.
 
 use std::time::Instant;
 
@@ -15,7 +15,7 @@ use crate::worker::{each, Interrupted};
 impl Engine {
     /// Runs the system under test on each case and records its raw output,
     /// up to the dataset's concurrency at a time.
-    pub fn execute(&mut self, run: &Run, m: &Manifest, seeds: &Seeds) -> Result<()> {
+    pub fn collect(&mut self, run: &Run, m: &Manifest, seeds: &Seeds) -> Result<()> {
         let cancel = self.cancel;
         for d in &m.datasets {
             let n = self.concurrency(d);

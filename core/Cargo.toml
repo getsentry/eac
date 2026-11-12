@@ -14,7 +14,10 @@ anyhow = "1"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 clap = { version = "4", features = ["derive"] }
 ctrlc = { version = "3", features = ["termination"] }
-dotenvy = "0.15"
+# Unreleased: the first dotenvy that can read values without expanding $VAR,
+# which would rewrite secrets containing $. Move to the crates.io release with
+# EnvLoader once there is one.
+dotenvy = { git = "https://github.com/allan2/dotenvy", rev = "cf125ddeb263c234ad83a46e5d4115b53888f24f" }
 humantime = "2"
 libc = "0.2"
 schemars = { version = "1", features = ["chrono04"] }

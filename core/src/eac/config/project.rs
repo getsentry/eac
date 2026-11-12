@@ -310,14 +310,19 @@ impl Config {
     }
 }
 
-/// Reads the .env file at path. A missing file is treated as empty.
+/// Reads the .env file at path, and only it, not the environment. A missing
+/// file is treated as empty. Values are taken as written, with no $VAR
+/// expansion, so a secret or URL containing $ reaches workers intact.
 fn read_env_file(path: &Path) -> Result<BTreeMap<String, String>> {
     if !path.is_file() {
         return Ok(BTreeMap::new());
     }
-    let at = || path.display().to_string();
-    let vars = dotenvy::from_path_iter(path).with_context(at)?;
-    vars.collect::<Result<_, _>>().with_context(at)
+    let vars = dotenvy::EnvLoader::with_path(path)
+        .sequence(dotenvy::EnvSequence::InputOnly)
+        .substitution(false)
+        .load()
+        .with_context(|| path.display().to_string())?;
+    Ok(vars.into_iter().collect())
 }
 
 /// Reads the saved credentials file at path. A missing file is treated as
@@ -568,6 +573,27 @@ online:
             &[(FILE, CHAT)]
         )
         .contains("runtime is required here"));
+    }
+
+    #[test]
+    fn env_file_values_are_taken_as_written() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(ENV_FILE);
+        write(
+            &path,
+            "# secrets\nPASSWORD=abc$def\nexport URL=\"postgres://u:p$w0rd@h/db\"\nBRACED=x${UNSET}y\nQUOTE=\"a\\\"b\"\nLINES=\"one\ntwo\"\n",
+        );
+        let vars = read_env_file(&path).unwrap();
+        assert_eq!(vars["PASSWORD"], "abc$def");
+        assert_eq!(vars["URL"], "postgres://u:p$w0rd@h/db");
+        assert_eq!(vars["BRACED"], "x${UNSET}y");
+        assert_eq!(vars["QUOTE"], "a\"b");
+        assert_eq!(vars["LINES"], "one\ntwo");
+        // Only the file's own variables, not the environment's.
+        assert_eq!(vars.len(), 5);
+        write(&path, "A=1\nnot an assignment\n");
+        let err = format!("{:#}", read_env_file(&path).unwrap_err());
+        assert!(err.contains("'not an assignment'"), "{err}");
     }
 
     #[test]

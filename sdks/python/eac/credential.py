@@ -30,10 +30,12 @@ class Credential(ABC):
         environment, which includes the .env next to eac.yml. May be async."""
 
     def authenticate(self) -> dict[str, str]:
-        """Obtain the credentials and return the environment variables to save
-        to .env, if any. It runs on the terminal, so it can prompt or run a
-        command like `gh auth login`. Raise RuntimeError saying what went
-        wrong when it can't finish. May be async.
+        """Obtain the credentials and return any environment variables they
+        need. Once the credential checks out, eac saves them for later
+        commands in its artifacts directory, never in .env. It runs on the
+        terminal, so it can prompt or run a command like `gh auth login`.
+        Raise RuntimeError saying what went wrong when it can't finish. May
+        be async.
 
         Without it, eac shows `setup_instructions` instead of offering to log
         in.

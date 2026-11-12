@@ -38,11 +38,11 @@ impl Engine {
         }
     }
 
-    /// Gives every process started from now on what a login saved, and
+    /// Gives every process started from now on what a login returned, and
     /// closes the running ones so they restart with it.
     pub(super) fn add_login_env(&mut self, env: BTreeMap<String, String>) {
         let mut cfg = (*self.cfg).clone();
-        cfg.login_env.extend(env);
+        cfg.credentials_env.extend(env);
         self.cfg = Rc::new(cfg);
         self.workers = Workers::new(Rc::clone(&self.cfg), self.cancel);
         self.providers = Providers::new(Rc::clone(&self.cfg), self.cancel);

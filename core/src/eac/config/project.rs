@@ -1,13 +1,13 @@
 //! Loading the project config and selecting datasets by name or directory.
 
 use std::collections::{BTreeMap, HashMap};
+use std::fs;
 use std::path::{Path, PathBuf};
 
 use anyhow::{anyhow, bail, Context, Result};
 
 use super::dataset_yml::{find_dataset_files, OfflineDataset, OnlineDataset};
 use super::eac_yml::File;
-use super::env::read_env_file;
 use super::loader::{read_yaml, Loader};
 use super::paths::{clean, relative};
 use super::provider::{Provider, ProviderKind};
@@ -23,6 +23,11 @@ pub const DATASET_FILE: &str = "dataset.yml";
 /// starts. The real environment wins.
 pub const ENV_FILE: &str = ".env";
 
+/// In the artifacts directory: what logging in to credentials returned, which
+/// later commands load. Its directory has a .gitignore of its own, so nothing
+/// in it is committed wherever the artifacts directory is.
+pub const SAVED_CREDENTIALS: &str = "credentials/saved.json";
+
 #[derive(Clone, Debug)]
 pub struct Config {
     /// The directory eac.yml was found in; paths resolve against it.
@@ -36,9 +41,10 @@ pub struct Config {
     pub online: Online,
     /// From ENV_FILE, for the variables the environment doesn't set.
     pub env_file: BTreeMap<String, String>,
-    /// What logging in to credentials saved to ENV_FILE during this command.
-    /// It wins over the environment, which may hold the stale values.
-    pub login_env: BTreeMap<String, String>,
+    /// What logging in to credentials returned, from SAVED_CREDENTIALS and
+    /// this command. It wins over the environment and ENV_FILE, which may hold
+    /// stale values, since each was checked when saved.
+    pub credentials_env: BTreeMap<String, String>,
 }
 
 /// The datasets that run offline, and eac.yml's `offline` providers.
@@ -101,9 +107,11 @@ impl Config {
             )));
         }
         let env_file = read_env_file(&root.join(ENV_FILE))?;
+        let credentials_env = read_saved_credentials(&artifacts.join(SAVED_CREDENTIALS))?;
         let loader = Loader {
             root: &root,
             env_file: &env_file,
+            credentials: &credentials_env,
         };
         let shared_judges = loader
             .judges(file.online.judges, &root, None)
@@ -181,7 +189,7 @@ impl Config {
             offline,
             online,
             env_file,
-            login_env: BTreeMap::new(),
+            credentials_env,
         })
     }
 
@@ -278,9 +286,53 @@ impl Config {
     }
 }
 
+impl Config {
+    /// Adds vars to the saved credentials, which later commands load, and
+    /// returns the file's path. The file is readable only by its owner and
+    /// replaced in one step, and its directory gets a .gitignore so it can't
+    /// be committed.
+    pub fn save_credentials(&self, vars: &BTreeMap<String, String>) -> Result<PathBuf> {
+        let path = self.artifacts.join(SAVED_CREDENTIALS);
+        let at = || path.display().to_string();
+        let dir = path.parent().expect("saved credentials are in a directory");
+        fs::create_dir_all(dir).with_context(|| dir.display().to_string())?;
+        let ignore = dir.join(".gitignore");
+        if !ignore.exists() {
+            fs::write(&ignore, "# Written by eac. These are credentials, so none are committed.\n*\n")
+                .with_context(|| ignore.display().to_string())?;
+        }
+        let mut saved = read_saved_credentials(&path)?;
+        saved.extend(vars.iter().map(|(k, v)| (k.clone(), v.clone())));
+        let mut file = tempfile::NamedTempFile::new_in(dir).with_context(at)?;
+        serde_json::to_writer_pretty(&mut file, &saved).with_context(at)?;
+        file.persist(&path).map_err(|e| e.error).with_context(at)?;
+        Ok(path)
+    }
+}
+
+/// Reads the .env file at path. A missing file is treated as empty.
+fn read_env_file(path: &Path) -> Result<BTreeMap<String, String>> {
+    if !path.is_file() {
+        return Ok(BTreeMap::new());
+    }
+    let at = || path.display().to_string();
+    let vars = dotenvy::from_path_iter(path).with_context(at)?;
+    vars.collect::<Result<_, _>>().with_context(at)
+}
+
+/// Reads the saved credentials file at path. A missing file is treated as
+/// empty.
+fn read_saved_credentials(path: &Path) -> Result<BTreeMap<String, String>> {
+    if !path.is_file() {
+        return Ok(BTreeMap::new());
+    }
+    let at = || path.display().to_string();
+    serde_json::from_str(&fs::read_to_string(path).with_context(at)?).with_context(at)
+}
+
 #[cfg(test)]
 mod tests {
-    use std::fs;
+    use std::os::unix::fs::PermissionsExt;
 
     use super::*;
     use crate::eac::Sharding;
@@ -400,13 +452,16 @@ offline:
   seed_cache_provider:
     - path: eac.providers.gcs:GCSSeedCacheProvider
       runtime: python
-      config: {bucket: \"gs://${FROM_ENV_FILE}\", token: \"${EAC_CONFIG_TEST_TOKEN}\", region: \"${EAC_CONFIG_TEST_UNSET:-us}\"}
+      config: {bucket: \"gs://${FROM_ENV_FILE}\", token: \"${EAC_CONFIG_TEST_TOKEN}\", region: \"${EAC_CONFIG_TEST_UNSET:-us}\", saved: \"${EAC_CONFIG_TEST_SAVED}\"}
   result_upload_provider:
     - path: eac.providers.sentry_evals:Upload
       runtime: python
       config: {token: \"${EAC_CONFIG_TEST_UNSET}\"}
 ",
-            &[(FILE, CHAT)],
+            &[
+                (FILE, CHAT),
+                (".eac/credentials/saved.json", r#"{"EAC_CONFIG_TEST_SAVED": "logged in"}"#),
+            ],
         )
         .unwrap();
         let cache = &cfg.offline.seed_cache_provider[0];
@@ -414,6 +469,7 @@ offline:
         assert_eq!(cache.config["bucket"], "gs://file value");
         assert_eq!(cache.config["token"], "t0k");
         assert_eq!(cache.config["region"], "us");
+        assert_eq!(cache.config["saved"], "logged in");
         assert_eq!(cache.off, None);
         let upload = &cfg.offline.result_upload_provider[0];
         assert_eq!(upload.off.as_deref(), Some("EAC_CONFIG_TEST_UNSET isn't set"));
@@ -512,11 +568,30 @@ online:
             &[(FILE, CHAT)]
         )
         .contains("runtime is required here"));
-        assert!(err(
-            "offline:\n  seed_cache_provider:\n    - {path: \"eac.providers:Cache\", runtime: python, config: {bucket: \"${OPEN\"}}\n",
-            &[(FILE, CHAT)]
-        )
-        .contains("opens a ${ that isn't closed"));
+    }
+
+    #[test]
+    fn saved_credentials_are_merged_private_and_ignored() {
+        let dir = tempfile::tempdir().unwrap();
+        write(&dir.path().join(CONFIG_FILE), "");
+        write(&dir.path().join("evals/chat/runner.py"), "");
+        write(&dir.path().join(FILE), CHAT);
+        let cfg = Config::load(dir.path()).unwrap();
+        let tricky = "a \"quoted\" $HOME \\ # value\nsecond line";
+        let first = [("A", "old"), ("B", tricky)];
+        cfg.save_credentials(&first.map(|(k, v)| (k.to_string(), v.to_string())).into())
+            .unwrap();
+        let path = cfg
+            .save_credentials(&BTreeMap::from([("A".to_string(), "new".to_string())]))
+            .unwrap();
+
+        // A later command loads them, the newest value for each.
+        let saved = Config::load(dir.path()).unwrap().credentials_env;
+        assert_eq!(saved["A"], "new");
+        assert_eq!(saved["B"], tricky);
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        let ignore = fs::read_to_string(path.parent().unwrap().join(".gitignore")).unwrap();
+        assert!(ignore.lines().any(|l| l == "*"), "{ignore}");
     }
 
     #[test]

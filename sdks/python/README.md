@@ -271,8 +271,8 @@ judge's mean score and never fail.
 Providers are code that eac runs in a separate process. They're configured in
 `eac.yml`, and a `dataset.yml` can replace them for its dataset. eac builds
 each one with its `config` as keyword arguments. `${VAR}` in `config` reads the
-environment, then `.env`, and `${VAR:-default}` has a fallback. A provider
-whose variable isn't set is off for the run.
+environment, then `.env`, `${VAR:-default}` has a fallback, and `$$` is a
+literal `$`. A provider whose variable isn't set is off for the run.
 
 ```yaml
 offline:
@@ -322,7 +322,7 @@ class GitHub(Credential):
     def authenticate(self) -> dict[str, str]:
         subprocess.run(["gh", "auth", "login"], check=True)
         token = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True).stdout.strip()
-        return {"GITHUB_TOKEN": token}     # saved to .env
+        return {"GITHUB_TOKEN": token}     # saved for later commands
 
     @property
     def setup_instructions(self) -> str:
@@ -343,7 +343,9 @@ Declare credentials on whatever needs them:
 Every distinct credential is checked once, and credentials with the same class
 and fields are the same. On a terminal, eac offers to log in to the ones that
 aren't set up. `authenticate()` runs on the terminal, so it can prompt or run
-a login command, and eac saves what it returns to `.env`. A credential without
+a login command. Once the credential checks out, eac saves the variables it
+returned in `.eac/credentials/saved.json`, never your `.env`, and later
+commands use them ahead of `.env` and your shell. A credential without
 `authenticate()` can only be set up by hand, so eac shows its
 `setup_instructions` instead. `eac auth` logs in to every missing credential
 the datasets need, and CI, where `$CI` is set, skips the checks.

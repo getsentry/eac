@@ -505,7 +505,7 @@
             "type": "string"
           },
           "default": {},
-          "description": "Environment variables to save to .env, if the credential lives there.",
+          "description": "Environment variables the credential needs. eac gives them to every\nprocess it starts, and saves them for later commands once the\ncredential checks out.",
           "type": "object"
         }
       },

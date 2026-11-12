@@ -9,6 +9,8 @@ use anyhow::{Context, Result};
 pub struct Loader<'a> {
     pub root: &'a Path,
     pub env_file: &'a BTreeMap<String, String>,
+    /// The saved credentials, which win over the environment and .env.
+    pub credentials: &'a BTreeMap<String, String>,
 }
 
 /// None if the file is empty.

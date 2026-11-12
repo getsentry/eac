@@ -7,10 +7,10 @@ use std::sync::atomic::Ordering;
 
 use anyhow::{bail, Context, Result};
 
-use crate::eac::{report, write_env_file, Dataset, Engine, ProviderKind, SeedEntry, ENV_FILE};
+use crate::eac::{report, Dataset, Engine, ProviderKind, SeedEntry};
 use crate::schema::{
     Credential, CredentialsCheckParams, CredentialsCheckResult, CredentialsLoginParams,
-    CredentialsLoginResult, Error,
+    CredentialsLoginResult, Error, Mode,
 };
 use crate::worker::{Interrupted, Worker};
 
@@ -74,6 +74,27 @@ impl Engine {
             return Ok(());
         }
         let mut needed = Needed::default();
+        for e in entries {
+            needed.add(&e.runtime, &e.seed.credentials);
+        }
+        self.ensure(needed, Login::Ask)
+    }
+
+    /// Checks what pruning needs: every seed cache provider's credentials,
+    /// since prune lists and deletes seeds in all of them, and what tearing
+    /// down the seeds needs.
+    pub fn check_prune_credentials<'a>(
+        &mut self,
+        entries: impl IntoIterator<Item = &'a SeedEntry>,
+    ) -> Result<()> {
+        if in_ci() {
+            return Ok(());
+        }
+        let mut needed = Needed::default();
+        let caches = self.providers.all_credentials(ProviderKind::SeedCache, Mode::Offline)?;
+        for (runtime, c) in &caches {
+            needed.add(runtime, [c]);
+        }
         for e in entries {
             needed.add(&e.runtime, &e.seed.credentials);
         }
@@ -170,9 +191,9 @@ impl Engine {
                 continue;
             }
             match self.log_in(runtime, c) {
-                Ok(saved) => {
-                    env.extend(saved);
-                    logged_in.push((runtime.clone(), c.clone()));
+                Ok(returned) => {
+                    env.extend(returned.clone());
+                    logged_in.push(((runtime.clone(), c.clone()), returned));
                 }
                 Err(e) if e.is::<Interrupted>() => return Err(e),
                 Err(e) => failures.push(failure(c, &reason(&e))),
@@ -181,13 +202,18 @@ impl Engine {
         if !logged_in.is_empty() {
             // Restarted once, after every login, since imports can be slow.
             self.add_login_env(env);
-            let rechecked = self.check(&logged_in)?;
-            for ((_, c), ok) in logged_in.iter().zip(rechecked) {
+            let (credentials, returned): (Vec<_>, Vec<_>) = logged_in.into_iter().unzip();
+            let rechecked = self.check(&credentials)?;
+            let mut working = BTreeMap::new();
+            for (((_, c), env), ok) in credentials.iter().zip(returned).zip(rechecked) {
                 report::checked(ok, &c.name);
-                if !ok {
+                if ok {
+                    working.extend(env);
+                } else {
                     failures.push(failure(c, "still not set up after logging in"));
                 }
             }
+            self.save(&working);
         }
         if !failures.is_empty() {
             bail!("credentials aren't set up:\n{}", failures.join("\n"));
@@ -229,8 +255,8 @@ impl Engine {
         Ok(ok)
     }
 
-    /// Logs in on a worker started on the terminal, and saves what it returns
-    /// to .env.
+    /// Logs in on a worker started on the terminal, and returns the variables
+    /// it sets.
     fn log_in(&mut self, runtime: &str, c: &Credential) -> Result<BTreeMap<String, String>> {
         let cmd = self.cfg.worker_command(runtime)?;
         let label = format!("{runtime} login");
@@ -242,13 +268,35 @@ impl Engine {
                 CredentialsLoginParams { credential: c },
             )?
         };
-        if !res.env.is_empty() {
-            write_env_file(&self.cfg.root.join(ENV_FILE), &res.env)?;
-            let names: Vec<&str> = res.env.keys().map(String::as_str).collect();
-            detail!("saved {} to {ENV_FILE}", names.join(", "));
+        if let Some(bad) = res.env.keys().find(|k| !is_var_name(k)) {
+            bail!("login returned {bad:?}, which isn't an environment variable name");
         }
         Ok(res.env)
     }
+
+    /// Saves variables from logins that worked, so later commands have them.
+    /// A failure only warns, since this command already has them.
+    fn save(&self, vars: &BTreeMap<String, String>) {
+        if vars.is_empty() {
+            return;
+        }
+        let names: Vec<&str> = vars.keys().map(String::as_str).collect();
+        match self.cfg.save_credentials(vars) {
+            Ok(path) => {
+                let path = path.strip_prefix(&self.cfg.root).unwrap_or(&path);
+                detail!("saved {} to {}", names.join(", "), path.display());
+            }
+            Err(e) => warning!("couldn't save {}: {e:#}", names.join(", ")),
+        }
+    }
+}
+
+fn is_var_name(s: &str) -> bool {
+    let mut chars = s.chars();
+    chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
 }
 
 /// CI sets credentials up itself, and checking them takes time, so they're

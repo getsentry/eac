@@ -65,8 +65,24 @@ impl Providers {
         dataset: &str,
     ) -> Result<Vec<(String, Credential)>> {
         let cfg = Rc::clone(&self.cfg);
+        self.declared(on(cfg.providers(kind, mode, dataset)))
+    }
+
+    /// What every provider of kind in mode needs, across eac.yml and all
+    /// dataset.yml files.
+    pub fn all_credentials(
+        &mut self,
+        kind: ProviderKind,
+        mode: Mode,
+    ) -> Result<Vec<(String, Credential)>> {
+        let cfg = Rc::clone(&self.cfg);
+        let all: Vec<Provider> = cfg.all_providers(kind, mode).into_iter().cloned().collect();
+        self.declared(on(&all))
+    }
+
+    fn declared(&mut self, providers: Vec<Provider>) -> Result<Vec<(String, Credential)>> {
         let mut out = Vec::new();
-        for p in on(cfg.providers(kind, mode, dataset)) {
+        for p in providers {
             self.require(&p)?;
             let worker = self.process(&p)?;
             out.extend(worker.credentials().iter().map(|c| (p.runtime.clone(), c.clone())));

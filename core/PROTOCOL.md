@@ -168,10 +168,13 @@ For each one that isn't set up, eac may send `credentials.login
 {"credential"}`: when it asks on a terminal and the user agrees, or from
 `eac auth`. It starts a separate worker for this with the terminal as its
 stdin and stderr, and its stdout going to eac's stderr, so login can prompt or
-run a command like `gh auth login`. Return `{"env": {...}}` with variables to
-save to `.env`, or an error saying why login failed. After its logins, eac
-restarts the running workers and providers so they get the new variables,
-which win over the real environment, then checks those credentials again.
+run a command like `gh auth login`. Return `{"env": {...}}` with any
+variables the credential needs, or an error saying why login failed. After its
+logins, eac restarts the running workers and providers so they get the
+variables, which win over the real environment, then checks those credentials
+again. It saves the variables of the ones that pass to
+`<artifacts>/credentials/saved.json`, which every later command loads ahead of
+the real environment and `.env`.
 
 ## Provider methods
 

@@ -202,7 +202,8 @@ class CredentialsLoginParams(TypedDict):
 
 
 class CredentialsLoginResult(TypedDict):
-    #: Environment variables to save to .env, if the credential lives there.
+    #: Environment variables the credential needs. eac gives them to every process it
+    #: starts, and saves them for later commands once the credential checks out.
     env: NotRequired[dict[str, str]]
 
 

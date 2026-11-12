@@ -115,9 +115,14 @@ as a GitHub token or a gcloud login. Before a command starts its first phase,
 eac collects the credentials of every phase it will run, checks each distinct
 one once, and stops before setting anything up if one isn't set up. On a
 terminal, it first offers to log in. Login runs in a worker attached to the
-terminal, and whatever it returns is saved to the `.env` next to `eac.yml`.
-`eac auth` checks every credential the datasets need and logs in to the
-missing ones without asking, which is handy for setting up a new machine.
+terminal. Once a credential checks out, eac saves the variables its login
+returned to `credentials/saved.json` in the artifacts directory, owner-only and
+with a `.gitignore` of its own so they're never committed. eac never edits your
+`.env`. Every later command gives the saved values to the processes it starts
+and to `${VAR}`s in provider config, ahead of `.env` and your shell. When one
+goes stale, its check fails and logging in again replaces it, or delete its
+entry to start over. `eac auth` checks every credential the datasets need and
+logs in to the missing ones without asking, which is handy on a new machine.
 
 eac skips these checks when `$CI` is set, since CI sets up credentials itself.
 
@@ -278,9 +283,10 @@ kind: `eac.SeedCacheProvider`, `eac.AgentTraceProvider` and
 `eac.ResultUploadProvider`. [PROTOCOL.md](PROTOCOL.md) lists the methods each
 kind must answer.
 
-In `config`, eac reads `${VAR}` from the environment, then from the `.env`
-file next to `eac.yml`. `${VAR:-default}` gives a fallback. If a variable
-isn't set, eac turns that provider off for the run and tells you. Every
+In `config`, eac reads `${VAR}` (or `$VAR`) from the environment, then from
+the `.env` file next to `eac.yml`. `${VAR:-default}` gives a fallback, and
+`$$` is a literal `$`. An empty variable counts as unset. If a variable isn't
+set, eac turns that provider off for the run and tells you. Every
 process eac starts also gets the `.env` variables that the real environment
 doesn't already set.
 

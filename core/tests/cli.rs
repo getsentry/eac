@@ -2,6 +2,7 @@
 //! and provider host log every call they get.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -822,7 +823,7 @@ fn credentials_arent_checked_in_ci() {
 }
 
 #[test]
-fn auth_logs_in_and_saves_credentials_to_env() {
+fn auth_saves_logins_for_later_commands() {
     let p = Project::new(&config(
         r#"
   seed_cache_provider:
@@ -834,7 +835,9 @@ fn auth_logs_in_and_saves_credentials_to_env() {
     p.write(".env", "# kept\nTOKEN_B=stale\n");
     // A stale TOKEN_A in the environment loses to the one login saves.
     let ran = p.eac_with(".", &[("TOKEN_A", "stale")], &["auth"]);
-    ran.code(0).says("✓ token_c");
+    ran.code(0)
+        .says("✓ token_c")
+        .says("saved TOKEN_A, TOKEN_B, TOKEN_C to .eac/credentials/saved.json");
     // Login runs on the terminal, so its output isn't indented like a log.
     assert!(
         ran.stderr.lines().any(|l| l == "logging in to TOKEN_A"),
@@ -843,14 +846,21 @@ fn auth_logs_in_and_saves_credentials_to_env() {
     );
     let logins = p.events("credentials_login");
     assert_eq!(names(&logins, "name"), ["token_a", "token_b", "token_c"]);
+    // They're saved where they can't be committed, and .env is left alone.
     assert_eq!(
         fs::read_to_string(p.path(".env")).unwrap(),
-        "# kept\nTOKEN_B=good\nTOKEN_A=good\nTOKEN_C=good\n"
+        "# kept\nTOKEN_B=stale\n"
     );
+    let saved = fs::metadata(p.path(".eac/credentials/saved.json")).unwrap();
+    assert_eq!(saved.permissions().mode() & 0o777, 0o600);
+    let ignore = fs::read_to_string(p.path(".eac/credentials/.gitignore")).unwrap();
+    assert!(ignore.lines().any(|l| l == "*"), "{ignore}");
 
-    p.eac(&["offline", "run", "--split", "smoke"])
+    // Later commands use them over the stale values in .env and the environment.
+    p.eac_with(".", &[("TOKEN_A", "stale")], &["offline", "run", "--split", "smoke"])
         .code(0)
-        .says("✓ token_a");
+        .says("✓ token_a")
+        .says("✓ token_b");
     assert_eq!(p.events("credentials_login").len(), 3, "no more logins");
 }
 
@@ -866,4 +876,37 @@ fn a_failed_login_says_how_to_set_up_by_hand() {
     let logins = p.events("credentials_login");
     assert_eq!(names(&logins, "name"), ["token_refused"]);
     assert!(!p.path(".env").exists());
+    assert!(!p.path(".eac/credentials/saved.json").exists());
+}
+
+#[test]
+fn prune_checks_the_seed_cache_providers_before_listing_them() {
+    let p = Project::new(&config(
+        r#"
+  seed_cache_provider:
+    - {path: "providers.cache:Store", runtime: python, config: {needs: [TOKEN_C]}}
+"#,
+        "",
+    ));
+    p.write("needs.json", r#"{"seed": ["TOKEN_A"]}"#);
+    p.write(".env", "TOKEN_A=good\nTOKEN_C=good\n");
+    p.eac(&["offline", "run", "--split", "smoke"]).code(0);
+
+    // The provider and the cached seed are checked together, before prune
+    // lists or tears down anything.
+    p.write(".env", "");
+    p.eac(&["offline", "prune", "--all"])
+        .code(2)
+        .says("token_c: missing or invalid")
+        .says("token_a: missing or invalid");
+    let checks = p.events("credentials_check");
+    assert_eq!(checks.last().unwrap()["names"], json!(["token_c", "token_a"]));
+    assert!(p.calls("seed_cache.list").is_empty());
+    assert!(p.events("seed_teardown").is_empty());
+
+    p.write(".env", "TOKEN_A=good\nTOKEN_C=good\n");
+    p.eac(&["offline", "prune", "--all"])
+        .code(0)
+        .says("tore down 1 cached seed");
+    assert_eq!(p.calls("seed_cache.list").len(), 1);
 }

@@ -36,6 +36,9 @@ pub struct Config {
     pub online: Online,
     /// From ENV_FILE, for the variables the environment doesn't set.
     pub env_file: BTreeMap<String, String>,
+    /// What logging in to credentials saved to ENV_FILE during this command.
+    /// It wins over the environment, which may hold the stale values.
+    pub login_env: BTreeMap<String, String>,
 }
 
 /// The datasets that run offline, and eac.yml's `offline` providers.
@@ -178,6 +181,7 @@ impl Config {
             offline,
             online,
             env_file,
+            login_env: BTreeMap::new(),
         })
     }
 

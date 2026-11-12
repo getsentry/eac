@@ -40,6 +40,8 @@ WorkerMethod = Literal[
     "args.validate",
     "case.execute",
     "case.judge",
+    "credentials.check",
+    "credentials.login",
     "discover",
     "online.fetch",
     "online.judge",
@@ -77,6 +79,10 @@ class ArgsValidateParams(TypedDict):
 class ArgsValidateResult(TypedDict):
     #: The args with defaults filled in. Absent keeps them as sent.
     args: NotRequired[dict[str, Any] | None]
+    #: What each of the run's judges needs, by the name cases and --judge use.
+    judge_credentials: NotRequired[dict[str, list[Credential]]]
+    #: What the runner needs with these args.
+    runner_credentials: NotRequired[list[Credential]]
 
 
 class ArmRef(TypedDict):
@@ -164,6 +170,42 @@ class CaseResult(TypedDict):
     status: Status
 
 
+class Credential(TypedDict):
+    """Credentials a seed, runner, judge or provider needs, such as a token or a CLI
+    login. The SDK rebuilds it from `path` and `fields` to check it or log in, so eac
+    can check each distinct one once, before the phases that need it.
+    """
+
+    #: What its class is built with.
+    fields: NotRequired[dict[str, Any]]
+    #: It can only be set up by hand, so eac shows how instead of offering to log in.
+    manual: NotRequired[bool]
+    #: Shown in status lines and prompts, e.g. "github".
+    name: str
+    #: Its class.
+    path: str
+    #: How to set it up by hand, shown when it isn't set up.
+    setup_instructions: NotRequired[str]
+
+
+class CredentialsCheckParams(TypedDict):
+    credentials: list[Credential]
+
+
+class CredentialsCheckResult(TypedDict):
+    #: Whether each credential is set up and works, in the order sent.
+    authenticated: NotRequired[list[bool]]
+
+
+class CredentialsLoginParams(TypedDict):
+    credential: Credential
+
+
+class CredentialsLoginResult(TypedDict):
+    #: Environment variables to save to .env, if the credential lives there.
+    env: NotRequired[dict[str, str]]
+
+
 class Dataset(TypedDict):
     agent: NotRequired[str | None]
     #: Validated --args, with the runner's defaults filled in.
@@ -173,10 +215,14 @@ class Dataset(TypedDict):
     code: DatasetRef
     #: --judge-args by judge name, kept so a re-judge uses the same ones.
     judge_args: NotRequired[dict[str, Any]]
+    #: What each judge needs, by judge name, checked before judging.
+    judge_credentials: NotRequired[dict[str, list[Credential]]]
     #: The online judges this run picked, or a comparison's judges, which replace each
     #: offline case's own. Kept so a re-judge uses the same ones.
     judges: NotRequired[list[str]]
     name: str
+    #: What the runner needs with these args, checked before collecting.
+    runner_credentials: NotRequired[list[Credential]]
     runtime: str
 
 
@@ -291,6 +337,8 @@ class Ready(TypedDict):
 
     #: The provider's kinds. Workers leave it empty.
     capabilities: NotRequired[list[Literal["seed_cache", "agent_trace", "result_upload"]]]
+    #: What the provider needs. Workers leave it empty.
+    credentials: NotRequired[list[Credential]]
     protocol: Literal[1]
 
 
@@ -372,6 +420,8 @@ class Seed(TypedDict):
     #: Cached seeds are reused across runs while their key matches. Uncached ones are
     #: torn down after the run, e.g. because the agent mutates them.
     cache: NotRequired[bool]
+    #: What setting it up or tearing it down needs, its children's included.
+    credentials: NotRequired[list[Credential]]
     key: str
     name: str
 

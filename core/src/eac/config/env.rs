@@ -2,6 +2,8 @@
 
 use std::collections::BTreeMap;
 use std::fs;
+use std::io::Write;
+use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 
 use anyhow::{anyhow, bail, Context, Result};
@@ -110,9 +112,73 @@ pub fn read_env_file(path: &Path) -> Result<BTreeMap<String, String>> {
     Ok(vars)
 }
 
+/// Sets vars in the .env file at path, replacing the line a variable already
+/// has. A new file is readable only by its owner, since it holds credentials.
+pub fn write_env_file(path: &Path, vars: &BTreeMap<String, String>) -> Result<()> {
+    let text = if path.is_file() {
+        fs::read_to_string(path).with_context(|| path.display().to_string())?
+    } else {
+        String::new()
+    };
+    let mut lines: Vec<String> = text.lines().map(String::from).collect();
+    for (key, value) in vars {
+        let line = format!("{key}={}", quote(value));
+        let existing = lines.iter().position(|l| {
+            let l = l.trim();
+            let l = l.strip_prefix("export ").unwrap_or(l);
+            l.split_once('=').is_some_and(|(k, _)| k.trim() == key)
+        });
+        match existing {
+            Some(i) => lines[i] = line,
+            None => lines.push(line),
+        }
+    }
+    let mut file = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)
+        .with_context(|| path.display().to_string())?;
+    file.write_all((lines.join("\n") + "\n").as_bytes())
+        .with_context(|| path.display().to_string())
+}
+
+/// Quotes a value that read_env_file would otherwise trim or unquote.
+fn quote(value: &str) -> String {
+    let quoted = ['"', '\''].iter().any(|q| {
+        value.len() >= 2 && value.starts_with(*q) && value.ends_with(*q)
+    });
+    if quoted || value.trim() != value {
+        format!("\"{value}\"")
+    } else {
+        value.to_string()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn written_variables_read_back_and_replace_their_line() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(".env");
+        fs::write(&path, "# tokens\nexport A=old\nB=keep\n").unwrap();
+        let vars = BTreeMap::from([
+            ("A".to_string(), "new".to_string()),
+            ("C".to_string(), " padded ".to_string()),
+            ("D".to_string(), "'quoted'".to_string()),
+        ]);
+        write_env_file(&path, &vars).unwrap();
+        let text = fs::read_to_string(&path).unwrap();
+        assert!(text.starts_with("# tokens\nA=new\nB=keep\n"), "{text}");
+        let read = read_env_file(&path).unwrap();
+        assert_eq!(read["A"], "new");
+        assert_eq!(read["B"], "keep");
+        assert_eq!(read["C"], " padded ");
+        assert_eq!(read["D"], "'quoted'");
+    }
 
     #[test]
     fn variables_need_a_value_or_a_default() {

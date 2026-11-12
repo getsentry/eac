@@ -6,7 +6,7 @@ use super::runs::{fail_on, judge_run, open_run, seed_run, start_run, teardown_un
 use crate::cli::{
     Concurrency, JudgedRunArgs, KeepSeeds, NoUpload, Project, RunRef, Scope, Select, ShardArgs,
 };
-use crate::eac::{report, seed_id, select, Run};
+use crate::eac::{report, seed_id, select, Phase, Run};
 use crate::schema::Mode;
 
 /// Creates a run and sets up its seeds, printing the run id on stdout so CI
@@ -20,7 +20,8 @@ pub fn seed(
     let mut engine = scope.project.engine()?;
     let found = scope.discover_offline(&mut engine)?;
     engine.check_providers(Mode::Offline, false)?;
-    let (run, m) = start_run(&mut engine, &found, sel.selection(Some(shard)), run_args)?;
+    let selection = sel.selection(Some(shard));
+    let (run, m) = start_run(&mut engine, &found, selection, run_args, &[Phase::Seed], false)?;
     seed_run(&mut engine, &run, &m)?;
     info!("run {}", run.id);
     println!("{}", run.id);
@@ -39,6 +40,7 @@ pub fn teardown(project: &Project, run_ref: &RunRef) -> Result<()> {
         );
         return Ok(());
     }
+    engine.check_seed_credentials(seeds.seeds.values().filter(|e| !e.cached))?;
     teardown_uncached(&mut engine, &seeds)
 }
 
@@ -48,6 +50,7 @@ pub fn collect(project: &Project, run_ref: &RunRef, concurrency: &Concurrency) -
     let mut engine = project.engine()?;
     engine.set_concurrency(concurrency.concurrency);
     let (run, m) = open_run(&engine, run_ref, Mode::Offline, "collect")?;
+    engine.check_credentials(&m.datasets, &[Phase::Collect], false)?;
     let seeds = run.read_seeds()?;
     report::phase("collect");
     engine.collect(&run, &m, &seeds)?;
@@ -66,6 +69,7 @@ pub fn judge(
     engine.set_concurrency(concurrency.concurrency);
     let (run, m) = open_run(&engine, run_ref, Mode::Offline, "judge")?;
     engine.check_providers(Mode::Offline, !upload.no_upload)?;
+    engine.check_credentials(&m.datasets, &[Phase::Judge], !upload.no_upload)?;
     let summary = judge_run(&mut engine, &run, &m, !upload.no_upload)?;
     fail_on(summary)
 }
@@ -85,7 +89,14 @@ pub fn run(
     engine.set_concurrency(concurrency.concurrency);
     let found = scope.discover_offline(&mut engine)?;
     engine.check_providers(Mode::Offline, uploading)?;
-    let (run, m) = start_run(&mut engine, &found, sel.selection(Some(shard)), run_args)?;
+    let (run, m) = start_run(
+        &mut engine,
+        &found,
+        sel.selection(Some(shard)),
+        run_args,
+        &[Phase::Seed, Phase::Collect, Phase::Judge],
+        uploading,
+    )?;
     let seeds = seed_run(&mut engine, &run, &m)?;
 
     let result = (|| {

@@ -4,11 +4,12 @@ use serde_json::{json, Map, Value};
 
 use super::{
     AgentTraceFetchParams, AgentTraceFetchResult, ArgsValidateParams, ArgsValidateResult,
-    CaseExecuteParams, CaseExecuteResult, CaseJudgeParams, CaseJudgeResult, DiscoverParams,
-    DiscoverResult, Object, OnlineFetchParams, OnlineFetchResult, OnlineJudgeParams, Ready,
-    Request, Response, ResultUploadParams, ResultUploadResult, SeedCacheGetResult,
-    SeedCacheListParams, SeedCacheListResult, SeedCacheParams, SeedSetupParams, SeedSetupResult,
-    SeedTeardownParams, VERSION,
+    CaseExecuteParams, CaseExecuteResult, CaseJudgeParams, CaseJudgeResult,
+    CredentialsCheckParams, CredentialsCheckResult, CredentialsLoginParams,
+    CredentialsLoginResult, DiscoverParams, DiscoverResult, Object, OnlineFetchParams,
+    OnlineFetchResult, OnlineJudgeParams, Ready, Request, Response, ResultUploadParams,
+    ResultUploadResult, SeedCacheGetResult, SeedCacheListParams, SeedCacheListResult,
+    SeedCacheParams, SeedSetupParams, SeedSetupResult, SeedTeardownParams, VERSION,
 };
 
 /// The protocol as one JSON Schema document. Every type is under `$defs`,
@@ -74,6 +75,18 @@ pub fn document() -> Value {
                 "online.judge",
                 s.method::<OnlineJudgeParams, CaseJudgeResult>(
                     "Scores a production record with the named online judges.",
+                ),
+            ),
+            (
+                "credentials.check",
+                s.method::<CredentialsCheckParams, CredentialsCheckResult>(
+                    "Checks whether each credential is set up and works.",
+                ),
+            ),
+            (
+                "credentials.login",
+                s.method::<CredentialsLoginParams, CredentialsLoginResult>(
+                    "Logs in to a credential. Sent to a worker started on the terminal, so login can prompt.",
                 ),
             ),
         ],

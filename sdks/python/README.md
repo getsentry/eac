@@ -295,6 +295,63 @@ There are three kinds, each a base class to subclass:
   platform. Implement `upload(*, run_id, run_dir, manifest, summary,
   results)` and return the run's URL, or `None`.
 
+## Credentials
+
+A credential is something your code needs set up before it can run, like a
+token in `.env` or a CLI login. Before each phase, eac checks the credentials
+that phase needs, so a missing token stops the run before anything is set up
+instead of halfway through.
+
+```python
+import subprocess
+from dataclasses import dataclass
+
+import httpx
+from eac import Credential
+
+@dataclass(frozen=True)
+class GitHub(Credential):
+    name = "github"                        # shown in status lines and prompts
+    repo: str
+
+    def is_authenticated(self, env) -> bool:
+        token = env.get("GITHUB_TOKEN", "")
+        url = f"https://api.github.com/repos/{self.repo}"
+        return bool(token) and httpx.get(url, headers={"Authorization": f"Bearer {token}"}).is_success
+
+    def authenticate(self) -> dict[str, str]:
+        subprocess.run(["gh", "auth", "login"], check=True)
+        token = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True).stdout.strip()
+        return {"GITHUB_TOKEN": token}     # saved to .env
+
+    @property
+    def setup_instructions(self) -> str:
+        return f"Set GITHUB_TOKEN in .env to a token that can read {self.repo}."
+```
+
+Declare credentials on whatever needs them:
+
+- A seed's `credentials`, e.g. `self.credentials = (GitHub(self.repo),)` in
+  `__init__`. eac checks them, and its children's, before seeding and tearing
+  down.
+- A runner's `credentials(args)` method, since `--args` can change what it
+  needs. eac checks them before collecting.
+- A judge's `credentials`, checked before judging.
+- A provider's `credentials`, checked before the phases that use it. Build
+  clients when they're first used, not in `__init__`.
+
+Every distinct credential is checked once, and credentials with the same class
+and fields are the same. On a terminal, eac offers to log in to the ones that
+aren't set up. `authenticate()` runs on the terminal, so it can prompt or run
+a login command, and eac saves what it returns to `.env`. A credential without
+`authenticate()` can only be set up by hand, so eac shows its
+`setup_instructions` instead. `eac auth` logs in to every missing credential
+the datasets need, and CI, where `$CI` is set, skips the checks.
+
+eac rebuilds credentials in other processes from their class and fields, so
+make each one a frozen dataclass whose fields are JSON values, or a class that
+takes no arguments.
+
 ## Running
 
 ```sh

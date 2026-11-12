@@ -10,6 +10,7 @@ pub fn dispatch(command: Command) -> Result<()> {
         Command::List { scope, select } => commands::list(&scope, &select),
         // TODO
         Command::Catalog { scope, output } => commands::catalog(&scope, output.as_deref()),
+        Command::Auth { scope } => commands::auth(&scope),
         Command::Upload { project, run } => commands::upload(&project, &run),
         Command::Schema => commands::schema(),
         Command::Offline(Offline::Seed {

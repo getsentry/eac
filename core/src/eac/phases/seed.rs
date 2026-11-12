@@ -115,12 +115,11 @@ impl Engine {
                 .entry(seed_id(&entry.runtime, &entry.seed))
                 .or_insert(entry);
         }
+        candidates.retain(|id, _| used.is_none_or(|used| !used.contains(id)));
+        self.check_seed_credentials(candidates.values())?;
         let mut first_err = None;
         let mut removed = 0;
         for (id, entry) in candidates {
-            if used.is_some_and(|used| used.contains(&id)) {
-                continue;
-            }
             if let Err(e) = self.teardown_one(&entry) {
                 warning!("tearing down {}: {e:#}", entry.seed.name);
                 first_err.get_or_insert(e);

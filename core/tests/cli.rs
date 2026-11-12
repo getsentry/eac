@@ -107,6 +107,11 @@ impl Project {
     }
 
     fn eac_in(&self, dir: &str, args: &[&str]) -> Ran {
+        self.eac_with(dir, &[], args)
+    }
+
+    /// Runs eac in dir with env set on top of the tests' environment.
+    fn eac_with(&self, dir: &str, env: &[(&str, &str)], args: &[&str]) -> Ran {
         let out = Command::new(env!("CARGO_BIN_EXE_eac"))
             .args(args)
             .current_dir(self.path(dir))
@@ -118,6 +123,12 @@ impl Project {
             .env_remove("EAC_TEST_TOKEN")
             .env_remove("PYTHONPATH")
             .env_remove("GITHUB_ACTIONS")
+            .env_remove("CI")
+            .env_remove("TOKEN_A")
+            .env_remove("TOKEN_B")
+            .env_remove("TOKEN_C")
+            .env_remove("TOKEN_REFUSED")
+            .envs(env.iter().copied())
             .output()
             .unwrap();
         Ran {
@@ -773,4 +784,86 @@ fn every_dataset_needs_its_own_name() {
     p.eac(&["list"])
         .code(2)
         .says("evals/dataset.yml and more/dataset.yml both define a dataset named \"chat\"");
+}
+
+#[test]
+fn credentials_are_checked_before_the_phases_that_need_them() {
+    let p = Project::new(&base());
+    p.write("needs.json", r#"{"seed": ["TOKEN_A"], "runner": ["TOKEN_B"]}"#);
+    p.eac(&["offline", "run"])
+        .code(2)
+        .says("✗ token_a")
+        .says("token_a: missing or invalid\n    Set TOKEN_A.");
+    assert!(p.runs().is_empty(), "nothing is set up");
+    // Both seeds need TOKEN_A, which is checked once.
+    let checks = p.events("credentials_check");
+    assert_eq!(checks[0]["names"], json!(["token_a", "token_b"]));
+
+    // Seeding needs only the seeds' credentials, and collecting the runner's.
+    p.write(".env", "TOKEN_A=good\n");
+    let seeded = p.eac(&["offline", "seed", "--split", "smoke"]);
+    seeded.code(0).says("✓ token_a");
+    let id = seeded.stdout.trim().to_string();
+    p.eac(&["offline", "collect", "--run", &id])
+        .code(2)
+        .says("token_b: missing or invalid");
+    assert!(p.events("execute").is_empty());
+    p.write(".env", "TOKEN_A=good\nTOKEN_B=good\n");
+    p.eac(&["offline", "collect", "--run", &id]).code(0);
+}
+
+#[test]
+fn credentials_arent_checked_in_ci() {
+    let p = Project::new(&base());
+    p.write("needs.json", r#"{"seed": ["TOKEN_A"]}"#);
+    p.eac_with(".", &[("CI", "true")], &["offline", "run", "--split", "smoke"])
+        .code(0);
+    assert!(p.events("credentials_check").is_empty());
+}
+
+#[test]
+fn auth_logs_in_and_saves_credentials_to_env() {
+    let p = Project::new(&config(
+        r#"
+  seed_cache_provider:
+    - {path: "providers.cache:Store", runtime: python, config: {needs: [TOKEN_C]}}
+"#,
+        "",
+    ));
+    p.write("needs.json", r#"{"seed": ["TOKEN_A"], "judge": ["TOKEN_B"]}"#);
+    p.write(".env", "# kept\nTOKEN_B=stale\n");
+    // A stale TOKEN_A in the environment loses to the one login saves.
+    let ran = p.eac_with(".", &[("TOKEN_A", "stale")], &["auth"]);
+    ran.code(0).says("✓ token_c");
+    // Login runs on the terminal, so its output isn't indented like a log.
+    assert!(
+        ran.stderr.lines().any(|l| l == "logging in to TOKEN_A"),
+        "{}",
+        ran.stderr
+    );
+    let logins = p.events("credentials_login");
+    assert_eq!(names(&logins, "name"), ["token_a", "token_b", "token_c"]);
+    assert_eq!(
+        fs::read_to_string(p.path(".env")).unwrap(),
+        "# kept\nTOKEN_B=good\nTOKEN_A=good\nTOKEN_C=good\n"
+    );
+
+    p.eac(&["offline", "run", "--split", "smoke"])
+        .code(0)
+        .says("✓ token_a");
+    assert_eq!(p.events("credentials_login").len(), 3, "no more logins");
+}
+
+#[test]
+fn a_failed_login_says_how_to_set_up_by_hand() {
+    let p = Project::new(&base());
+    p.write("needs.json", r#"{"runner": ["TOKEN_REFUSED", "TOKEN_MANUAL"]}"#);
+    p.eac(&["auth"])
+        .code(2)
+        .says("token_refused: RuntimeError: the login was refused\n    Set TOKEN_REFUSED.")
+        .says("token_manual: missing or invalid\n    Set TOKEN_MANUAL.");
+    // A credential that can only be set up by hand isn't logged in to.
+    let logins = p.events("credentials_login");
+    assert_eq!(names(&logins, "name"), ["token_refused"]);
+    assert!(!p.path(".env").exists());
 }

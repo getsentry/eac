@@ -45,6 +45,11 @@ pub enum Command {
     /// Score records fetched from production
     #[command(subcommand)]
     Online(Online),
+    /// Check the credentials the datasets need, and log in to any that aren't set up
+    Auth {
+        #[command(flatten)]
+        scope: Scope,
+    },
     /// Re-upload a judged run to its mode's result upload providers
     Upload {
         #[command(flatten)]

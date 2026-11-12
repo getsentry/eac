@@ -66,7 +66,9 @@ impl Config {
                 cmd.env(key, value);
             }
         }
-        cmd.envs(&configured.env).env("EAC_ROOT", &self.root);
+        cmd.envs(&self.login_env)
+            .envs(&configured.env)
+            .env("EAC_ROOT", &self.root);
         Ok(cmd)
     }
 }

@@ -11,5 +11,6 @@ mod provider;
 mod runtime;
 
 pub use dataset_yml::{Comparison, OfflineDataset, OnlineDataset, Sharding};
-pub use project::{Config, CONFIG_FILE, DATASET_FILE};
+pub use env::write_env_file;
+pub use project::{Config, CONFIG_FILE, DATASET_FILE, ENV_FILE};
 pub use provider::{Provider, ProviderKind};

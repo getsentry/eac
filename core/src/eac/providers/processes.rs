@@ -12,7 +12,7 @@ use serde::Serialize;
 
 use crate::eac::report;
 use crate::eac::{Config, Provider, ProviderKind};
-use crate::schema::Mode;
+use crate::schema::{Credential, Mode};
 use crate::worker::Worker;
 
 /// Starts each provider on first use and closes them on drop.
@@ -54,6 +54,24 @@ impl Providers {
             }
         }
         Ok(())
+    }
+
+    /// What the dataset's providers of kind need, with the runtime each runs
+    /// in. Starts them, since each declares its credentials when ready.
+    pub fn credentials(
+        &mut self,
+        kind: ProviderKind,
+        mode: Mode,
+        dataset: &str,
+    ) -> Result<Vec<(String, Credential)>> {
+        let cfg = Rc::clone(&self.cfg);
+        let mut out = Vec::new();
+        for p in on(cfg.providers(kind, mode, dataset)) {
+            self.require(&p)?;
+            let worker = self.process(&p)?;
+            out.extend(worker.credentials().iter().map(|c| (p.runtime.clone(), c.clone())));
+        }
+        Ok(out)
     }
 
     pub(super) fn call<T: DeserializeOwned + Default>(

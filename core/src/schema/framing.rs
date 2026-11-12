@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::fields::nullable;
-use super::types::Object;
+use super::types::{Credential, Object};
 
 /// Workers and providers must report exactly this in their ready line.
 pub const VERSION: i64 = 1;
@@ -74,4 +74,7 @@ pub struct Ready {
     #[serde(default, deserialize_with = "nullable")]
     #[schemars(schema_with = "capability::schema")]
     pub capabilities: Vec<String>,
+    /// What the provider needs. Workers leave it empty.
+    #[serde(default, deserialize_with = "nullable")]
+    pub credentials: Vec<Credential>,
 }

@@ -1,4 +1,5 @@
-use std::io::{PipeWriter, Write};
+use std::io::{self, PipeWriter, Write};
+use std::os::fd::AsFd;
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::atomic::AtomicBool;
@@ -13,7 +14,7 @@ use super::interrupted::Interrupted;
 use super::logs::{self, LogFn};
 use super::pipes;
 use super::responses::Responses;
-use crate::schema::{Ready, Request, Response, VERSION};
+use crate::schema::{Credential, Ready, Request, Response, VERSION};
 
 /// How long a closing worker gets to exit before it is killed.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
@@ -22,6 +23,8 @@ pub struct Worker {
     /// e.g. "python worker" or "result_upload_provider evals.upload:Upload", for messages.
     label: String,
     capabilities: Vec<String>,
+    /// What a provider declared it needs.
+    credentials: Vec<Credential>,
     child: Child,
     /// None once closed.
     requests: Option<PipeWriter>,
@@ -31,41 +34,84 @@ pub struct Worker {
     logs: Vec<JoinHandle<()>>,
 }
 
+/// What a worker's stdin, stdout and stderr are connected to.
+#[derive(Clone, Copy)]
+enum Output {
+    /// No stdin, and each line of output goes to the LogFn.
+    Logs(LogFn),
+    /// eac's terminal, so the process can prompt.
+    Terminal,
+}
+
 impl Worker {
     /// Starts cmd in dir and waits for its ready line.
     pub fn spawn(
         label: &str,
-        mut cmd: Command,
+        cmd: Command,
         dir: &Path,
         on_log: LogFn,
         cancel: &AtomicBool,
     ) -> Result<Worker> {
+        Worker::start(label, cmd, dir, Output::Logs(on_log), cancel)
+    }
+
+    /// Like spawn, but on eac's terminal so the process can prompt, e.g. to
+    /// log in. Its stdout goes to eac's stderr, which keeps eac's stdout for
+    /// output meant to be piped.
+    pub fn spawn_attached(
+        label: &str,
+        cmd: Command,
+        dir: &Path,
+        cancel: &AtomicBool,
+    ) -> Result<Worker> {
+        Worker::start(label, cmd, dir, Output::Terminal, cancel)
+    }
+
+    fn start(
+        label: &str,
+        mut cmd: Command,
+        dir: &Path,
+        output: Output,
+        cancel: &AtomicBool,
+    ) -> Result<Worker> {
         let program = cmd.get_program().to_string_lossy().into_owned();
-        cmd.current_dir(dir)
-            .stdin(Stdio::null())
-            .stdout(Stdio::piped())
-            .stderr(Stdio::piped());
+        cmd.current_dir(dir);
+        match output {
+            Output::Logs(_) => cmd
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::piped()),
+            Output::Terminal => cmd
+                .stdin(Stdio::inherit())
+                .stdout(io::stderr().as_fd().try_clone_to_owned()?)
+                .stderr(Stdio::inherit()),
+        };
         let (mut child, requests, responses) =
             pipes::spawn(&mut cmd).with_context(|| format!("starting {label} ({program})"))?;
-        let logs = logs::forward_output(&mut child, on_log);
+        let logs = match output {
+            Output::Logs(on_log) => logs::forward_output(&mut child, on_log),
+            Output::Terminal => vec![],
+        };
 
         // From here on, an early return closes the worker via Drop.
         let mut worker = Worker {
             label: label.to_string(),
             capabilities: vec![],
+            credentials: vec![],
             child,
             requests: Some(requests),
             responses: Responses::read(responses),
             next_id: 0,
             logs,
         };
-        worker.capabilities = worker.ready(cancel)?;
+        let ready = worker.ready(cancel)?;
+        worker.capabilities = ready.capabilities;
+        worker.credentials = ready.credentials;
         Ok(worker)
     }
 
-    /// Waits for the ready line, checks its protocol version and returns the
-    /// capabilities it declares.
-    fn ready(&self, cancel: &AtomicBool) -> Result<Vec<String>> {
+    /// Waits for the ready line and checks its protocol version.
+    fn ready(&self, cancel: &AtomicBool) -> Result<Ready> {
         let label = &self.label;
         let ready = match self.responses.next_line(cancel) {
             Ok(line) => line.and_then(|l| serde_json::from_str::<Ready>(&l).ok()),
@@ -81,7 +127,7 @@ impl Worker {
                 ready.protocol
             );
         }
-        Ok(ready.capabilities)
+        Ok(ready)
     }
 
     pub fn label(&self) -> &str {
@@ -90,6 +136,10 @@ impl Worker {
 
     pub fn capabilities(&self) -> &[String] {
         &self.capabilities
+    }
+
+    pub fn credentials(&self) -> &[Credential] {
+        &self.credentials
     }
 
     /// Sends one request and decodes its result. A missing or null result

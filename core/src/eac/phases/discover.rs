@@ -69,6 +69,8 @@ impl Discovered {
             args: Object::new(),
             judges: vec![],
             judge_args: Object::new(),
+            runner_credentials: vec![],
+            judge_credentials: BTreeMap::new(),
             cases,
         }
     }
@@ -145,7 +147,8 @@ impl Engine {
     }
 
     /// Has the dataset's SDK check args and judge args before any work
-    /// starts, and stores the args with the runner's defaults filled in.
+    /// starts, and stores the args with the runner's defaults filled in,
+    /// along with what the runner and judges need.
     pub fn validate_args(&mut self, d: &mut Dataset, mode: Mode, args: &Object) -> Result<()> {
         let params = ArgsValidateParams {
             dataset: &d.code,
@@ -158,6 +161,8 @@ impl Engine {
             .call(&d.runtime, "args.validate", params)
             .with_context(|| format!("invalid --args or --judge-args for {}", d.name))?;
         d.args = res.args.unwrap_or_else(|| args.clone());
+        d.runner_credentials = res.runner_credentials;
+        d.judge_credentials = res.judge_credentials;
         Ok(())
     }
 }

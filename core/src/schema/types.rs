@@ -63,6 +63,50 @@ pub struct Seed {
     /// ones are torn down after the run, e.g. because the agent mutates them.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub cache: bool,
+    /// What setting it up or tearing it down needs, its children's included.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub credentials: Vec<Credential>,
+}
+
+/// Credentials a seed, runner, judge or provider needs, such as a token or a
+/// CLI login. The SDK rebuilds it from `path` and `fields` to check it or log
+/// in, so eac can check each distinct one once, before the phases that need
+/// it.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct Credential {
+    /// Its class.
+    pub path: CodeRef,
+    /// What its class is built with.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Object::is_empty"
+    )]
+    pub fields: Object,
+    /// Shown in status lines and prompts, e.g. "github".
+    pub name: String,
+    /// How to set it up by hand, shown when it isn't set up.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "String::is_empty"
+    )]
+    pub setup_instructions: String,
+    /// It can only be set up by hand, so eac shows how instead of offering
+    /// to log in.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub manual: bool,
+}
+
+impl Credential {
+    /// Credentials with the same class and fields are the same.
+    pub fn key(&self) -> String {
+        format!("{}:{}", self.path, Value::Object(self.fields.clone()))
+    }
 }
 
 /// What a seed's setup returned. It must be JSON-serializable because it's

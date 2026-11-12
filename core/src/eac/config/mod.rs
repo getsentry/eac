@@ -3,7 +3,6 @@
 
 mod dataset_yml;
 mod eac_yml;
-mod env;
 mod loader;
 mod paths;
 mod project;

@@ -4,7 +4,9 @@ use anyhow::{bail, Context, Result};
 
 use super::runs::{check_judge_args, judge_run, new_manifest, seed_run, teardown_uncached};
 use crate::cli::{Concurrency, JudgedRunArgs, KeepSeeds, NoUpload, Scope, Select};
-use crate::eac::{report, select, ArmRef, Comparison, Dataset, Discovered, Engine, Manifest, Run};
+use crate::eac::{
+    report, select, ArmRef, Comparison, Dataset, Discovered, Engine, Manifest, Phase, Run,
+};
 use crate::schema::Mode;
 
 /// Runs each arm as its own run and prints them side by side. Failing cases
@@ -141,6 +143,12 @@ fn compare_dataset(
             .with_context(|| format!("{label} arm {}", arm.name))?;
         arms.push((arm.name.clone(), dataset));
     }
+    let datasets: Vec<Dataset> = arms.iter().map(|(_, d)| d.clone()).collect();
+    engine.check_credentials(
+        &datasets,
+        &[Phase::Seed, Phase::Collect, Phase::Judge],
+        uploading,
+    )?;
 
     // Each arm seeds separately. Cached seeds come from the shared seed cache,
     // and uncached ones are fresh because the agent may change them.

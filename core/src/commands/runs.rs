@@ -7,7 +7,8 @@ use chrono::Utc;
 
 use crate::cli::{JudgedRunArgs, RunArgs, RunRef};
 use crate::eac::{
-    detect_source, report, select, Discovered, Engine, Manifest, Run, Seeds, Selection, Summary,
+    detect_source, report, select, Discovered, Engine, Manifest, Phase, Run, Seeds, Selection,
+    Summary,
 };
 use crate::schema::{Mode, Object};
 
@@ -26,13 +27,16 @@ impl std::fmt::Display for FailedRun {
 
 impl std::error::Error for FailedRun {}
 
-/// Has each dataset's SDK validate --args before the run is created, so bad
-/// args leave nothing behind.
+/// Has each dataset's SDK validate --args, and checks the credentials the
+/// run's phases need, before the run is created, so neither leaves anything
+/// behind.
 pub fn start_run(
     engine: &mut Engine,
     found: &[Discovered],
     selection: Selection,
     run_args: &JudgedRunArgs,
+    phases: &[Phase],
+    uploading: bool,
 ) -> Result<(Run, Manifest)> {
     let mut datasets = select(found, &selection)?;
     for f in found {
@@ -63,6 +67,7 @@ pub fn start_run(
         d.judge_args = judge_args.clone();
         engine.validate_args(d, Mode::Offline, &args)?;
     }
+    engine.check_credentials(&datasets, phases, uploading)?;
 
     let run = Run::create(&engine.config().artifacts)?;
     let m = Manifest {

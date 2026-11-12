@@ -108,6 +108,11 @@ impl Engine {
     pub fn prune(&mut self, used: Option<&HashSet<String>>) -> Result<usize> {
         let artifacts = self.cfg.artifacts.clone();
         let mut cache = read_seed_cache(&artifacts)?;
+        let unused = |id: &String| used.is_none_or(|used| !used.contains(id));
+        // Listing calls the seed cache providers, so their credentials are
+        // checked first, with what tearing down the local seeds needs.
+        let local = cache.seeds.iter().filter(|(id, _)| unused(id));
+        self.check_prune_credentials(local.map(|(_, e)| e))?;
         // The providers also have seeds other machines set up.
         let mut candidates = cache.seeds.clone();
         for entry in self.providers.cache_list()? {
@@ -115,12 +120,12 @@ impl Engine {
                 .entry(seed_id(&entry.runtime, &entry.seed))
                 .or_insert(entry);
         }
+        candidates.retain(|id, _| unused(id));
+        let listed = candidates.iter().filter(|(id, _)| !cache.seeds.contains_key(*id));
+        self.check_seed_credentials(listed.map(|(_, e)| e))?;
         let mut first_err = None;
         let mut removed = 0;
         for (id, entry) in candidates {
-            if used.is_some_and(|used| used.contains(&id)) {
-                continue;
-            }
             if let Err(e) = self.teardown_one(&entry) {
                 warning!("tearing down {}: {e:#}", entry.seed.name);
                 first_err.get_or_insert(e);

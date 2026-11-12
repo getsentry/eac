@@ -2,8 +2,13 @@
 
 Every call is logged with the worker's pid to worker-log.jsonl in the worker's
 cwd, the project root, so tests can check what eac sent and to which worker.
+
+A needs.json in the project root lists the variables of the stand-in
+credentials that the seeds, runner and judges need, e.g. {"seed": ["TOKEN_A"]}.
+Those whose names end in MANUAL can only be set up by hand.
 """
 
+import copy
 import json
 import os
 import time
@@ -43,8 +48,40 @@ CASES = [
 def discover(dataset):
     log("discover", dataset=dataset)
     if dataset["mode"] == "offline":
-        return {"cases": CASES, "args_schema": {"type": "object", "properties": {"model": {"type": "string"}}}}
+        cases = copy.deepcopy(CASES)
+        for seed in (seed for case in cases for seed in case.get("seeds", [])):
+            if credentials := needs("seed"):
+                seed["credentials"] = credentials
+        return {"cases": cases, "args_schema": {"type": "object", "properties": {"model": {"type": "string"}}}}
     return {"args_schema": {"type": "object"}}
+
+
+def needs(part):
+    """The stand-in credentials needs.json lists for part: seed, runner or judge."""
+    try:
+        with open("needs.json") as f:
+            names = json.load(f).get(part, [])
+    except FileNotFoundError:
+        return []
+    return [
+        {
+            "path": "fixture:Token",
+            "fields": {"var": var},
+            "name": var.lower(),
+            "setup_instructions": f"Set {var}.",
+            "manual": var.endswith("MANUAL"),
+        }
+        for var in names
+    ]
+
+
+def credentials(mode, judges):
+    """What args.validate reports the runner and the run's judges need."""
+    judge = needs("judge")
+    return {
+        "runner_credentials": needs("runner"),
+        "judge_credentials": {name: judge for name in judges or ["matches"]} if judge else {},
+    }
 
 
 def log(event, **fields):

@@ -131,6 +131,36 @@ impl Config {
 }
 
 impl Loader<'_> {
+    /// Expands the $VARs, ${VAR}s and ${VAR:-default}s in every string in
+    /// value, from the saved credentials, the environment, then .env. An
+    /// empty variable counts as unset, and $$ is a literal $. Err names the
+    /// first unset variable without a default.
+    pub fn interpolate(&self, value: Value) -> Result<Value, String> {
+        Ok(match value {
+            Value::String(s) => {
+                let var = |name: &str| {
+                    let value = (self.credentials.get(name).cloned())
+                        .or_else(|| std::env::var(name).ok())
+                        .or_else(|| self.env_file.get(name).cloned());
+                    value.filter(|v| !v.is_empty()).map(Some).ok_or(())
+                };
+                let expanded = shellexpand::env_with_context(&s, var).map_err(|e| e.var_name)?;
+                Value::String(expanded.into_owned())
+            }
+            Value::Array(items) => Value::Array(
+                (items.into_iter())
+                    .map(|item| self.interpolate(item))
+                    .collect::<Result<_, _>>()?,
+            ),
+            Value::Object(map) => Value::Object(
+                (map.into_iter())
+                    .map(|(key, item)| Ok((key, self.interpolate(item)?)))
+                    .collect::<Result<_, String>>()?,
+            ),
+            other => other,
+        })
+    }
+
     /// Checks provider entries and expands the ${VAR}s in their config. `dir`
     /// is the base for ./file references.
     pub fn providers(
@@ -148,10 +178,7 @@ impl Loader<'_> {
             let mut off = None;
             let mut config = Object::new();
             for (key, value) in p.config {
-                match self
-                    .interpolate(value)
-                    .with_context(|| format!("{}: config.{key}", p.path))?
-                {
+                match self.interpolate(value) {
                     Ok(value) => {
                         config.insert(key, value);
                     }
@@ -169,5 +196,32 @@ impl Loader<'_> {
             });
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::collections::BTreeMap;
+
+    use super::*;
+
+    #[test]
+    fn variables_need_a_value_or_a_default() {
+        let env_file = BTreeMap::from([
+            ("EAC_ENV_TEST_SET".to_string(), "x".to_string()),
+            ("EAC_ENV_TEST_EMPTY".to_string(), String::new()),
+        ]);
+        let loader = Loader {
+            root: Path::new("."),
+            env_file: &env_file,
+            credentials: &BTreeMap::new(),
+        };
+        let expand = |s: &str| loader.interpolate(Value::String(s.to_string()));
+        assert_eq!(expand("a${EAC_ENV_TEST_SET}b"), Ok("axb".into()));
+        assert_eq!(expand("$EAC_ENV_TEST_SET/$$"), Ok("x/$".into()));
+        assert_eq!(expand("${EAC_ENV_TEST_UNSET:-d}"), Ok("d".into()));
+        assert_eq!(expand("${EAC_ENV_TEST_EMPTY:-d}"), Ok("d".into()));
+        assert_eq!(expand("${EAC_ENV_TEST_UNSET}"), Err("EAC_ENV_TEST_UNSET".into()));
+        assert_eq!(expand("${EAC_ENV_TEST_EMPTY}"), Err("EAC_ENV_TEST_EMPTY".into()));
     }
 }

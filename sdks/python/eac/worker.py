@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import asyncio
 import copy
+import dataclasses
 import importlib
 import importlib.util
 import inspect
@@ -19,9 +20,10 @@ from dataclasses import asdict
 from pathlib import Path
 from datetime import datetime
 from types import ModuleType
-from typing import Any, BinaryIO, Callable, Sequence
+from typing import Any, BinaryIO, Callable, Iterable, Sequence
 
 from eac import protocol as wire
+from eac.credential import Credential
 from eac.judge.judge import Judge
 from eac.models import Case, Context, OfflineRunner, OnlineRunner, Record, Score, stable_hash
 from eac.seed.seed import Seed, walk
@@ -55,6 +57,7 @@ class Server:
 
     #: Sent in the ready line. Only plugins declare any.
     capabilities: Sequence[str] = ()
+    credentials: Sequence[wire.Credential] = ()
 
     def __init__(self, reader: asyncio.StreamReader, out: BinaryIO):
         self._reader = reader
@@ -66,7 +69,10 @@ class Server:
         self._out.flush()
 
     async def serve(self) -> None:
-        self._send({"protocol": wire.PROTOCOL_VERSION, "capabilities": list(self.capabilities)})
+        ready: wire.Ready = {"protocol": wire.PROTOCOL_VERSION, "capabilities": list(self.capabilities)}
+        if self.credentials:
+            ready["credentials"] = list(self.credentials)
+        self._send(ready)
         tasks: set[asyncio.Task[None]] = set()
         while True:
             line = await self._reader.readline()
@@ -258,6 +264,11 @@ class Worker(Server):
         self._seeds: dict[str, dict[tuple[str, str], Seed]] = {}
 
     async def _dispatch(self, method: str, params: dict[str, Any]) -> Any:
+        match method:
+            case "credentials.check":
+                return await _check_credentials(params["credentials"])
+            case "credentials.login":
+                return await _log_in(params["credential"])
         ref: wire.DatasetRef = params["dataset"]
         match method:
             case "discover":
@@ -266,6 +277,7 @@ class Worker(Server):
                 return self._validate_args(
                     ref,
                     params["mode"],
+                    params.get("args") or {},
                     params.get("judges") or [],
                     params.get("judge_args") or {},
                 )
@@ -358,7 +370,12 @@ class Worker(Server):
         return result
 
     def _validate_args(
-        self, ref: wire.DatasetRef, mode: str, judge_names: list[str], judge_args: dict[str, Any]
+        self,
+        ref: wire.DatasetRef,
+        mode: str,
+        args: dict[str, Any],
+        judge_names: list[str],
+        judge_args: dict[str, Any],
     ) -> wire.ArgsValidateResult:
         # Runner args aren't validated. They reach the runner as ctx.args.
         dataset = self._load(ref)
@@ -375,7 +392,16 @@ class Worker(Server):
             if judge.args_model is None:
                 raise WorkerError(f"judge {name!r} takes no --judge-args")
             judge.args_model.model_validate(judge_args[name])
-        return {}
+
+        result: wire.ArgsValidateResult = {}
+        if runner_credentials := _credentials(dataset.runner.credentials(args)):
+            result["runner_credentials"] = runner_credentials
+        by_judge: dict[str, list[Credential]] = {}
+        for name, judge in judges:
+            by_judge.setdefault(name, []).extend(judge.credentials)
+        if judge_credentials := {name: _credentials(c) for name, c in by_judge.items() if c}:
+            result["judge_credentials"] = judge_credentials
+        return result
 
     async def _seed_setup(self, ref: wire.DatasetRef, seed_ref: wire.Seed) -> wire.SeedSetupResult:
         seed = self._seed(ref, seed_ref["name"], seed_ref["key"])
@@ -529,7 +555,86 @@ def _protocol_seed(case: Case, seed: Seed) -> wire.Seed:
         # A per-case key, so this case never shares a cached seed.
         key = stable_hash({"key": key, "case": case.name})
     cache = case.cache and all(s.cacheable for s in walk([seed]))
-    return {"name": seed.name, "key": key, "cache": cache}
+    out: wire.Seed = {"name": seed.name, "key": key, "cache": cache}
+    if credentials := _credentials(c for s in walk([seed]) for c in s.credentials):
+        out["credentials"] = credentials
+    return out
+
+
+def _credentials(credentials: Iterable[Credential]) -> list[wire.Credential]:
+    """Each distinct credential as the CLI sees it, for the SDK to rebuild
+    from its class and fields."""
+    out: dict[str, wire.Credential] = {}
+    for credential in credentials:
+        if not isinstance(credential, Credential):
+            raise WorkerError(f"{credential!r} isn't a Credential")
+        cls = type(credential)
+        if "<locals>" in cls.__qualname__:
+            raise WorkerError(f"{cls.__qualname__} must be defined at the top level of a module")
+        fields: dict[str, Any] = {}
+        if dataclasses.is_dataclass(credential):
+            fields = {f.name: getattr(credential, f.name) for f in dataclasses.fields(credential) if f.init}
+        _require_serializable(fields, f"{cls.__qualname__}'s fields")
+        name = getattr(credential, "name", None)
+        if not isinstance(name, str):
+            raise WorkerError(f"{cls.__qualname__} needs a name")
+        ref: wire.Credential = {"path": _class_ref(cls), "name": name}
+        if fields:
+            ref["fields"] = fields
+        if credential.setup_instructions:
+            ref["setup_instructions"] = credential.setup_instructions
+        if cls.authenticate is Credential.authenticate:
+            ref["manual"] = True
+        out.setdefault(json.dumps([ref["path"], fields], sort_keys=True), ref)
+    return list(out.values())
+
+
+def _class_ref(cls: type) -> str:
+    """A reference import_ref resolves to cls. A file loaded by path has no
+    module name to import, so it's referenced by path."""
+    module = sys.modules[cls.__module__]
+    if cls.__module__.startswith("eac_file_"):
+        return f"./{os.path.relpath(module.__file__ or '')}:{cls.__qualname__}"
+    return f"{cls.__module__}:{cls.__qualname__}"
+
+
+def _credential(ref: wire.Credential) -> Credential:
+    """Rebuild a credential the CLI sent. Lists become tuples, which frozen
+    dataclasses hold instead."""
+    specifier, _, qualname = ref["path"].rpartition(":")
+    top, *nested = qualname.split(".")
+    cls = import_ref(f"{specifier}:{top}")
+    for name in nested:
+        cls = getattr(cls, name)
+    if not (isinstance(cls, type) and issubclass(cls, Credential)):
+        raise WorkerError(f"{ref['path']} isn't a Credential subclass")
+    fields = {k: tuple(v) if isinstance(v, list) else v for k, v in (ref.get("fields") or {}).items()}
+    try:
+        return cls(**fields)
+    except TypeError as exc:
+        raise WorkerError(f"can't build {ref['path']}: {exc}") from None
+
+
+async def _check_credentials(refs: list[wire.Credential]) -> wire.CredentialsCheckResult:
+    """Check every credential at once. One that fails to check isn't set up."""
+    env = dict(os.environ)
+
+    async def check(ref: wire.Credential) -> bool:
+        try:
+            return bool(await _call(_credential(ref).is_authenticated, env))
+        except Exception as exc:
+            print(f"checking {ref['name']}: {type(exc).__name__}: {exc}", file=sys.stderr)
+            return False
+
+    return {"authenticated": list(await asyncio.gather(*(check(ref) for ref in refs)))}
+
+
+async def _log_in(ref: wire.Credential) -> wire.CredentialsLoginResult:
+    credential = _credential(ref)
+    env = await _call(credential.authenticate) or {}
+    if not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
+        raise WorkerError(f"{type(credential).__qualname__}.authenticate() must return a dict of strings")
+    return {"env": env}
 
 
 async def _set_up(seed: Seed) -> wire.Handle:

@@ -1,5 +1,6 @@
 """eac - define evals in code, run them with the eac CLI."""
 
+from eac.credential import Credential
 from eac.judge.judge import Judge
 from eac.models import (
     Case,
@@ -24,6 +25,7 @@ __all__ = [
     "CachedSeed",
     "Case",
     "Context",
+    "Credential",
     "Judge",
     "LLMMetrics",
     "OfflineRunner",

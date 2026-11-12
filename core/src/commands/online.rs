@@ -5,7 +5,7 @@ use super::runs::{check_judge_args, judge_run, new_manifest, open_run};
 use crate::cli::{
     Concurrency, JudgeArgs, JudgedRunArgs, NoUpload, Project, RunArgs, RunRef, Scope, WindowArgs,
 };
-use crate::eac::{report, Dataset, Discovered, Engine, Manifest, Run, Window};
+use crate::eac::{report, Dataset, Discovered, Engine, Manifest, Phase, Run, Window};
 use crate::schema::{Mode, Object};
 
 /// Collects production records from the window into a new run, printing its
@@ -19,6 +19,7 @@ pub fn online_collect(scope: &Scope, window: &WindowArgs, run_args: &RunArgs) ->
     for d in &mut datasets {
         engine.validate_args(d, Mode::Online, &args)?;
     }
+    engine.check_credentials(&datasets, &[Phase::Collect], false)?;
     let (run, _) = collect_run(&mut engine, datasets, window, run_args)?;
     info!("run {}", run.id);
     println!("{}", run.id);
@@ -64,6 +65,7 @@ pub fn online_judge(
     // Recorded, so results, uploads and a later re-judge use these judges.
     run.write_manifest(&m)?;
     engine.check_providers(Mode::Online, uploading)?;
+    engine.check_credentials(&m.datasets, &[Phase::Judge], uploading)?;
     judge_run(&mut engine, &run, &m, uploading)?;
     Ok(())
 }
@@ -94,6 +96,7 @@ pub fn online_run(
     for d in &mut datasets {
         engine.validate_args(d, Mode::Online, &args)?;
     }
+    engine.check_credentials(&datasets, &[Phase::Collect, Phase::Judge], uploading)?;
     let (run, m) = collect_run(&mut engine, datasets, window, &run_args.run)?;
     judge_run(&mut engine, &run, &m, uploading)?;
     Ok(())

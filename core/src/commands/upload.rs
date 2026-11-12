@@ -21,6 +21,7 @@ pub fn upload(project: &Project, run_ref: &RunRef) -> Result<()> {
     summary.results = run.read_scores()?;
     let results = run.read_results()?;
     engine.check_providers(mode, true)?;
+    engine.check_credentials(&m.datasets, &[], true)?;
     report::phase("upload");
     engine.upload(&run, &m, &summary, &results)
 }

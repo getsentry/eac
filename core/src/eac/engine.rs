@@ -1,7 +1,7 @@
 //! The engine owns the config, each runtime's SDK workers and the providers.
 //! Each phase adds its methods in phases/.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
 use std::sync::atomic::AtomicBool;
 use std::thread;
@@ -32,14 +32,20 @@ impl Engine {
         Engine {
             cancel,
             providers: Providers::new(Rc::clone(&cfg), cancel),
-            workers: Workers {
-                cancel,
-                cfg: Rc::clone(&cfg),
-                by_runtime: HashMap::new(),
-            },
+            workers: Workers::new(Rc::clone(&cfg), cancel),
             cfg,
             concurrency: None,
         }
+    }
+
+    /// Gives every process started from now on what a login returned, and
+    /// closes the running ones so they restart with it.
+    pub(super) fn add_login_env(&mut self, env: BTreeMap<String, String>) {
+        let mut cfg = (*self.cfg).clone();
+        cfg.credentials_env.extend(env);
+        self.cfg = Rc::new(cfg);
+        self.workers = Workers::new(Rc::clone(&self.cfg), self.cancel);
+        self.providers = Providers::new(Rc::clone(&self.cfg), self.cancel);
     }
 
     pub fn config(&self) -> &Config {
@@ -95,6 +101,14 @@ pub struct Workers {
 }
 
 impl Workers {
+    fn new(cfg: Rc<Config>, cancel: &'static AtomicBool) -> Workers {
+        Workers {
+            cancel,
+            cfg,
+            by_runtime: HashMap::new(),
+        }
+    }
+
     /// The runtime's first n workers, starting the ones it doesn't have yet.
     pub(super) fn first(&mut self, runtime: &str, n: usize) -> Result<&mut [Worker]> {
         let workers = self.by_runtime.entry(runtime.to_string()).or_default();

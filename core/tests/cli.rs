@@ -2,6 +2,7 @@
 //! and provider host log every call they get.
 
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 
@@ -107,6 +108,11 @@ impl Project {
     }
 
     fn eac_in(&self, dir: &str, args: &[&str]) -> Ran {
+        self.eac_with(dir, &[], args)
+    }
+
+    /// Runs eac in dir with env set on top of the tests' environment.
+    fn eac_with(&self, dir: &str, env: &[(&str, &str)], args: &[&str]) -> Ran {
         let out = Command::new(env!("CARGO_BIN_EXE_eac"))
             .args(args)
             .current_dir(self.path(dir))
@@ -118,6 +124,12 @@ impl Project {
             .env_remove("EAC_TEST_TOKEN")
             .env_remove("PYTHONPATH")
             .env_remove("GITHUB_ACTIONS")
+            .env_remove("CI")
+            .env_remove("TOKEN_A")
+            .env_remove("TOKEN_B")
+            .env_remove("TOKEN_C")
+            .env_remove("TOKEN_REFUSED")
+            .envs(env.iter().copied())
             .output()
             .unwrap();
         Ran {
@@ -773,4 +785,128 @@ fn every_dataset_needs_its_own_name() {
     p.eac(&["list"])
         .code(2)
         .says("evals/dataset.yml and more/dataset.yml both define a dataset named \"chat\"");
+}
+
+#[test]
+fn credentials_are_checked_before_the_phases_that_need_them() {
+    let p = Project::new(&base());
+    p.write("needs.json", r#"{"seed": ["TOKEN_A"], "runner": ["TOKEN_B"]}"#);
+    p.eac(&["offline", "run"])
+        .code(2)
+        .says("✗ token_a")
+        .says("token_a: missing or invalid\n    Set TOKEN_A.");
+    assert!(p.runs().is_empty(), "nothing is set up");
+    // Both seeds need TOKEN_A, which is checked once.
+    let checks = p.events("credentials_check");
+    assert_eq!(checks[0]["names"], json!(["token_a", "token_b"]));
+
+    // Seeding needs only the seeds' credentials, and collecting the runner's.
+    p.write(".env", "TOKEN_A=good\n");
+    let seeded = p.eac(&["offline", "seed", "--split", "smoke"]);
+    seeded.code(0).says("✓ token_a");
+    let id = seeded.stdout.trim().to_string();
+    p.eac(&["offline", "collect", "--run", &id])
+        .code(2)
+        .says("token_b: missing or invalid");
+    assert!(p.events("execute").is_empty());
+    p.write(".env", "TOKEN_A=good\nTOKEN_B=good\n");
+    p.eac(&["offline", "collect", "--run", &id]).code(0);
+}
+
+#[test]
+fn credentials_arent_checked_in_ci() {
+    let p = Project::new(&base());
+    p.write("needs.json", r#"{"seed": ["TOKEN_A"]}"#);
+    p.eac_with(".", &[("CI", "true")], &["offline", "run", "--split", "smoke"])
+        .code(0);
+    assert!(p.events("credentials_check").is_empty());
+}
+
+#[test]
+fn auth_saves_logins_for_later_commands() {
+    let p = Project::new(&config(
+        r#"
+  seed_cache_provider:
+    - {path: "providers.cache:Store", runtime: python, config: {needs: [TOKEN_C]}}
+"#,
+        "",
+    ));
+    p.write("needs.json", r#"{"seed": ["TOKEN_A"], "judge": ["TOKEN_B"]}"#);
+    p.write(".env", "# kept\nTOKEN_B=stale\n");
+    // A stale TOKEN_A in the environment loses to the one login saves.
+    let ran = p.eac_with(".", &[("TOKEN_A", "stale")], &["auth"]);
+    ran.code(0)
+        .says("✓ token_c")
+        .says("saved TOKEN_A, TOKEN_B, TOKEN_C to .eac/credentials/saved.json");
+    // Login runs on the terminal, so its output isn't indented like a log.
+    assert!(
+        ran.stderr.lines().any(|l| l == "logging in to TOKEN_A"),
+        "{}",
+        ran.stderr
+    );
+    let logins = p.events("credentials_login");
+    assert_eq!(names(&logins, "name"), ["token_a", "token_b", "token_c"]);
+    // They're saved where they can't be committed, and .env is left alone.
+    assert_eq!(
+        fs::read_to_string(p.path(".env")).unwrap(),
+        "# kept\nTOKEN_B=stale\n"
+    );
+    let saved = fs::metadata(p.path(".eac/credentials/saved.json")).unwrap();
+    assert_eq!(saved.permissions().mode() & 0o777, 0o600);
+    let ignore = fs::read_to_string(p.path(".eac/credentials/.gitignore")).unwrap();
+    assert!(ignore.lines().any(|l| l == "*"), "{ignore}");
+
+    // Later commands use them over the stale values in .env and the environment.
+    p.eac_with(".", &[("TOKEN_A", "stale")], &["offline", "run", "--split", "smoke"])
+        .code(0)
+        .says("✓ token_a")
+        .says("✓ token_b");
+    assert_eq!(p.events("credentials_login").len(), 3, "no more logins");
+}
+
+#[test]
+fn a_failed_login_says_how_to_set_up_by_hand() {
+    let p = Project::new(&base());
+    p.write("needs.json", r#"{"runner": ["TOKEN_REFUSED", "TOKEN_MANUAL"]}"#);
+    p.eac(&["auth"])
+        .code(2)
+        .says("token_refused: RuntimeError: the login was refused\n    Set TOKEN_REFUSED.")
+        .says("token_manual: missing or invalid\n    Set TOKEN_MANUAL.");
+    // A credential that can only be set up by hand isn't logged in to.
+    let logins = p.events("credentials_login");
+    assert_eq!(names(&logins, "name"), ["token_refused"]);
+    assert!(!p.path(".env").exists());
+    assert!(!p.path(".eac/credentials/saved.json").exists());
+}
+
+#[test]
+fn prune_checks_the_seed_cache_providers_before_listing_them() {
+    let p = Project::new(&config(
+        r#"
+  seed_cache_provider:
+    - {path: "providers.cache:Store", runtime: python, config: {needs: [TOKEN_C]}}
+"#,
+        "",
+    ));
+    p.write("needs.json", r#"{"seed": ["TOKEN_A"]}"#);
+    p.write(".env", "TOKEN_A=good\nTOKEN_C=good\n");
+    p.eac(&["offline", "run", "--split", "smoke"]).code(0);
+
+    // The provider and the cached seed are checked together, before prune
+    // lists or tears down anything.
+    p.write(".env", "");
+    p.eac(&["offline", "prune", "--all"])
+        .code(2)
+        .says("token_c: missing or invalid")
+        .says("token_a: missing or invalid");
+    let checks = p.events("credentials_check");
+    assert_eq!(checks.last().unwrap()["names"], json!(["token_c", "token_a"]));
+    assert!(p.calls("seed_cache.list").is_empty());
+    assert!(p.events("seed_teardown").is_empty());
+
+    p.write(".env", "TOKEN_A=good\nTOKEN_C=good\n");
+    p.eac(&["offline", "prune", "--all"])
+        .code(0)
+        .says("tore down 1 cached seed");
+    assert_eq!(p.calls("seed_cache.list").len(), 1);
 }

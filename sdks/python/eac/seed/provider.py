@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
-from typing import Any, Iterable
+from typing import Any, Iterable, Sequence
+
+from eac.credential import Credential
 
 
 @dataclass(frozen=True)
@@ -30,6 +32,10 @@ class SeedCacheProvider(ABC):
     that dataset alone. eac builds it with the entry's config as keyword
     arguments. Every method may be async.
     """
+
+    #: What the provider needs. eac checks them before the phases that use
+    #: it, so build clients when they're first used, not in __init__.
+    credentials: Sequence[Credential] = ()
 
     @abstractmethod
     def get(self, ref: SeedRef) -> dict[str, Any] | None:

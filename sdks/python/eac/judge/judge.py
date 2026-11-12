@@ -1,9 +1,10 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any, ClassVar
+from typing import TYPE_CHECKING, Any, ClassVar, Sequence
 
 if TYPE_CHECKING:
+    from eac.credential import Credential
     from eac.models import Case, Score
 
 
@@ -19,6 +20,10 @@ class Judge(ABC):
     #: This run's validated args. eac sets them on a copy of the judge before
     #: judging.
     args: Any = None
+
+    #: What judging needs, such as an LLM provider's key. eac checks them
+    #: before the judge phase.
+    credentials: Sequence[Credential] = ()
 
     def with_args(self, args: dict[str, Any] | None) -> Judge:
         

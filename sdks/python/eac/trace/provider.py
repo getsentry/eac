@@ -3,8 +3,9 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Any
+from typing import Any, Sequence
 
+from eac.credential import Credential
 from eac.models import LLMMetrics
 
 
@@ -27,6 +28,10 @@ class AgentTraceProvider(ABC):
     or a dataset.yml. eac builds it with the entry's config as keyword
     arguments. May be async.
     """
+
+    #: What the provider needs. eac checks them before the phases that use
+    #: it, so build clients when they're first used, not in __init__.
+    credentials: Sequence[Credential] = ()
 
     @abstractmethod
     def fetch(

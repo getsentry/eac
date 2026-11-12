@@ -20,7 +20,8 @@ The Rust types are in `src/schema/`. Their JSON Schema is in
 - When eac closes fd 3, the process should exit. After 5 seconds eac kills it.
 
 ```jsonc
-{"protocol": 1, "capabilities": ["agent_trace"]}     // ready line: a provider declares its kind, workers send []
+{"protocol": 1, "capabilities": ["agent_trace"],     // ready line: a provider declares its kind, workers send []
+ "credentials": [Credential]}                         // optional: what a provider needs
 {"id": 1, "method": "discover", "params": {...}}      // request
 {"id": 1, "result": {...}}                            // response
 {"id": 1, "error": {"message": "...", "traceback": "..."}}
@@ -53,7 +54,16 @@ environment or the runtime's `env` in `eac.yml` sets them.
 
 // Seed: key is a content hash, and seeds with the same key are set up once
 {"name": "project", "key": "4d950d98...",
- "cache": true}                              // false: torn down after each run (e.g. the agent mutates it)
+ "cache": true,                              // false: torn down after each run (e.g. the agent mutates it)
+ "credentials": [Credential]}                // optional: what setting it up and tearing it down need, children's included
+
+// Credential: a token, CLI login and so on that something needs. The SDK
+// rebuilds it from path and fields, and the same path and fields are the
+// same credential.
+{"path": "evals.auth:GitHub", "fields": {"repo": "getsentry/sentry"},
+ "name": "github",                           // for status lines and prompts
+ "setup_instructions": "Set GITHUB_TOKEN...",  // optional: shown when it isn't set up
+ "manual": false}                            // true: it can only be set up by hand, so eac doesn't offer to log in
 
 // DatasetRef: where a dataset's code is. References are "module.path:attr"
 // or "./file.py:attr" relative to the project root. eac rewrites a
@@ -107,6 +117,9 @@ every case with. Check that those can be built.
 - Return an error to reject them.
 - Return `{"args": {...}}` with defaults filled in. Those are the args eac
   records and sends to the runner.
+- Also return `"runner_credentials": [Credential]`, what the runner needs with
+  these args, and `"judge_credentials": {name: [Credential]}`, what each of
+  the run's judges needs. eac records both so later phases can check them.
 
 ### `seed.setup` / `seed.teardown`
 
@@ -143,6 +156,26 @@ Params: `{"dataset", "record", "judges", "judge_args"?, "conversation"?}`.
 Score the record with the named online judges. The names are the ones in the
 DatasetRef, and `judge_args` is keyed by them. Returns `{"scores": [Score]}`.
 
+### `credentials.check` / `credentials.login`
+
+These take no `dataset`. Before each phase, eac sends `credentials.check
+{"credentials": [Credential]}` with every distinct credential the phase needs,
+and the worker returns `{"authenticated": [bool]}` in the same order. Check
+them at once, and report one that fails to check as not set up. eac skips
+this when `$CI` is set.
+
+For each one that isn't set up, eac may send `credentials.login
+{"credential"}`: when it asks on a terminal and the user agrees, or from
+`eac auth`. It starts a separate worker for this with the terminal as its
+stdin and stderr, and its stdout going to eac's stderr, so login can prompt or
+run a command like `gh auth login`. Return `{"env": {...}}` with any
+variables the credential needs, or an error saying why login failed. After its
+logins, eac restarts the running workers and providers so they get the
+variables, which win over the real environment, then checks those credentials
+again. It saves the variables of the ones that pass to
+`<artifacts>/credentials/saved.json`, which every later command loads ahead of
+the real environment and `.env`.
+
 ## Provider methods
 
 eac starts a process for each provider entry. The Python SDK's
@@ -151,7 +184,8 @@ process declares its kind as its one capability and answers that kind's
 methods. eac checks the kind before a run starts.
 
 A provider whose `config` needs a `${VAR}` that isn't set isn't started, and
-eac says so once per command.
+eac says so once per command. A provider can list the credentials it needs in
+its ready line, and eac checks them before the phases that use it.
 
 Each kind is configured in `eac.yml` or a `dataset.yml`:
 

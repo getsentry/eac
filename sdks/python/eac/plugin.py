@@ -21,7 +21,7 @@ from eac import protocol as wire
 from eac.seed.provider import SeedCacheProvider, SeedRef
 from eac.trace.provider import AgentTrace, AgentTraceProvider
 from eac.upload.provider import ResultUploadProvider
-from eac.worker import Server, WorkerError, _build, _call, run
+from eac.worker import Server, WorkerError, _build, _call, _credentials, run
 
 #: Provider base classes by the capability they declare.
 KINDS: dict[str, type] = {
@@ -37,6 +37,7 @@ class Plugin(Server):
         self._kind = kind
         self._provider = provider
         self.capabilities = [kind]
+        self.credentials = _credentials(provider.credentials)
 
     async def _dispatch(self, method: str, params: dict[str, Any]) -> Any:
         prefix, _, name = method.partition(".")

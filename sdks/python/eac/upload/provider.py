@@ -2,7 +2,9 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from pathlib import Path
-from typing import Any
+from typing import Any, Sequence
+
+from eac.credential import Credential
 
 
 class ResultUploadProvider(ABC):
@@ -15,6 +17,10 @@ class ResultUploadProvider(ABC):
     dataset alone. eac builds it with the entry's config as keyword arguments.
     May be async.
     """
+
+    #: What the provider needs. eac checks them before the phases that use
+    #: it, so build clients when they're first used, not in __init__.
+    credentials: Sequence[Credential] = ()
 
     @abstractmethod
     def upload(

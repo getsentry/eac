@@ -66,7 +66,9 @@ impl Config {
                 cmd.env(key, value);
             }
         }
-        cmd.envs(&configured.env).env("EAC_ROOT", &self.root);
+        cmd.envs(&self.credentials_env)
+            .envs(&configured.env)
+            .env("EAC_ROOT", &self.root);
         Ok(cmd)
     }
 }
@@ -108,7 +110,7 @@ pub fn python_command(root: &Path) -> Vec<String> {
             return vec![python.to_string_lossy().into_owned()];
         }
     }
-    project_python(root, on_path("uv"))
+    project_python(root, which::which("uv").is_ok())
 }
 
 fn project_python(root: &Path, has_uv: bool) -> Vec<String> {
@@ -137,11 +139,6 @@ fn project_dirs(root: &Path) -> Vec<&Path> {
         }
     }
     vec![root]
-}
-
-fn on_path(program: &str) -> bool {
-    std::env::var_os("PATH")
-        .is_some_and(|path| std::env::split_paths(&path).any(|dir| dir.join(program).is_file()))
 }
 
 #[cfg(test)]

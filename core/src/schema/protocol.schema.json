@@ -101,6 +101,25 @@
             "object",
             "null"
           ]
+        },
+        "judge_credentials": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/Credential"
+            },
+            "type": "array"
+          },
+          "default": {},
+          "description": "What each of the run's judges needs, by the name cases and --judge use.",
+          "type": "object"
+        },
+        "runner_credentials": {
+          "default": [],
+          "description": "What the runner needs with these args.",
+          "items": {
+            "$ref": "#/$defs/Credential"
+          },
+          "type": "array"
         }
       },
       "type": "object"
@@ -410,6 +429,88 @@
       ],
       "type": "object"
     },
+    "Credential": {
+      "description": "Credentials a seed, runner, judge or provider needs, such as a token or a\nCLI login. The SDK rebuilds it from `path` and `fields` to check it or log\nin, so eac can check each distinct one once, before the phases that need\nit.",
+      "properties": {
+        "fields": {
+          "additionalProperties": true,
+          "description": "What its class is built with.",
+          "type": "object"
+        },
+        "manual": {
+          "description": "It can only be set up by hand, so eac shows how instead of offering\nto log in.",
+          "type": "boolean"
+        },
+        "name": {
+          "description": "Shown in status lines and prompts, e.g. \"github\".",
+          "type": "string"
+        },
+        "path": {
+          "description": "Its class.",
+          "type": "string"
+        },
+        "setup_instructions": {
+          "description": "How to set it up by hand, shown when it isn't set up.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "path",
+        "name"
+      ],
+      "type": "object"
+    },
+    "CredentialsCheckParams": {
+      "properties": {
+        "credentials": {
+          "items": {
+            "$ref": "#/$defs/Credential"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "credentials"
+      ],
+      "type": "object"
+    },
+    "CredentialsCheckResult": {
+      "properties": {
+        "authenticated": {
+          "default": [],
+          "description": "Whether each credential is set up and works, in the order sent.",
+          "items": {
+            "type": "boolean"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "CredentialsLoginParams": {
+      "properties": {
+        "credential": {
+          "$ref": "#/$defs/Credential"
+        }
+      },
+      "required": [
+        "credential"
+      ],
+      "type": "object"
+    },
+    "CredentialsLoginResult": {
+      "properties": {
+        "env": {
+          "additionalProperties": {
+            "type": "string"
+          },
+          "default": {},
+          "description": "Environment variables the credential needs. eac gives them to every\nprocess it starts, and saves them for later commands once the\ncredential checks out.",
+          "type": "object"
+        }
+      },
+      "type": "object"
+    },
     "Dataset": {
       "properties": {
         "agent": {
@@ -439,6 +540,16 @@
           "description": "--judge-args by judge name, kept so a re-judge uses the same ones.",
           "type": "object"
         },
+        "judge_credentials": {
+          "additionalProperties": {
+            "items": {
+              "$ref": "#/$defs/Credential"
+            },
+            "type": "array"
+          },
+          "description": "What each judge needs, by judge name, checked before judging.",
+          "type": "object"
+        },
         "judges": {
           "description": "The online judges this run picked, or a comparison's judges, which\nreplace each offline case's own. Kept so a re-judge uses the same ones.",
           "items": {
@@ -448,6 +559,13 @@
         },
         "name": {
           "type": "string"
+        },
+        "runner_credentials": {
+          "description": "What the runner needs with these args, checked before collecting.",
+          "items": {
+            "$ref": "#/$defs/Credential"
+          },
+          "type": "array"
         },
         "runtime": {
           "type": "string"
@@ -936,6 +1054,14 @@
           },
           "type": "array"
         },
+        "credentials": {
+          "default": [],
+          "description": "What the provider needs. Workers leave it empty.",
+          "items": {
+            "$ref": "#/$defs/Credential"
+          },
+          "type": "array"
+        },
         "protocol": {
           "const": 1,
           "format": "int64",
@@ -1209,6 +1335,13 @@
         "cache": {
           "description": "Cached seeds are reused across runs while their key matches. Uncached\nones are torn down after the run, e.g. because the agent mutates them.",
           "type": "boolean"
+        },
+        "credentials": {
+          "description": "What setting it up or tearing it down needs, its children's included.",
+          "items": {
+            "$ref": "#/$defs/Credential"
+          },
+          "type": "array"
         },
         "key": {
           "type": "string"
@@ -1547,6 +1680,40 @@
           ],
           "type": "object"
         },
+        "credentials.check": {
+          "additionalProperties": false,
+          "description": "Checks whether each credential is set up and works.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/CredentialsCheckParams"
+            },
+            "result": {
+              "$ref": "#/$defs/CredentialsCheckResult"
+            }
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
+        "credentials.login": {
+          "additionalProperties": false,
+          "description": "Logs in to a credential. Sent to a worker started on the terminal, so login can prompt.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/CredentialsLoginParams"
+            },
+            "result": {
+              "$ref": "#/$defs/CredentialsLoginResult"
+            }
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
         "discover": {
           "additionalProperties": false,
           "description": "Imports the dataset's code and describes it, with no side effects beyond the import.",
@@ -1635,6 +1802,8 @@
         "args.validate",
         "case.execute",
         "case.judge",
+        "credentials.check",
+        "credentials.login",
         "discover",
         "online.fetch",
         "online.judge",

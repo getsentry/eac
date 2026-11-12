@@ -12,6 +12,7 @@ from datetime import datetime
 from typing import TYPE_CHECKING, Any, ClassVar, Iterable, Sequence
 
 if TYPE_CHECKING:
+    from eac.credential import Credential
     from eac.judge.judge import Judge
     from eac.seed.seed import Seed
 
@@ -119,6 +120,11 @@ class OfflineRunner(ABC):
         """Run the case and return its output as a JSON-serializable dict.
         May be async."""
 
+    def credentials(self, args: dict[str, Any]) -> Sequence[Credential]:
+        """What running cases with these --args needs. eac checks them
+        before the collect phase. Defaults to none."""
+        return ()
+
 
 class OnlineRunner(ABC):
     """Reads output the system already produced in production.
@@ -131,6 +137,11 @@ class OnlineRunner(ABC):
     def fetch(self, since: datetime, until: datetime, limit: int) -> Iterable[Record]:
         """Return at most `limit` Records observed in [since, until). May be
         async."""
+
+    def credentials(self, args: dict[str, Any]) -> Sequence[Credential]:
+        """What fetching records with these --args needs. eac checks them
+        before the collect phase. Defaults to none."""
+        return ()
 
 
 def stable_hash(value: Any) -> str:

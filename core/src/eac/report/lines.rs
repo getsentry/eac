@@ -3,7 +3,7 @@
 
 use std::fmt;
 
-use super::color::{paint, BOLD, DIM, YELLOW};
+use super::color::{paint, BOLD, DIM, GREEN, RED, YELLOW};
 
 macro_rules! info {
     ($($arg:tt)*) => { $crate::eac::report::info(format_args!($($arg)*)) };
@@ -31,6 +31,12 @@ pub fn detail(args: fmt::Arguments) {
 
 pub fn warning(args: fmt::Arguments) {
     eprintln!("  {}", paint(YELLOW, &args.to_string()));
+}
+
+/// A check's result, such as whether a credential is set up.
+pub fn checked(ok: bool, what: &str) {
+    let mark = if ok { paint(GREEN, "✓") } else { paint(RED, "✗") };
+    eprintln!("  {mark} {what}");
 }
 
 pub fn worker_log(level: &str, line: &str) {

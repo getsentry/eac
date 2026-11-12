@@ -8,6 +8,7 @@ from abc import ABC, abstractmethod
 from datetime import UTC, datetime
 from typing import Any, ClassVar, Iterator, Sequence
 
+from eac.credential import Credential
 from eac.models import stable_hash
 
 
@@ -26,6 +27,10 @@ class Seed(ABC):
     cacheable: ClassVar[bool] = True
 
     children: Sequence[Seed] = ()
+
+    #: What setting this seed up and cleaning it up needs. eac checks them,
+    #: and its children's, before seeding and tearing down.
+    credentials: Sequence[Credential] = ()
 
     #: What the parent seed's share() returned. None for a top-level seed.
     parent: Any = None

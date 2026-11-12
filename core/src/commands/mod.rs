@@ -1,5 +1,6 @@
 //! Command implementations, called from `cli`.
 
+mod auth;
 mod catalog;
 mod compare;
 mod list;
@@ -9,6 +10,7 @@ mod runs;
 mod schema;
 mod upload;
 
+pub use self::auth::auth;
 pub use self::catalog::catalog;
 pub use self::compare::compare;
 pub use self::list::list;

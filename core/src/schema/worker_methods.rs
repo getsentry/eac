@@ -8,7 +8,8 @@ use serde_json::Value;
 
 use super::fields::{no_object, no_strings, nullable};
 use super::types::{
-    Case, DatasetRef, Handle, HandleSchema, Metrics, Mode, Object, Record, Score, Seed,
+    Case, Credential, DatasetRef, Handle, HandleSchema, Metrics, Mode, Object, Record, Score,
+    Seed,
 };
 
 #[derive(Serialize, JsonSchema)]
@@ -50,6 +51,38 @@ pub struct ArgsValidateResult {
     /// The args with defaults filled in. Absent keeps them as sent.
     #[serde(default)]
     pub args: Option<Object>,
+    /// What the runner needs with these args.
+    #[serde(default, deserialize_with = "nullable")]
+    pub runner_credentials: Vec<Credential>,
+    /// What each of the run's judges needs, by the name cases and --judge use.
+    #[serde(default, deserialize_with = "nullable")]
+    pub judge_credentials: BTreeMap<String, Vec<Credential>>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct CredentialsCheckParams<'a> {
+    pub credentials: &'a [Credential],
+}
+
+#[derive(Default, Deserialize, JsonSchema)]
+pub struct CredentialsCheckResult {
+    /// Whether each credential is set up and works, in the order sent.
+    #[serde(default, deserialize_with = "nullable")]
+    pub authenticated: Vec<bool>,
+}
+
+#[derive(Serialize, JsonSchema)]
+pub struct CredentialsLoginParams<'a> {
+    pub credential: &'a Credential,
+}
+
+#[derive(Default, Deserialize, JsonSchema)]
+pub struct CredentialsLoginResult {
+    /// Environment variables the credential needs. eac gives them to every
+    /// process it starts, and saves them for later commands once the
+    /// credential checks out.
+    #[serde(default, deserialize_with = "nullable")]
+    pub env: BTreeMap<String, String>,
 }
 
 #[derive(Serialize, JsonSchema)]

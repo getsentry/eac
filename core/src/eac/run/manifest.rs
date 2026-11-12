@@ -7,7 +7,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::eac::{Shard, Source};
-use crate::schema::{nullable, Case, DatasetRef, Object};
+use crate::schema::{nullable, Case, Credential, DatasetRef, Object};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Manifest {
@@ -80,6 +80,20 @@ pub struct Dataset {
         skip_serializing_if = "Object::is_empty"
     )]
     pub judge_args: Object,
+    /// What the runner needs with these args, checked before collecting.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "Vec::is_empty"
+    )]
+    pub runner_credentials: Vec<Credential>,
+    /// What each judge needs, by judge name, checked before judging.
+    #[serde(
+        default,
+        deserialize_with = "nullable",
+        skip_serializing_if = "BTreeMap::is_empty"
+    )]
+    pub judge_credentials: BTreeMap<String, Vec<Credential>>,
     #[serde(default, deserialize_with = "nullable")]
     pub cases: Vec<Case>,
 }

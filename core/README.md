@@ -1,44 +1,230 @@
 # core
 
-The `eac` CLI. Datasets are written in Python, the only runtime so far. Each
-one is declared in a `dataset.yml` next to its code. `eac.yml` marks the
-project root and holds the runtimes, providers and judges that datasets share.
-The CLI never runs eval code itself. It starts a worker for each dataset's
-runtime and drives it over the protocol in [PROTOCOL.md](PROTOCOL.md).
+This folder holds the `eac` command-line tool, written in Rust. It reads a
+project's config, works out which cases to run, starts the processes that run
+them, and saves every run to disk so you can inspect it or judge it again
+later.
+
+The CLI never runs eval code itself. Users write runners, cases, judges and
+providers against an SDK. Python is the only SDK so far, in
+[`sdks/python`](../sdks/python). The CLI runs that code in separate processes
+and talks to them over a small JSON protocol, described in
+[PROTOCOL.md](PROTOCOL.md). Because of this split, the CLI doesn't depend on
+any one language: supporting a new one means writing a new SDK, and how runs
+work stays the same.
+
+If you want to write evals rather than work on the CLI, start with the
+[Python SDK's README](../sdks/python/README.md) instead.
+
+## How it works
+
+```
+  eac.yml + dataset.yml files
+              │
+              ▼
+           Config ──► Engine ──┬──► SDK workers   (python -m eac.worker)
+                               ├──► providers     (python -m eac.plugin)
+                               │
+                               ▼
+                       .eac/runs/<id>/
+```
+
+Most of the code makes sense once you know these four ideas.
+
+**Projects and datasets.** `eac.yml` marks the root of a project and holds
+settings that every dataset shares. Each dataset is a `dataset.yml` file that
+sits next to its code, anywhere under the root. The CLI finds all of them,
+reads and checks everything up front into a single `Config`, and then picks
+the datasets the command applies to.
+
+**Workers.** For each runtime, eac starts an SDK worker process. The worker
+imports the user's code and does the real work: it lists a dataset's cases,
+sets up seeds (fixtures), runs the system under test on a case, and judges the
+output. eac sends requests on the child's file descriptor 3 and reads
+responses on fd 4. That leaves stdout and stderr to user code, and eac prints
+them as logs.
+
+**Providers.** Connections to outside services are also code that users plug
+in. There are three kinds: seed caches shared between machines, trace stores
+that judges read from, and places to upload results to. Each configured
+provider runs in its own process and speaks the same protocol as workers.
+
+**Concurrency.** A worker handles one request at a time, so neither the SDK
+nor the user's code has to handle concurrent calls. To run a dataset's cases
+in parallel, eac starts several workers and drives each one from its own
+thread.
+
+## The flow of a run
+
+A run moves through phases, and each phase is its own command. Every phase
+writes its results to the run's directory, and the next phase reads them from
+there. This means the phases can run separately, even in separate CI jobs,
+and you can judge a run again without running its cases again.
+
+### Offline
+
+Offline evals run your system on cases you wrote, in three phases:
+
+```
+eac offline seed       pick the cases, create a run, set up its seeds   -> seeds.json
+eac offline collect    run the system under test on each case          -> outputs/
+eac offline judge      score each output, then upload the results      -> scores/ traces/ results/ summary.json
+```
+
+1. **Seed** picks the cases to run and has each dataset's SDK check the
+   `--args`. Then it creates the run directory and records what was picked in
+   `manifest.json`. Last, it sets up each case's seeds, which are the
+   fixtures a case needs, such as a project or a database. Cases that share a
+   seed share one setup, and cached seeds are reused from earlier runs, from
+   the local cache or a seed cache provider. eac prints the run id on stdout
+   so CI can pass it to the later phases.
+2. **Collect** sends each case to a worker, along with its seeds and a
+   conversation id for tagging the agent's run. The worker calls the
+   dataset's runner, and eac saves whatever it returns as the case's output.
+3. **Judge** fetches each case's agent trace from the trace providers, then
+   has a worker run the case's judges on the output and its trace. eac saves
+   the scores and a summary, prints a results table, and sends the run to the
+   result upload providers. It exits with `1` if any case failed or errored.
+
+`eac offline run` runs all three phases in one go, then tears down the seeds
+that weren't cached.
+
+### Online
+
+Online evals judge what your system already did in production. There are no
+seeds, so there are only two phases:
+
+```
+eac online collect     fetch production records from a time window     -> outputs/
+eac online judge       score them with the judges picked, then upload  -> scores/ traces/ results/ summary.json
+```
+
+1. **Collect** creates a run and asks each dataset's online runner for the
+   records in a time window, which `--since`, `--window-end` and `--limit`
+   set. Each record is saved as an output.
+2. **Judge** works like offline judging, except you pick the judges with
+   `--judge` from the ones the datasets offer. Online runs report each judge's
+   mean score and never fail.
+
+`eac online run` runs both phases in one go.
+
+### Credentials
+
+Seeds, runners, judges and providers can declare credentials they need, such
+as a GitHub token or a gcloud login. Before a command starts its first phase,
+eac collects the credentials of every phase it will run, checks each distinct
+one once, and stops before setting anything up if one isn't set up. On a
+terminal, it first offers to log in. Login runs in a worker attached to the
+terminal. Once a credential checks out, eac saves the variables its login
+returned to `credentials/saved.json` in the artifacts directory, owner-only and
+with a `.gitignore` of its own so they're never committed. eac never edits your
+`.env`. Every later command gives the saved values to the processes it starts
+and to `${VAR}`s in provider config, ahead of `.env` and your shell. When one
+goes stale, its check fails and logging in again replaces it, or delete its
+entry to start over. `eac auth` checks every credential the datasets need and
+logs in to the missing ones without asking, which is handy on a new machine.
+
+eac skips these checks when `$CI` is set, since CI sets up credentials itself.
+
+`eac --help` lists every other command, such as `list`, `compare` and
+`upload`, and every flag.
+
+## Finding your way around
+
+- **`src/cli/`** defines every command and flag (with clap), and maps each
+  command to the function that handles it. To follow what a command does,
+  start here.
+- **`src/commands/`** has one module per command. Each one is short: it loads
+  the config, builds an `Engine`, runs the phases in order, and decides the
+  exit code. Steps that several commands share live in `runs.rs`.
+- **`src/eac/`** holds the core logic. `Engine` owns the config, the workers
+  and the providers, and `phases/` adds the methods that discover, check
+  credentials, seed, collect and judge. Next to it are config loading (`config/`), the run
+  directory (`run/`), calls to providers (`providers/`), case selection and
+  sharding (`select.rs`), terminal output (`report/`), and recording which git
+  commit or CI job a run came from (`source/`).
+- **`src/worker/`** handles the child processes: starting a worker, its pipes,
+  waiting for responses while watching for Ctrl-C, and the pool that drives
+  several workers at once.
+- **`src/schema/`** defines the protocol's types in Rust. These types are the
+  source of truth, and the JSON Schema and the Python SDK's protocol types are
+  generated from them.
+
+A few conventions run through the code:
+
+- Terminal output goes to stderr through the `info!`, `detail!` and
+  `warning!` macros in `report/`. stdout is reserved for output meant to be
+  piped, such as the run id that `eac offline seed` prints for CI, or the JSON
+  from `eac catalog`.
+- Errors use `anyhow`. When evals ran but didn't all pass, a command returns
+  `FailedRun` and eac exits with `1`. Any other error exits with `2`.
+- A `mod.rs` file only declares its folder's modules and re-exports what the
+  rest of the crate uses. The actual code always lives in a named file.
+- Ctrl-C sets a global flag, `INTERRUPTED` in `main.rs`. Worker calls that are
+  in flight check it and give up.
 
 ## Build
 
 Building the CLI needs Rust 1.87 or newer, which you can install with
-[rustup](https://rustup.rs). It runs on macOS and Linux. The `Makefile` at the
-repo root wraps the commands, and `make` alone lists its targets:
+[rustup](https://rustup.rs). It runs on macOS and Linux. Run these from the
+repo root. `make` on its own lists every target.
 
 ```sh
-make build             # cargo build --release -> core/target/release/eac
-make install           # cargo install --path core, into ~/.cargo/bin
-make test              # unit tests, plus end-to-end tests against a stand-in worker and provider host
+make build             # release build -> core/target/release/eac
+make install           # install eac into ~/.cargo/bin
+make test              # unit and end-to-end tests
 make lint              # clippy, failing on any warning
-make generate          # after changing the protocol types in src/schema/
-make generate-check    # fails if a generated file is stale
+make generate          # regenerate the files derived from src/schema/
+make generate-check    # fail if a generated file is out of date
 ```
 
-`make generate` runs `scripts/generate.py`, which needs Python 3.9 or newer.
-It writes the protocol's JSON Schema to `src/schema/protocol.schema.json` and
-generates the Python SDK's `protocol` module from it.
-
-When working on the CLI, `cargo run` builds and runs it in one step:
+While you work on the CLI, `cargo run` builds and runs it in one step. The
+example project makes a handy target:
 
 ```sh
 cargo run --manifest-path core/Cargo.toml -- list -C examples/basic-example-python
 ```
 
-## eac.yml
+### Tests
 
-eac looks for `eac.yml` in the current directory, or the `-C` directory, and
-then in its parents. Paths in it are relative to the file, and workers run in
-its directory. Every key is optional, so an empty file is fine.
+Unit tests sit next to the code they test. The end-to-end tests in
+`tests/cli.rs` run the real `eac` binary against a small project in
+`tests/fixtures/project`. That project doesn't use the real SDK. Instead it
+has a stand-in `eac` package (`worker.py` and `plugin.py`) that answers the
+protocol and logs every call it gets, so a test can check exactly what the
+CLI sent. The tests only need a `python3` on your PATH, with no packages
+installed.
+
+## Making common changes
+
+- **A new flag or command.** Define it in `src/cli/args.rs`. Flags that
+  several commands share are grouped in `flags.rs`. Then route the command in
+  `dispatch.rs` and implement it in `src/commands/`.
+- **A new config key.** Add it to the struct for the file in `src/eac/config/`
+  (`eac_yml.rs` or `dataset_yml.rs`). Check its value in that module's
+  `impl Loader` block, so a mistake fails before anything runs. Then document
+  it in the reference below.
+- **A protocol change.** Edit the types in `src/schema/` and run
+  `make generate`, which needs Python 3.9 or newer. It rewrites
+  `src/schema/protocol.schema.json` and the Python SDK's `eac/protocol.py`.
+  Then update [PROTOCOL.md](PROTOCOL.md), the Python SDK, and the stand-in
+  worker in `tests/fixtures/project`.
+
+## Reference
+
+This section is the full reference for the config files and the run
+directory. The [Python SDK's README](../sdks/python/README.md) covers the
+same config from the point of view of someone writing evals.
+
+### eac.yml
+
+eac looks for `eac.yml` in the current directory, or the directory given with
+`-C`, and then in each parent directory. Paths in the file are relative to
+it, and workers run in its directory. Every key is optional, so an empty file
+works.
 
 ```yaml
-artifacts: .eac
+artifacts: .eac                                 # where runs and the seed cache go
 exclude: [legacy_evals]                         # not searched for dataset.yml
 
 offline:
@@ -58,47 +244,53 @@ offline:
 online:
   judges:                                       # every online dataset offers these
     - {name: llm_judge, path: "evals.judges.llm:LlmJudge", runtime: python}
-  # and agent_trace_provider and result_upload_provider, like offline's
+  # and agent_trace_provider and result_upload_provider, as in offline
 
 runtimes:
   python:
-    command: [uv, run, python]                  # interpreter; eac appends: -u -m eac.worker
+    command: [uv, run, python]                  # eac appends: -u -m eac.worker
     env: {PYTHONPATH: sdks/python}
 ```
 
-Providers are code that eac runs in a separate process, one per entry:
+- `exclude` lists folders and files that eac shouldn't search for
+  `dataset.yml`, such as another tool's datasets that happen to use the same
+  file name. Each one must exist.
+- `runtimes` sets how each runtime's processes start. eac picks the Python
+  interpreter from the first of these that's set: `$EAC_PYTHON`,
+  `runtimes.python.command`, the active virtualenv, the nearest `.venv` up to
+  the repo root, `uv run python` if there's a `uv.lock`, and finally
+  `python3`.
+- `offline` and `online` set the providers every dataset uses unless its
+  `dataset.yml` replaces them.
 
-- `seed_cache_provider` shares cached seeds between machines. eac looks a seed
-  up in `<artifacts>/seed-cache.json`, then asks each provider in order until
-  one has it. A seed that had to be set up is saved to every provider.
-- `agent_trace_provider` fetches agent traces for judges, with their cost and
-  token metrics. eac asks each in order until one has the trace.
+#### Providers
+
+eac starts each provider entry in its own process. There are three kinds:
+
+- `seed_cache_provider` shares cached seeds between machines. To find a seed,
+  eac first checks `<artifacts>/seed-cache.json`, then asks each provider in
+  order until one has it. When a seed has to be set up from scratch, eac saves
+  it to every provider.
+- `agent_trace_provider` fetches an agent's trace, with its cost and token
+  metrics, for judges to use. eac asks each provider in order until one has
+  the trace.
 - `result_upload_provider` sends judged runs somewhere, such as the evals
-  platform. Every one gets the run.
+  platform. Every provider gets every run.
 
-Each entry needs a `runtime`, and `config` goes to the provider's constructor.
-These are defaults for every dataset, and a `dataset.yml` can replace any of
-them.
+Each entry needs a `path` to its code and a `runtime`, and its `config` is
+passed to the provider's constructor. The Python SDK has a base class for each
+kind: `eac.SeedCacheProvider`, `eac.AgentTraceProvider` and
+`eac.ResultUploadProvider`. [PROTOCOL.md](PROTOCOL.md) lists the methods each
+kind must answer.
 
-`${VAR}` in a provider's `config` reads the environment, then the `.env` next
-to `eac.yml`. `${VAR:-default}` has a fallback. A provider whose variable isn't
-set is off for the run, and eac says so. Every process eac starts also gets
-the `.env` variables that the real environment doesn't set.
+In `config`, eac reads `${VAR}` (or `$VAR`) from the environment, then from
+the `.env` file next to `eac.yml`. `${VAR:-default}` gives a fallback, and
+`$$` is a literal `$`. An empty variable counts as unset. If a variable isn't
+set, eac turns that provider off for the run and tells you. Every
+process eac starts also gets the `.env` variables that the real environment
+doesn't already set.
 
-`exclude` lists folders and files that eac doesn't search for `dataset.yml`,
-such as another tool's datasets that use the same file name. Each must exist.
-
-eac picks the Python interpreter in this order: `$EAC_PYTHON`,
-`runtimes.python.command`, the active virtualenv, the nearest `.venv` up to
-the repo root, `uv run python` if there's a `uv.lock`, and `python3`.
-
-## dataset.yml
-
-Each dataset is a `dataset.yml` in the folder with its code. eac finds every
-one under the project root, so adding a dataset doesn't touch `eac.yml`. It
-skips hidden directories, dependencies such as `node_modules` and
-virtualenvs, build output, the artifacts directory and whatever `exclude`
-lists.
+### dataset.yml
 
 ```yaml
 # evals/autofix/rca/dataset.yml
@@ -110,7 +302,7 @@ offline:
   runner: ./offline_runner.py:AutofixRcaEvalRunner   # an OfflineRunner
   cases: ./offline_cases.py:AUTOFIX_RCA_SCENARIOS    # a sequence of Cases
   shard_config: {cases_per_shard: 12, max_shards: 10}
-  concurrency: 4                    # optional: cases run at once, each on its own worker (default 1)
+  concurrency: 4                    # optional: cases run at once (default 1)
   comparisons:
     - name: coding_agents
       judges: [AutofixRcaLlmEvaluator]   # optional: score every case with these instead
@@ -120,176 +312,58 @@ offline:
           args: {agent: claude_code}
   agent_trace_provider:             # optional: replaces eac.yml's, for this dataset
     - path: ./traces.py:Traces      # runs in the dataset's runtime
-  result_upload_provider:           # so can result_upload_provider and seed_cache_provider
+  result_upload_provider:           # seed_cache_provider can be replaced the same way
     - path: ./upload.py:TeamUpload
       config: {team: autofix}
   seed_cache_provider: []           # an empty list turns that kind off for this dataset
 
 online:
   runner: ./online_runner.py:AutofixE2EOnlineRunner  # an OnlineRunner
-  judges:                           # first, replacing eac.yml's online.judges of the same name
+  judges:
     - {name: focused_diff, path: "./judges/focused_diff_judge.py:FocusedDiffJudge"}
-  # and optional concurrency, agent_trace_provider and result_upload_provider, like offline's
+  # and optional concurrency, agent_trace_provider and result_upload_provider, as in offline
 ```
 
+- eac finds every `dataset.yml` under the project root, so adding a dataset
+  never means editing `eac.yml`. The search skips hidden directories,
+  dependency folders such as `node_modules` and virtualenvs, build output, the
+  artifacts directory, and anything listed in `exclude`.
 - A dataset needs an `offline` section, an `online` section, or both.
-  `eac offline …` runs the datasets with an `offline` section, and
-  `eac online …` the ones with an `online` section. `--dataset` picks them by
-  name.
-- A reference to code is either `module.path:attr`, which the runtime resolves
-  from the project root, or `./file.py:attr`, relative to the `dataset.yml`.
-  The file must exist. A file inside a package is imported under its module
-  name, so it's the same module your own code imports.
-- A runner, judge or provider reference can name a configured instance or a
-  class. eac builds a class with no arguments, or a provider with its
-  `config`.
-- Online judges are named. `--judge` and `--judge-args` use the name in the
-  YAML, and the judge's scores keep the judge's own name.
-- `concurrency` is how many cases eac runs at once, and then how many it
-  judges at once. eac starts that many workers for the dataset's runtime, at
-  most one per case, and sends each worker one case at a time. Runners and
-  judges don't need to be async or thread-safe. Each worker imports your code
+  `eac offline …` runs the datasets that have an `offline` section, and
+  `eac online …` runs the ones with an `online` section.
+- A reference to code takes one of two forms. `module.path:attr` is resolved
+  from the project root, and `./file.py:attr` is relative to the
+  `dataset.yml`. The file must exist. If the file is inside a package, it's
+  imported under its module name, so it's the same module the rest of your
+  code imports.
+- A runner, judge or provider reference can name a class or an instance
+  you've already configured. eac builds a class with no arguments, or builds
+  a provider with its `config`.
+- Online judges have names. `--judge` and `--judge-args` refer to a judge by
+  its name in the YAML, but its scores keep the judge's own name. A dataset's
+  own judges come first, and replace any of `eac.yml`'s `online.judges` with
+  the same name.
+- `concurrency` sets how many cases eac runs at once, and then how many it
+  judges at once. eac starts that many workers, never more than one per case,
+  and gives each worker one case at a time. Each worker imports your code
   separately. Seeding and provider calls still happen one at a time.
-  `--concurrency` overrides it for every dataset in a run.
-- Providers in a section replace `eac.yml`'s of the same kind for this
-  dataset. Kinds the section doesn't name come from `eac.yml`. In a run of
-  several datasets, each result upload provider gets the run with only the
-  datasets that use it.
-- With no `--dataset`, eac picks only the datasets whose `dataset.yml` is
-  below the directory it was run in, or below the `-C` directory.
+- Providers listed in a section replace `eac.yml`'s providers of the same
+  kind, for this dataset only. Kinds the section doesn't list still come from
+  `eac.yml`. When a run covers several datasets, each result upload provider
+  gets only the datasets that use it.
 
-## Commands
-
-```
-eac list                    datasets and cases (--case/--split show what a run would pick)
-eac catalog                 every dataset's cases, splits, comparisons and args schemas as JSON
-
-eac offline seed            create a run and set up its seeds   -> seeds.json
-eac offline collect         run the system on each case         -> outputs/
-eac offline judge           score the outputs, then upload      -> scores/ traces/ results/ summary.json
-eac offline run             all three, then tear down uncached seeds
-eac offline compare <name>  run each arm of a dataset's comparison and print them side by side
-eac offline shards          how many shards CI should fan out to
-eac offline prune           tear down cached seeds no case uses anymore (--all: every one)
-
-eac online collect          fetch production records            -> outputs/ (--since 1h, --window-end, --limit 500)
-eac online judge            score with --judge, then upload     -> scores/ traces/ results/ summary.json
-eac online run              both; takes --judge and the window flags
-eac upload [--run ID]       upload a judged run again
-```
-
-### Flags
-
-| Flags | What they do |
-|---|---|
-| `-C dir` | Where to look for `eac.yml` |
-| `--dataset` | Limit to a dataset (repeatable) |
-| `--case`, `--split` | Pick cases. Given both, a case must match both. A run skips disabled cases unless it names the case or one of its splits |
-| `--shard-index N` (`--shard-count M`) | Round-robin sharding, planned from each dataset's `shard_config`. An explicit `--case` list is never split |
-| `--concurrency N` | Run and judge N cases at once, each on its own worker, instead of each dataset's `concurrency` |
-| `--args JSON` | Runner args. The dataset's SDK checks them before anything is set up, and the run records them with defaults filled in |
-| `--judge-args JSON` | Judge args keyed by judge name, e.g. `{"llm_judge": {"rubric_file": "r.md"}}`. Online judges go by their name in the YAML. A judge left out uses its defaults. Checked before anything is set up, and recorded so a re-judge uses the same ones |
-| `--variant`, `--meta key=value` | Recorded on the run and in results and uploads |
-| `--run ID` | Operate on an existing run (`latest` by default) |
-| `--keep-seeds` | Leave uncached seeds in place after the run |
-| `--no-upload` | Don't send the judged run to the result upload providers |
-
-### Exit codes
-
-`0` all passed, `1` failures or errors, `2` eac itself failed. Online runs and
-comparisons report rather than gate, so they exit `0`.
-
-## Run files
+### Run directory
 
 ```
 .eac/seed-cache.json        cached seeds, shared across runs
 .eac/runs/<id>/
-  manifest.json             selection, args, source (git/CI), variant
+  manifest.json             what was selected, the args, the source (git or CI), the variant
   seeds.json                handles of every seed the run used
   outputs/<ds>/<case>.json
   traces/<ds>/<case>.json
   scores/<ds>/<case>.json
   results/<ds>.json         seer's RunResult shape, sent to result upload providers
   summary.json
-```
-
-Each phase reads the previous phase's files, so a run can be re-judged
-without re-running it.
-
-## Providers
-
-eac starts each provider entry as `python -m eac.plugin` in its runtime's
-environment. That imports the entry's `path` and builds it with its `config`.
-The Python SDK has a base class for each kind: `eac.SeedCacheProvider`,
-`eac.AgentTraceProvider` and `eac.ResultUploadProvider`.
-[PROTOCOL.md](PROTOCOL.md) lists the methods, and
-`tests/fixtures/project/eac/plugin.py` is a stand-in provider host that
-answers all of them.
-
-## Layout
-
-Each `mod.rs` only declares its folder's files and re-exports what the rest
-of the crate uses.
-
-```
-src/main.rs                 parses the command line, dispatches it, sets the exit code
-src/cli/                    the command line
-  args.rs                   the commands and their flags (clap)
-  flags.rs                  flag groups commands share, and what they open
-  parse.rs                  flag values: JSON objects, KEY=VALUE, counts, durations
-  dispatch.rs               runs the command typed
-src/commands/               what each command does
-  list.rs  catalog.rs       eac list, eac catalog
-  offline.rs                eac offline seed / collect / judge / run / shards / prune
-  compare.rs                eac offline compare
-  online.rs                 eac online collect / judge / run
-  upload.rs  schema.rs      eac upload, eac schema
-  runs.rs                   steps they share: start, seed, judge, tear down, exit code
-src/eac/                    everything short of the command line
-  engine.rs                 Engine: the config, each runtime's SDK workers, the providers
-  phases/                   what the engine runs, each adding methods to Engine
-    discover.rs             import datasets' code, check --args
-    seed.rs                 set up, reuse, tear down and prune seeds
-    collect.rs              run cases offline, fetch records online
-    judge.rs                score outputs, then upload
-  config/                   eac.yml and dataset.yml, read and checked into Config
-    project.rs              Config::load, and picking datasets by name or directory
-    loader.rs               reading the files, and the Loader that checks them
-    eac_yml.rs              eac.yml as written
-    dataset_yml.rs          dataset.yml: finding them, the file as written, the datasets it defines
-    provider.rs             provider entries, and which ones each dataset uses
-    runtime.rs              runtimes, and the commands that start workers and providers
-    env.rs                  .env and ${VAR}s
-    paths.rs                paths and references to code
-  providers/                calling providers
-    processes.rs            Providers: start each, check its kind, call it
-    seed_cache.rs           seed_cache.get / put / list / delete
-    agent_trace.rs          agent_trace.fetch
-    result_upload.rs        result_upload.upload, each provider with its datasets
-  run/                      the run directory and its files
-    dir.rs                  Run: create or open one, read and write its files
-    manifest.rs             manifest.json
-    seeds.rs                seeds.json and the seed cache
-    cases.rs                each case's output, trace, scores and status
-    summary.rs              summary.json
-    results.rs              results/<ds>.json, seer's RunResult, for uploads
-  select.rs                 --case / --split / sharding
-  report/                   what eac prints: lines, tables, colors, number formats
-  source/                   where a run came from: git, or a GitHub Actions job
-src/worker/                 runs a process that speaks the protocol
-  process.rs                Worker: spawn, wait until ready, call, close
-  pool.rs                   calling several workers at once, one thread each
-  pipes.rs                  the request and response pipes, as the child's fds 3 and 4
-  responses.rs              reading responses while watching for Ctrl-C
-  logs.rs                   forwarding the process's stdout and stderr
-  interrupted.rs            the error a call returns on Ctrl-C
-src/schema/                 the protocol types, and protocol.schema.json generated from them
-  framing.rs                the ready line, requests and responses
-  types.rs                  types methods share: Case, Seed, Score, DatasetRef, ...
-  worker_methods.rs         params and results of the SDK worker methods
-  provider_methods.rs       params and results of the provider methods
-  fields.rs                 serde helpers for their fields
-  document.rs               the JSON Schema document
 ```
 
 ## Not built yet

@@ -1,8 +1,10 @@
 """A stand-in provider host for eac's integration tests.
 
 eac starts it as `python -m eac.plugin` for each provider entry. It declares
-the entry's kind, or whatever its config's "declare" lists, and logs every call
-to plugin-log.jsonl in the project root. Its seed cache is store.json.
+the entry's kind, or whatever its config's "declare" lists, and needs the
+stand-in credentials for the variables its config's "needs" lists. It logs
+every call to plugin-log.jsonl in the project root. Its seed cache is
+store.json.
 """
 
 import json
@@ -63,7 +65,10 @@ def main():
         out.write(json.dumps(message) + "\n")
         out.flush()
 
-    send({"protocol": 1, "capabilities": CONFIG.get("declare", [KIND])})
+    credentials = [
+        {"path": "fixture:Token", "fields": {"var": var}, "name": var.lower()} for var in CONFIG.get("needs", [])
+    ]
+    send({"protocol": 1, "capabilities": CONFIG.get("declare", [KIND]), "credentials": credentials})
     for line in os.fdopen(3):
         request = json.loads(line)
         try:

@@ -11,16 +11,23 @@ If you want to write evals rather than work on the CLI, see the relevant [SDK's]
 
 ## How it works
 
-TODO
+The CLI drives every run, but your code runs in separate SDK processes. The CLI reads the config, sends each phase's work to those processes as JSON requests, and saves the results to the run's directory.
+
 ```
-  eac.yml + dataset.yml files
-              │
-              ▼
-           Config ──► Engine ──┬──► SDK workers   (python -m eac.worker)
-                               ├──► providers     (python -m eac.plugin)
-                               │
-                               ▼
-                       .eac/runs/<id>/
+   eac.yml + dataset.yml
+             │
+             ▼
+┌────────────────────────┐                ┌──────────────────────────────────┐
+│                        │ ── requests ─► │ workers   python -m eac.worker   │
+│        eac CLI         │ ◄─ responses ─ │ your runners, judges and seeds   │
+│                        │                └──────────────────────────────────┘
+│ seed → collect → judge │                ┌──────────────────────────────────┐
+│                        │ ── requests ─► │ providers python -m eac.plugin   │
+│                        │ ◄─ responses ─ │ seed cache, traces and uploads   │
+└────────────┬───────────┘                └──────────────────────────────────┘
+             │ each phase's results
+             ▼
+      .eac/runs/<id>/
 ```
 
 **Projects and datasets.** 

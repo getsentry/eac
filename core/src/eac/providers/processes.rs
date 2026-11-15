@@ -35,12 +35,9 @@ impl Providers {
     /// Starts every provider in eac.yml and dataset.yml that a run in mode can
     /// use, so a misconfigured one fails before the run starts. Each provider
     /// that's off says why once.
-    pub fn check(&mut self, mode: Mode, uploading: bool) -> Result<()> {
+    pub fn check(&mut self, mode: Mode) -> Result<()> {
         let cfg = Rc::clone(&self.cfg);
-        let mut kinds = vec![ProviderKind::SeedCache, ProviderKind::AgentTrace];
-        if uploading {
-            kinds.push(ProviderKind::ResultUpload);
-        }
+        let kinds = [ProviderKind::SeedCache, ProviderKind::AgentTrace];
         let mut seen = HashSet::new();
         for kind in kinds {
             for p in cfg.all_providers(kind, mode) {

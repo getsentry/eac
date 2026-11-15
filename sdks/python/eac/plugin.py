@@ -14,20 +14,17 @@ import sys
 
 from dataclasses import asdict
 from datetime import datetime
-from pathlib import Path
 from typing import Any, BinaryIO
 
 from eac import protocol as wire
 from eac.seed.provider import SeedCacheProvider, SeedRef
 from eac.trace.provider import AgentTrace, AgentTraceProvider
-from eac.upload.provider import ResultUploadProvider
 from eac.worker import Server, WorkerError, _build, _call, _credentials, run
 
 #: Provider base classes by the capability they declare.
 KINDS: dict[str, type] = {
     "seed_cache": SeedCacheProvider,
     "agent_trace": AgentTraceProvider,
-    "result_upload": ResultUploadProvider,
 }
 
 
@@ -72,16 +69,6 @@ class Plugin(Server):
                         result["metrics"] = asdict(found.metrics)
                     return result
                 return {"trace": found}
-            case "result_upload.upload":
-                url = await _call(
-                    provider.upload,
-                    run_id=params["run_id"],
-                    run_dir=Path(params["run_dir"]),
-                    manifest=params["manifest"],
-                    summary=params["summary"],
-                    results=params["results"],
-                )
-                return {"url": url}
         raise WorkerError(f"unknown method {method!r}")
 
 

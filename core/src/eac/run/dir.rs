@@ -126,15 +126,6 @@ impl Run {
         read_json(&path)
     }
 
-    pub fn read_summary(&self) -> Result<Summary> {
-        read_json(&self.path(&["summary.json"])).with_context(|| {
-            format!(
-                "run {} hasn't been judged: judge it with 'eac offline judge' or 'eac online judge'",
-                self.id
-            )
-        })
-    }
-
     pub fn read_output(&self, dataset: &str, case: &str) -> Result<Output> {
         read_json(&self.case_path("outputs", dataset, case))
     }
@@ -147,12 +138,6 @@ impl Run {
     pub fn read_scores(&self) -> Result<Vec<Scored>> {
         let mut out = read_all::<Scored>(&self.path(&["scores"]))?;
         out.sort_by(|a, b| (&a.dataset, &a.case).cmp(&(&b.dataset, &b.case)));
-        Ok(out)
-    }
-
-    pub fn read_results(&self) -> Result<Vec<RunResult>> {
-        let mut out = read_all::<RunResult>(&self.path(&["results"]))?;
-        out.sort_by(|a, b| a.dataset_name.cmp(&b.dataset_name));
         Ok(out)
     }
 }

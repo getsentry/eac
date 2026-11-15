@@ -17,7 +17,6 @@ from eac.protocol import PROTOCOL_VERSION
 from eac.seed.provider import CachedSeed, SeedCacheProvider, SeedRef
 from eac.seed.seed import Seed, current_week_salt
 from eac.trace.provider import AgentTrace, AgentTraceProvider
-from eac.upload.provider import ResultUploadProvider
 
 __all__ = [
     "AgentTrace",
@@ -32,7 +31,6 @@ __all__ = [
     "OnlineRunner",
     "PROTOCOL_VERSION",
     "Record",
-    "ResultUploadProvider",
     "Score",
     "Seed",
     "SeedCacheProvider",

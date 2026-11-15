@@ -86,8 +86,8 @@ impl Engine {
 
     /// Starts every provider a run in mode can use, so a misconfigured one
     /// fails before the run starts.
-    pub fn check_providers(&mut self, mode: Mode, uploading: bool) -> Result<()> {
-        self.providers.check(mode, uploading)
+    pub fn check_providers(&mut self, mode: Mode) -> Result<()> {
+        self.providers.check(mode)
     }
 }
 

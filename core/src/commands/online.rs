@@ -3,7 +3,7 @@ use chrono::{DateTime, SecondsFormat, Utc};
 
 use super::runs::{check_judge_args, judge_run, new_manifest, open_run};
 use crate::cli::{
-    Concurrency, JudgeArgs, JudgedRunArgs, NoUpload, Project, RunArgs, RunRef, Scope, WindowArgs,
+    Concurrency, JudgeArgs, JudgedRunArgs, Project, RunArgs, RunRef, Scope, WindowArgs,
 };
 use crate::eac::{report, Dataset, Discovered, Engine, Manifest, Phase, Run, Window};
 use crate::schema::{Mode, Object};
@@ -19,7 +19,7 @@ pub fn online_collect(scope: &Scope, window: &WindowArgs, run_args: &RunArgs) ->
     for d in &mut datasets {
         engine.validate_args(d, Mode::Online, &args)?;
     }
-    engine.check_credentials(&datasets, &[Phase::Collect], false)?;
+    engine.check_credentials(&datasets, &[Phase::Collect])?;
     let (run, _) = collect_run(&mut engine, datasets, window, run_args)?;
     info!("run {}", run.id);
     println!("{}", run.id);
@@ -35,9 +35,7 @@ pub fn online_judge(
     judges: &[String],
     judge_args: &JudgeArgs,
     concurrency: &Concurrency,
-    upload: &NoUpload,
 ) -> Result<()> {
-    let uploading = !upload.no_upload;
     let mut engine = project.engine()?;
     engine.set_concurrency(concurrency.concurrency);
     let (run, mut m) = open_run(&engine, run_ref, Mode::Online, "judge")?;
@@ -62,11 +60,11 @@ pub fn online_judge(
         let args = d.args.clone();
         engine.validate_args(d, Mode::Online, &args)?;
     }
-    // Recorded, so results, uploads and a later re-judge use these judges.
+    // Recorded, so results and a later re-judge use these judges.
     run.write_manifest(&m)?;
-    engine.check_providers(Mode::Online, uploading)?;
-    engine.check_credentials(&m.datasets, &[Phase::Judge], uploading)?;
-    judge_run(&mut engine, &run, &m, uploading)?;
+    engine.check_providers(Mode::Online)?;
+    engine.check_credentials(&m.datasets, &[Phase::Judge])?;
+    judge_run(&mut engine, &run, &m)?;
     Ok(())
 }
 
@@ -78,17 +76,15 @@ pub fn online_run(
     window: &WindowArgs,
     run_args: &JudgedRunArgs,
     concurrency: &Concurrency,
-    upload: &NoUpload,
 ) -> Result<()> {
     let window = parse_window(window)?;
     if judges.is_empty() {
         bail!("--judge is required; 'eac list' shows each dataset's online judges");
     }
-    let uploading = !upload.no_upload;
     let mut engine = scope.project.engine()?;
     engine.set_concurrency(concurrency.concurrency);
     let found = scope.discover_online(&mut engine)?;
-    engine.check_providers(Mode::Online, uploading)?;
+    engine.check_providers(Mode::Online)?;
     let mut datasets = online_datasets(&found)?;
     let judge_args = run_args.judge.judge_args.clone().unwrap_or_default();
     pick_judges(&mut datasets, judges, &judge_args)?;
@@ -96,9 +92,9 @@ pub fn online_run(
     for d in &mut datasets {
         engine.validate_args(d, Mode::Online, &args)?;
     }
-    engine.check_credentials(&datasets, &[Phase::Collect, Phase::Judge], uploading)?;
+    engine.check_credentials(&datasets, &[Phase::Collect, Phase::Judge])?;
     let (run, m) = collect_run(&mut engine, datasets, window, &run_args.run)?;
-    judge_run(&mut engine, &run, &m, uploading)?;
+    judge_run(&mut engine, &run, &m)?;
     Ok(())
 }
 

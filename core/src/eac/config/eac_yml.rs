@@ -31,8 +31,6 @@ pub struct OfflineFile {
     pub seed_cache_provider: Vec<ProviderFile>,
     #[serde(default)]
     pub agent_trace_provider: Vec<ProviderFile>,
-    #[serde(default)]
-    pub result_upload_provider: Vec<ProviderFile>,
 }
 
 #[derive(Default, Deserialize)]
@@ -43,6 +41,4 @@ pub struct OnlineFile {
     pub judges: Vec<JudgeFile>,
     #[serde(default)]
     pub agent_trace_provider: Vec<ProviderFile>,
-    #[serde(default)]
-    pub result_upload_provider: Vec<ProviderFile>,
 }

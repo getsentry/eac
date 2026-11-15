@@ -1,4 +1,4 @@
-//! Scores every recorded output, then uploads the judged run.
+//! Scores every recorded output.
 
 use std::time::Instant;
 
@@ -133,21 +133,5 @@ impl Engine {
             summary.judges = aggregate(&run.read_scores()?);
         }
         Ok((summary, results))
-    }
-
-    /// Sends the judged run to the result upload providers its datasets use.
-    pub fn upload(
-        &mut self,
-        run: &Run,
-        m: &Manifest,
-        summary: &Summary,
-        results: &[RunResult],
-    ) -> Result<()> {
-        self.providers.upload(run, m, summary, results)
-    }
-
-    /// Whether any of a judged run's datasets has a result upload provider.
-    pub fn uploads(&self, m: &Manifest) -> bool {
-        self.providers.uploads(m)
     }
 }

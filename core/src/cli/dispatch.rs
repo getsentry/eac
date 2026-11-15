@@ -11,7 +11,6 @@ pub fn dispatch(command: Command) -> Result<()> {
         // TODO
         Command::Catalog { scope, output } => commands::catalog(&scope, output.as_deref()),
         Command::Auth { scope } => commands::auth(&scope),
-        Command::Upload { project, run } => commands::upload(&project, &run),
         Command::Schema => commands::schema(),
         Command::Offline(Offline::Seed {
             scope,
@@ -36,8 +35,7 @@ pub fn dispatch(command: Command) -> Result<()> {
             project,
             run,
             concurrency,
-            upload,
-        }) => commands::judge(&project, &run, &concurrency, &upload),
+        }) => commands::judge(&project, &run, &concurrency),
         Command::Offline(Offline::Run {
             scope,
             select,
@@ -45,16 +43,7 @@ pub fn dispatch(command: Command) -> Result<()> {
             run_args,
             concurrency,
             keep,
-            upload,
-        }) => commands::run(
-            &scope,
-            &select,
-            &shard,
-            &run_args,
-            &concurrency,
-            &keep,
-            &upload,
-        ),
+        }) => commands::run(&scope, &select, &shard, &run_args, &concurrency, &keep),
         Command::Offline(Offline::Compare {
             comparison,
             scope,
@@ -64,7 +53,6 @@ pub fn dispatch(command: Command) -> Result<()> {
             meta,
             concurrency,
             keep,
-            upload,
         }) => {
             // Base args for every arm. Each arm's own args override them.
             let run_args = JudgedRunArgs {
@@ -84,7 +72,6 @@ pub fn dispatch(command: Command) -> Result<()> {
                 &run_args,
                 &concurrency,
                 &keep,
-                &upload,
             )
         }
         Command::Offline(Offline::Shards { scope, select }) => commands::shards(&scope, &select),
@@ -100,15 +87,13 @@ pub fn dispatch(command: Command) -> Result<()> {
             judges,
             judge_args,
             concurrency,
-            upload,
-        }) => commands::online_judge(&project, &run, &judges, &judge_args, &concurrency, &upload),
+        }) => commands::online_judge(&project, &run, &judges, &judge_args, &concurrency),
         Command::Online(Online::Run {
             scope,
             judges,
             window,
             run_args,
             concurrency,
-            upload,
-        }) => commands::online_run(&scope, &judges, &window, &run_args, &concurrency, &upload),
+        }) => commands::online_run(&scope, &judges, &window, &run_args, &concurrency),
     }
 }

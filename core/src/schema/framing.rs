@@ -17,13 +17,12 @@ pub mod capability {
 
     pub const SEED_CACHE: &str = "seed_cache";
     pub const AGENT_TRACE: &str = "agent_trace";
-    pub const RESULT_UPLOAD: &str = "result_upload";
 
     /// Lists the capabilities, so generated types can check a ready line.
     pub fn schema(_: &mut SchemaGenerator) -> Schema {
         json_schema!({
             "type": "array",
-            "items": {"enum": [SEED_CACHE, AGENT_TRACE, RESULT_UPLOAD]}
+            "items": {"enum": [SEED_CACHE, AGENT_TRACE]}
         })
     }
 }

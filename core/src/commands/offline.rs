@@ -4,7 +4,7 @@ use anyhow::Result;
 
 use super::runs::{fail_on, judge_run, open_run, seed_run, start_run, teardown_uncached};
 use crate::cli::{
-    Concurrency, JudgedRunArgs, KeepSeeds, NoUpload, Project, RunRef, Scope, Select, ShardArgs,
+    Concurrency, JudgedRunArgs, KeepSeeds, Project, RunRef, Scope, Select, ShardArgs,
 };
 use crate::eac::{report, seed_id, select, Phase, Run};
 use crate::schema::Mode;
@@ -19,9 +19,9 @@ pub fn seed(
 ) -> Result<()> {
     let mut engine = scope.project.engine()?;
     let found = scope.discover_offline(&mut engine)?;
-    engine.check_providers(Mode::Offline, false)?;
+    engine.check_providers(Mode::Offline)?;
     let selection = sel.selection(Some(shard));
-    let (run, m) = start_run(&mut engine, &found, selection, run_args, &[Phase::Seed], false)?;
+    let (run, m) = start_run(&mut engine, &found, selection, run_args, &[Phase::Seed])?;
     seed_run(&mut engine, &run, &m)?;
     info!("run {}", run.id);
     println!("{}", run.id);
@@ -50,7 +50,7 @@ pub fn collect(project: &Project, run_ref: &RunRef, concurrency: &Concurrency) -
     let mut engine = project.engine()?;
     engine.set_concurrency(concurrency.concurrency);
     let (run, m) = open_run(&engine, run_ref, Mode::Offline, "collect")?;
-    engine.check_credentials(&m.datasets, &[Phase::Collect], false)?;
+    engine.check_credentials(&m.datasets, &[Phase::Collect])?;
     let seeds = run.read_seeds()?;
     report::phase("collect");
     engine.collect(&run, &m, &seeds)?;
@@ -59,18 +59,13 @@ pub fn collect(project: &Project, run_ref: &RunRef, concurrency: &Concurrency) -
 }
 
 /// Re-scores a run's recorded outputs without re-running the system.
-pub fn judge(
-    project: &Project,
-    run_ref: &RunRef,
-    concurrency: &Concurrency,
-    upload: &NoUpload,
-) -> Result<()> {
+pub fn judge(project: &Project, run_ref: &RunRef, concurrency: &Concurrency) -> Result<()> {
     let mut engine = project.engine()?;
     engine.set_concurrency(concurrency.concurrency);
     let (run, m) = open_run(&engine, run_ref, Mode::Offline, "judge")?;
-    engine.check_providers(Mode::Offline, !upload.no_upload)?;
-    engine.check_credentials(&m.datasets, &[Phase::Judge], !upload.no_upload)?;
-    let summary = judge_run(&mut engine, &run, &m, !upload.no_upload)?;
+    engine.check_providers(Mode::Offline)?;
+    engine.check_credentials(&m.datasets, &[Phase::Judge])?;
+    let summary = judge_run(&mut engine, &run, &m)?;
     fail_on(summary)
 }
 
@@ -82,27 +77,24 @@ pub fn run(
     run_args: &JudgedRunArgs,
     concurrency: &Concurrency,
     keep: &KeepSeeds,
-    upload: &NoUpload,
 ) -> Result<()> {
-    let uploading = !upload.no_upload;
     let mut engine = scope.project.engine()?;
     engine.set_concurrency(concurrency.concurrency);
     let found = scope.discover_offline(&mut engine)?;
-    engine.check_providers(Mode::Offline, uploading)?;
+    engine.check_providers(Mode::Offline)?;
     let (run, m) = start_run(
         &mut engine,
         &found,
         sel.selection(Some(shard)),
         run_args,
         &[Phase::Seed, Phase::Collect, Phase::Judge],
-        uploading,
     )?;
     let seeds = seed_run(&mut engine, &run, &m)?;
 
     let result = (|| {
         report::phase("collect");
         engine.collect(&run, &m, &seeds)?;
-        judge_run(&mut engine, &run, &m, uploading)
+        judge_run(&mut engine, &run, &m)
     })();
     if !keep.keep_seeds {
         let _ = teardown_uncached(&mut engine, &seeds);

@@ -3,7 +3,7 @@ use std::collections::HashSet;
 use anyhow::{bail, Context, Result};
 
 use super::runs::{check_judge_args, judge_run, new_manifest, seed_run, teardown_uncached};
-use crate::cli::{Concurrency, JudgedRunArgs, KeepSeeds, NoUpload, Scope, Select};
+use crate::cli::{Concurrency, JudgedRunArgs, KeepSeeds, Scope, Select};
 use crate::eac::{
     report, select, ArmRef, Comparison, Dataset, Discovered, Engine, Manifest, Phase, Run,
 };
@@ -18,9 +18,7 @@ pub fn compare(
     run_args: &JudgedRunArgs,
     concurrency: &Concurrency,
     keep: &KeepSeeds,
-    upload: &NoUpload,
 ) -> Result<()> {
-    let uploading = !upload.no_upload;
     let mut engine = scope.project.engine()?;
     engine.set_concurrency(concurrency.concurrency);
     let found = scope.discover_offline(&mut engine)?;
@@ -54,9 +52,9 @@ pub fn compare(
         };
         bail!("no selected dataset has a comparison named {name:?}; available: {available}");
     }
-    engine.check_providers(Mode::Offline, uploading)?;
+    engine.check_providers(Mode::Offline)?;
     for (d, comparison) in with {
-        compare_dataset(&mut engine, d, comparison, sel, run_args, keep, uploading)?;
+        compare_dataset(&mut engine, d, comparison, sel, run_args, keep)?;
     }
     Ok(())
 }
@@ -68,7 +66,6 @@ fn compare_dataset(
     sel: &Select,
     run_args: &JudgedRunArgs,
     keep: &KeepSeeds,
-    uploading: bool,
 ) -> Result<()> {
     let label = format!("{}.{}", d.name, comparison.name);
     let names: Vec<&str> = comparison.arms.iter().map(|a| a.name.as_str()).collect();
@@ -144,11 +141,7 @@ fn compare_dataset(
         arms.push((arm.name.clone(), dataset));
     }
     let datasets: Vec<Dataset> = arms.iter().map(|(_, d)| d.clone()).collect();
-    engine.check_credentials(
-        &datasets,
-        &[Phase::Seed, Phase::Collect, Phase::Judge],
-        uploading,
-    )?;
+    engine.check_credentials(&datasets, &[Phase::Seed, Phase::Collect, Phase::Judge])?;
 
     // Each arm seeds separately. Cached seeds come from the shared seed cache,
     // and uncached ones are fresh because the agent may change them.
@@ -171,7 +164,7 @@ fn compare_dataset(
         let result = (|| {
             report::phase("collect");
             engine.collect(&run, &m, &seeds)?;
-            judge_run(engine, &run, &m, uploading)
+            judge_run(engine, &run, &m)
         })();
         if !keep.keep_seeds {
             let _ = teardown_uncached(engine, &seeds);

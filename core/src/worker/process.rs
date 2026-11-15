@@ -20,7 +20,7 @@ use crate::schema::{Credential, Ready, Request, Response, VERSION};
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct Worker {
-    /// e.g. "python worker" or "result_upload_provider evals.upload:Upload", for messages.
+    /// e.g. "python worker" or "agent_trace_provider evals.traces:Traces", for messages.
     label: String,
     capabilities: Vec<String>,
     /// What a provider declared it needs.

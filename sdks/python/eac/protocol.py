@@ -19,7 +19,6 @@ Mode = Literal["offline", "online"]
 #: The methods a provider answers, for the capability it declares.
 ProviderMethod = Literal[
     "agent_trace.fetch",
-    "result_upload.upload",
     "seed_cache.delete",
     "seed_cache.get",
     "seed_cache.list",
@@ -28,12 +27,6 @@ ProviderMethod = Literal[
 
 #: seed_cache.list takes no params.
 SeedCacheListParams = dict[str, Any]
-
-Status = Literal["passed", "failed", "error"]
-
-#: What started a run, either a local command or a CI event. Matches seer's
-#: Source.trigger.
-Trigger = Literal["local", "pull_request", "push", "workflow_dispatch", "schedule"]
 
 #: The methods an SDK worker answers.
 WorkerMethod = Literal[
@@ -83,13 +76,6 @@ class ArgsValidateResult(TypedDict):
     judge_credentials: NotRequired[dict[str, list[Credential]]]
     #: What the runner needs with these args.
     runner_credentials: NotRequired[list[Credential]]
-
-
-class ArmRef(TypedDict):
-    """Which comparison arm a run is."""
-
-    arm: str
-    comparison: str
 
 
 class CachedSeed(TypedDict):
@@ -152,24 +138,6 @@ class CaseJudgeResult(TypedDict):
     scores: NotRequired[list[Score]]
 
 
-class CaseResult(TypedDict):
-    #: The output's "attributes" object, plus the case's splits.
-    attributes: dict[str, Any]
-    conversation_id: str | None
-    cost_usd: float
-    duration_seconds: float
-    end_time: str | None
-    error: str | None
-    expected_output: dict[str, Any] | None
-    input: dict[str, Any]
-    name: str
-    otel_metrics: Metrics
-    output: dict[str, Any] | None
-    scores: list[Score]
-    start_time: str | None
-    status: Status
-
-
 class Credential(TypedDict):
     """Credentials a seed, runner, judge or provider needs, such as a token or a CLI
     login. The SDK rebuilds it from `path` and `fields` to check it or log in, so eac
@@ -205,26 +173,6 @@ class CredentialsLoginResult(TypedDict):
     #: Environment variables the credential needs. eac gives them to every process it
     #: starts, and saves them for later commands once the credential checks out.
     env: NotRequired[dict[str, str]]
-
-
-class Dataset(TypedDict):
-    agent: NotRequired[str | None]
-    #: Validated --args, with the runner's defaults filled in.
-    args: NotRequired[dict[str, Any]]
-    cases: list[Case]
-    #: Where the dataset's code is, so later phases import the same code.
-    code: DatasetRef
-    #: --judge-args by judge name, kept so a re-judge uses the same ones.
-    judge_args: NotRequired[dict[str, Any]]
-    #: What each judge needs, by judge name, checked before judging.
-    judge_credentials: NotRequired[dict[str, list[Credential]]]
-    #: The online judges this run picked, or a comparison's judges, which replace each
-    #: offline case's own. Kept so a re-judge uses the same ones.
-    judges: NotRequired[list[str]]
-    name: str
-    #: What the runner needs with these args, checked before collecting.
-    runner_credentials: NotRequired[list[Credential]]
-    runtime: str
 
 
 class DatasetRef(TypedDict):
@@ -273,28 +221,6 @@ class JudgeRef(TypedDict):
     path: str
 
 
-class JudgeStat(TypedDict):
-    count: int
-    mean: float
-    name: str
-
-
-class Manifest(TypedDict):
-    comparison: NotRequired[ArmRef | None]
-    created_at: str
-    datasets: list[Dataset]
-    id: str
-    #: From --meta, passed through to results and uploads.
-    metadata: NotRequired[dict[str, str]]
-    #: Judges production records instead of running cases.
-    online: NotRequired[bool]
-    shard: NotRequired[Shard | None]
-    source: Source
-    #: Distinguishes runs of the same dataset at the same commit.
-    variant: NotRequired[str | None]
-    window: NotRequired[Window | None]
-
-
 class Metrics(TypedDict):
     """LLM usage for one case, reported by the runner or derived from its trace."""
 
@@ -337,7 +263,7 @@ class Ready(TypedDict):
     """The first line a worker or provider sends."""
 
     #: The provider's kinds. Workers leave it empty.
-    capabilities: NotRequired[list[Literal["seed_cache", "agent_trace", "result_upload"]]]
+    capabilities: NotRequired[list[Literal["seed_cache", "agent_trace"]]]
     #: What the provider needs. Workers leave it empty.
     credentials: NotRequired[list[Credential]]
     protocol: Literal[1]
@@ -363,41 +289,6 @@ class Response(TypedDict):
     error: NotRequired[Error | None]
     id: int
     result: NotRequired[Any]
-
-
-class ResultUploadParams(TypedDict):
-    """What a judged run's result upload providers receive."""
-
-    manifest: Manifest
-    results: list[RunResult]
-    run_dir: str
-    run_id: str
-    summary: Summary
-
-
-class ResultUploadResult(TypedDict):
-    #: Where the uploaded run can be seen, if anywhere.
-    url: NotRequired[str | None]
-
-
-class RunResult(TypedDict):
-    created_at: str
-    dataset_name: str
-    duration_seconds: float
-    metadata: dict[str, Any]
-    #: The cases. Seer's API calls them scenarios.
-    scenarios: list[CaseResult]
-    source: Source
-    summary: RunSummary
-
-
-class RunSummary(TypedDict):
-    errors: int
-    #: Judges that produced at least one score.
-    evaluators: list[str]
-    failed: int
-    passed: int
-    total: int
 
 
 class Score(TypedDict):
@@ -458,40 +349,3 @@ class SeedTeardownParams(TypedDict):
     dataset: DatasetRef
     handle: Handle
     seed: Seed
-
-
-class Shard(TypedDict):
-    #: Overrides each dataset's planned shard count.
-    count: NotRequired[int | None]
-    index: int
-
-
-class Source(TypedDict):
-    actor: NotRequired[str | None]
-    base_sha: NotRequired[str | None]
-    branch: NotRequired[str | None]
-    pr_number: NotRequired[int | None]
-    run_url: NotRequired[str | None]
-    sha: NotRequired[str | None]
-    trigger: Trigger
-
-
-class Summary(TypedDict):
-    created_at: str
-    duration_seconds: float
-    errors: int
-    failed: int
-    judges: NotRequired[list[JudgeStat]]
-    #: Online runs report each judge's mean instead of a verdict.
-    online: NotRequired[bool]
-    passed: int
-    run_id: str
-    total: int
-
-
-class Window(TypedDict):
-    """The production records an online run fetched."""
-
-    limit: int
-    since: str
-    until: str

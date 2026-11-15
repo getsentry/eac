@@ -17,7 +17,6 @@ use crate::schema::{capability, Mode, Object};
 pub enum ProviderKind {
     SeedCache,
     AgentTrace,
-    ResultUpload,
 }
 
 impl ProviderKind {
@@ -26,7 +25,6 @@ impl ProviderKind {
         match self {
             ProviderKind::SeedCache => "seed_cache_provider",
             ProviderKind::AgentTrace => "agent_trace_provider",
-            ProviderKind::ResultUpload => "result_upload_provider",
         }
     }
 
@@ -35,7 +33,6 @@ impl ProviderKind {
         match self {
             ProviderKind::SeedCache => capability::SEED_CACHE,
             ProviderKind::AgentTrace => capability::AGENT_TRACE,
-            ProviderKind::ResultUpload => capability::RESULT_UPLOAD,
         }
     }
 }
@@ -102,10 +99,8 @@ impl Config {
         match (mode, kind) {
             (Mode::Offline, ProviderKind::SeedCache) => &self.offline.seed_cache_provider,
             (Mode::Offline, ProviderKind::AgentTrace) => &self.offline.agent_trace_provider,
-            (Mode::Offline, ProviderKind::ResultUpload) => &self.offline.result_upload_provider,
             (Mode::Online, ProviderKind::SeedCache) => &[],
             (Mode::Online, ProviderKind::AgentTrace) => &self.online.agent_trace_provider,
-            (Mode::Online, ProviderKind::ResultUpload) => &self.online.result_upload_provider,
         }
     }
 

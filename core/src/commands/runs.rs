@@ -36,7 +36,6 @@ pub fn start_run(
     selection: Selection,
     run_args: &JudgedRunArgs,
     phases: &[Phase],
-    uploading: bool,
 ) -> Result<(Run, Manifest)> {
     let mut datasets = select(found, &selection)?;
     for f in found {
@@ -67,7 +66,7 @@ pub fn start_run(
         d.judge_args = judge_args.clone();
         engine.validate_args(d, Mode::Offline, &args)?;
     }
-    engine.check_credentials(&datasets, phases, uploading)?;
+    engine.check_credentials(&datasets, phases)?;
 
     let run = Run::create(&engine.config().artifacts)?;
     let m = Manifest {
@@ -107,16 +106,15 @@ pub fn teardown_uncached(engine: &mut Engine, seeds: &Seeds) -> Result<()> {
     engine.teardown(uncached)
 }
 
-pub fn judge_run(engine: &mut Engine, run: &Run, m: &Manifest, uploading: bool) -> Result<Summary> {
+/// Judges the run and saves its results, printing the run id on stdout so a
+/// script can find them, whether or not every case passed.
+pub fn judge_run(engine: &mut Engine, run: &Run, m: &Manifest) -> Result<Summary> {
     report::phase("judge");
     let (summary, results) = engine.judge(run, m)?;
     run.write_summary(&summary)?;
     run.write_results(&results)?;
     report::print_summary(&summary);
-    if uploading && engine.uploads(m) {
-        report::phase("upload");
-        engine.upload(run, m, &summary, &results)?;
-    }
+    println!("{}", run.id);
     Ok(summary)
 }
 

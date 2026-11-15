@@ -1,5 +1,5 @@
-//! Each dataset's results in the shape of seer's RunResult, so an upload
-//! provider can send them to the evals platform as they are.
+//! Each dataset's results in the shape of seer's RunResult, so a script can
+//! send them to the evals platform as they are.
 
 use std::collections::BTreeSet;
 

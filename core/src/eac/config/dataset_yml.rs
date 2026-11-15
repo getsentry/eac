@@ -48,7 +48,6 @@ pub struct OfflineDataset {
     /// list turns the kind off.
     pub seed_cache_provider: Option<Vec<Provider>>,
     pub agent_trace_provider: Option<Vec<Provider>>,
-    pub result_upload_provider: Option<Vec<Provider>>,
 }
 
 /// A dataset.yml's `online` section.
@@ -68,7 +67,6 @@ pub struct OnlineDataset {
     /// When set, replaces eac.yml's online providers of that kind. An empty
     /// list turns the kind off.
     pub agent_trace_provider: Option<Vec<Provider>>,
-    pub result_upload_provider: Option<Vec<Provider>>,
 }
 
 impl OfflineDataset {
@@ -77,7 +75,6 @@ impl OfflineDataset {
         match kind {
             ProviderKind::SeedCache => self.seed_cache_provider.as_deref(),
             ProviderKind::AgentTrace => self.agent_trace_provider.as_deref(),
-            ProviderKind::ResultUpload => self.result_upload_provider.as_deref(),
         }
     }
 
@@ -100,7 +97,6 @@ impl OnlineDataset {
         match kind {
             ProviderKind::SeedCache => None,
             ProviderKind::AgentTrace => self.agent_trace_provider.as_deref(),
-            ProviderKind::ResultUpload => self.result_upload_provider.as_deref(),
         }
     }
 
@@ -200,8 +196,6 @@ struct DatasetOfflineFile {
     seed_cache_provider: Option<Vec<ProviderFile>>,
     #[serde(default)]
     agent_trace_provider: Option<Vec<ProviderFile>>,
-    #[serde(default)]
-    result_upload_provider: Option<Vec<ProviderFile>>,
 }
 
 #[derive(Deserialize)]
@@ -214,8 +208,6 @@ struct DatasetOnlineFile {
     concurrency: Option<usize>,
     #[serde(default)]
     agent_trace_provider: Option<Vec<ProviderFile>>,
-    #[serde(default)]
-    result_upload_provider: Option<Vec<ProviderFile>>,
 }
 
 /// An online judge entry, in a dataset.yml or eac.yml's online.judges.
@@ -267,8 +259,6 @@ impl Loader<'_> {
                 let seed_cache_provider = replace(ProviderKind::SeedCache, o.seed_cache_provider)?;
                 let agent_trace_provider =
                     replace(ProviderKind::AgentTrace, o.agent_trace_provider)?;
-                let result_upload_provider =
-                    replace(ProviderKind::ResultUpload, o.result_upload_provider)?;
                 Some(OfflineDataset {
                     name: d.name.clone(),
                     file: rel.to_string(),
@@ -281,7 +271,6 @@ impl Loader<'_> {
                     comparisons: o.comparisons,
                     seed_cache_provider,
                     agent_trace_provider,
-                    result_upload_provider,
                 })
             }
         };
@@ -319,8 +308,6 @@ impl Loader<'_> {
                 };
                 let agent_trace_provider =
                     replace(ProviderKind::AgentTrace, o.agent_trace_provider)?;
-                let result_upload_provider =
-                    replace(ProviderKind::ResultUpload, o.result_upload_provider)?;
                 Some(OnlineDataset {
                     name: d.name.clone(),
                     file: rel.to_string(),
@@ -330,7 +317,6 @@ impl Loader<'_> {
                     judges,
                     concurrency: concurrency(o.concurrency).context("online.concurrency")?,
                     agent_trace_provider,
-                    result_upload_provider,
                 })
             }
         };
@@ -399,7 +385,7 @@ fn concurrency(n: Option<usize>) -> Result<usize> {
     }
 }
 
-/// Dataset names key run files and uploads, so they stay plain.
+/// Dataset names key run files, so they stay plain.
 fn check_name(name: &str) -> Result<()> {
     let plain = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
     if name.is_empty() || !name.chars().all(plain) {

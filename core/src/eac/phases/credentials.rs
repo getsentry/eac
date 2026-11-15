@@ -49,19 +49,13 @@ impl Needed {
 }
 
 impl Engine {
-    /// Checks what the datasets need for phases, and for uploading results if
-    /// uploading, before any phase starts. On a terminal, offers to log in to
-    /// the credentials that aren't set up.
-    pub fn check_credentials(
-        &mut self,
-        datasets: &[Dataset],
-        phases: &[Phase],
-        uploading: bool,
-    ) -> Result<()> {
+    /// Checks what the datasets need for phases before any phase starts. On a
+    /// terminal, offers to log in to the credentials that aren't set up.
+    pub fn check_credentials(&mut self, datasets: &[Dataset], phases: &[Phase]) -> Result<()> {
         if in_ci() {
             return Ok(());
         }
-        let needed = self.needed(datasets, phases, uploading)?;
+        let needed = self.needed(datasets, phases)?;
         self.ensure(needed, Login::Ask)
     }
 
@@ -104,7 +98,7 @@ impl Engine {
     /// Checks everything the datasets need in any phase, and logs in to the
     /// credentials that aren't set up without asking.
     pub fn set_up_credentials(&mut self, datasets: &[Dataset]) -> Result<()> {
-        let needed = self.needed(datasets, &[Phase::Seed, Phase::Collect, Phase::Judge], true)?;
+        let needed = self.needed(datasets, &[Phase::Seed, Phase::Collect, Phase::Judge])?;
         if needed.list.is_empty() {
             info!("no dataset needs credentials");
             return Ok(());
@@ -112,21 +106,13 @@ impl Engine {
         self.ensure(needed, Login::Always)
     }
 
-    fn needed(
-        &mut self,
-        datasets: &[Dataset],
-        phases: &[Phase],
-        uploading: bool,
-    ) -> Result<Needed> {
+    fn needed(&mut self, datasets: &[Dataset], phases: &[Phase]) -> Result<Needed> {
         let mut kinds = Vec::new();
         if phases.contains(&Phase::Seed) {
             kinds.push(ProviderKind::SeedCache);
         }
         if phases.contains(&Phase::Judge) {
             kinds.push(ProviderKind::AgentTrace);
-        }
-        if uploading {
-            kinds.push(ProviderKind::ResultUpload);
         }
         let mut needed = Needed::default();
         for d in datasets {

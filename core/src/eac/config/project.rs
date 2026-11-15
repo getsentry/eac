@@ -53,7 +53,6 @@ pub struct Offline {
     pub datasets: Vec<OfflineDataset>,
     pub seed_cache_provider: Vec<Provider>,
     pub agent_trace_provider: Vec<Provider>,
-    pub result_upload_provider: Vec<Provider>,
 }
 
 /// The datasets that run online, and eac.yml's `online` providers.
@@ -61,7 +60,6 @@ pub struct Offline {
 pub struct Online {
     pub datasets: Vec<OnlineDataset>,
     pub agent_trace_provider: Vec<Provider>,
-    pub result_upload_provider: Vec<Provider>,
 }
 
 impl Config {
@@ -135,11 +133,6 @@ impl Config {
                 file.offline.agent_trace_provider,
                 "offline.agent_trace_provider",
             )?,
-            result_upload_provider: check(
-                ProviderKind::ResultUpload,
-                file.offline.result_upload_provider,
-                "offline.result_upload_provider",
-            )?,
         };
         let mut online = Online {
             datasets: vec![],
@@ -147,11 +140,6 @@ impl Config {
                 ProviderKind::AgentTrace,
                 file.online.agent_trace_provider,
                 "online.agent_trace_provider",
-            )?,
-            result_upload_provider: check(
-                ProviderKind::ResultUpload,
-                file.online.result_upload_provider,
-                "online.result_upload_provider",
             )?,
         };
 
@@ -458,8 +446,8 @@ offline:
     - path: eac.providers.gcs:GCSSeedCacheProvider
       runtime: python
       config: {bucket: \"gs://${FROM_ENV_FILE}\", token: \"${EAC_CONFIG_TEST_TOKEN}\", region: \"${EAC_CONFIG_TEST_UNSET:-us}\", saved: \"${EAC_CONFIG_TEST_SAVED}\"}
-  result_upload_provider:
-    - path: eac.providers.sentry_evals:Upload
+  agent_trace_provider:
+    - path: eac.providers.sentry:SentryTraces
       runtime: python
       config: {token: \"${EAC_CONFIG_TEST_UNSET}\"}
 ",
@@ -476,8 +464,8 @@ offline:
         assert_eq!(cache.config["region"], "us");
         assert_eq!(cache.config["saved"], "logged in");
         assert_eq!(cache.off, None);
-        let upload = &cfg.offline.result_upload_provider[0];
-        assert_eq!(upload.off.as_deref(), Some("EAC_CONFIG_TEST_UNSET isn't set"));
+        let traces = &cfg.offline.agent_trace_provider[0];
+        assert_eq!(traces.off.as_deref(), Some("EAC_CONFIG_TEST_UNSET isn't set"));
     }
 
     #[test]
@@ -488,16 +476,14 @@ offline:
     - {path: \"eac.providers.gcs:Cache\", runtime: python}
   agent_trace_provider:
     - {path: \"eac.providers.sentry:SentryTraces\", runtime: python}
-  result_upload_provider:
-    - {path: \"eac.providers.sentry_evals:Upload\", runtime: python}
 online:
-  result_upload_provider:
-    - {path: \"eac.providers.sentry_evals:Upload\", runtime: python}
+  agent_trace_provider:
+    - {path: \"eac.providers.sentry:SentryTraces\", runtime: python}
 ";
         let own = CHAT
             .replace(
                 "  shard_config:",
-                "  seed_cache_provider: []\n  result_upload_provider:\n    - path: ./runner.py:Upload\n      config: {team: chat}\n  shard_config:",
+                "  seed_cache_provider: []\n  shard_config:",
             )
             .replace(
                 "  runner: ./runner.py:Prod",
@@ -511,12 +497,8 @@ online:
                 .map(|p| format!("{} {}", p.path, p.runtime))
                 .collect()
         };
-        // chat replaces two offline kinds, one with nothing, and keeps the third.
+        // Offline, chat replaces its seed cache with nothing and keeps the other kind.
         assert!(paths(ProviderKind::SeedCache, Mode::Offline, "chat").is_empty());
-        assert_eq!(
-            paths(ProviderKind::ResultUpload, Mode::Offline, "chat"),
-            ["./evals/chat/runner.py:Upload python"]
-        );
         assert_eq!(
             paths(ProviderKind::AgentTrace, Mode::Offline, "chat"),
             ["eac.providers.sentry:SentryTraces python"]
@@ -526,16 +508,12 @@ online:
             paths(ProviderKind::AgentTrace, Mode::Online, "chat"),
             ["./evals/chat/runner.py:Traces python"]
         );
-        assert_eq!(
-            paths(ProviderKind::ResultUpload, Mode::Online, "chat"),
-            ["eac.providers.sentry_evals:Upload python"]
-        );
         // A dataset that replaces nothing uses eac.yml's.
         assert_eq!(
             paths(ProviderKind::SeedCache, Mode::Offline, "other"),
             ["eac.providers.gcs:Cache python"]
         );
-        assert_eq!(cfg.all_providers(ProviderKind::ResultUpload, Mode::Offline).len(), 2);
+        assert_eq!(cfg.all_providers(ProviderKind::AgentTrace, Mode::Online).len(), 2);
         assert_eq!(cfg.all_providers(ProviderKind::SeedCache, Mode::Offline).len(), 1);
         // Online runs have no seeds.
         assert!(err("", &[(FILE, &CHAT.replace("  runner: ./runner.py:Prod", "  runner: ./runner.py:Prod\n  seed_cache_provider: []"))])

@@ -28,8 +28,8 @@ eac offline prune                         # tear down the cached seed
 
 Its `eac.yml` points `PYTHONPATH` at `sdks/python` because the SDK isn't
 installed inside this repo. In your own project, `pip install` the SDK and drop
-that `runtimes` block. Providers, like a shared seed cache or a results
-upload, would also go in `eac.yml`.
+that `runtimes` block. Providers, like a shared seed cache or an agent
+trace source, would also go in `eac.yml`.
 
 It shows:
 

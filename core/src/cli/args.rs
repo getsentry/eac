@@ -5,8 +5,8 @@ use std::path::PathBuf;
 use clap::{Parser, Subcommand};
 
 use super::flags::{
-    Concurrency, JudgeArgs, JudgedRunArgs, KeepSeeds, NoUpload, Project, RunArgs, RunRef, Scope,
-    Select, ShardArgs, WindowArgs,
+    Concurrency, JudgeArgs, JudgedRunArgs, KeepSeeds, Project, RunArgs, RunRef, Scope, Select,
+    ShardArgs, WindowArgs,
 };
 use super::parse::{parse_meta, parse_object};
 use crate::schema::Object;
@@ -50,13 +50,6 @@ pub enum Command {
         #[command(flatten)]
         scope: Scope,
     },
-    /// Re-upload a judged run to its mode's result upload providers
-    Upload {
-        #[command(flatten)]
-        project: Project,
-        #[command(flatten)]
-        run: RunRef,
-    },
     /// Print the worker protocol's JSON Schema, for `make generate`
     #[command(hide = true)]
     Schema,
@@ -97,8 +90,6 @@ pub enum Offline {
         run: RunRef,
         #[command(flatten)]
         concurrency: Concurrency,
-        #[command(flatten)]
-        upload: NoUpload,
     },
     /// Seed, collect and judge in one go
     Run {
@@ -114,8 +105,6 @@ pub enum Offline {
         concurrency: Concurrency,
         #[command(flatten)]
         keep: KeepSeeds,
-        #[command(flatten)]
-        upload: NoUpload,
     },
     /// Run a dataset comparison, one run per arm with shared seeds
     Compare {
@@ -137,8 +126,6 @@ pub enum Offline {
         concurrency: Concurrency,
         #[command(flatten)]
         keep: KeepSeeds,
-        #[command(flatten)]
-        upload: NoUpload,
     },
     /// Print how many shards CI should run the selected cases in
     Shards {
@@ -182,8 +169,6 @@ pub enum Online {
         judge_args: JudgeArgs,
         #[command(flatten)]
         concurrency: Concurrency,
-        #[command(flatten)]
-        upload: NoUpload,
     },
     /// Collect and judge in one go
     Run {
@@ -198,7 +183,5 @@ pub enum Online {
         run_args: JudgedRunArgs,
         #[command(flatten)]
         concurrency: Concurrency,
-        #[command(flatten)]
-        upload: NoUpload,
     },
 }

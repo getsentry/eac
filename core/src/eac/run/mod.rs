@@ -6,7 +6,7 @@
 //!     outputs/<ds>/<case>.json  raw output, no scores
 //!     traces/<ds>/<case>.json   agent traces from the agent trace providers
 //!     scores/<ds>/<case>.json   scores and status
-//!     results/<ds>.json         each dataset's results, for uploading
+//!     results/<ds>.json         each dataset's results, for scripts to upload
 //!     summary.json              totals
 //!
 //! Cached seeds outlive runs, in <artifacts>/seed-cache.json.

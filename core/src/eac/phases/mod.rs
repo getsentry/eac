@@ -1,6 +1,6 @@
 //! The engine's phases, each adding methods to `Engine`. A run discovers
 //! datasets, checks the credentials its phases need, seeds, collects outputs
-//! by running cases or fetching online records, judges, then uploads.
+//! by running cases or fetching online records, then judges.
 
 mod collect;
 mod credentials;

@@ -1,8 +1,6 @@
 //! The params and results of the methods a provider answers, for the
 //! capability it declares.
 
-use std::path::Path;
-
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -10,7 +8,6 @@ use serde_json::Value;
 
 use super::fields::nullable;
 use super::types::{Handle, HandleSchema, Metrics, Seed};
-use crate::eac::{Manifest, RunResult, Summary};
 
 /// Params for seed_cache.get, .put and .delete. Only .put sends a handle.
 #[derive(Serialize, JsonSchema)]
@@ -72,21 +69,4 @@ pub struct AgentTraceFetchResult {
     pub trace: Value,
     #[serde(default)]
     pub metrics: Option<Metrics>,
-}
-
-/// What a judged run's result upload providers receive.
-#[derive(Serialize, JsonSchema)]
-pub struct ResultUploadParams<'a> {
-    pub run_id: &'a str,
-    pub run_dir: &'a Path,
-    pub manifest: &'a Manifest,
-    pub summary: &'a Summary,
-    pub results: &'a [RunResult],
-}
-
-#[derive(Default, Deserialize, JsonSchema)]
-pub struct ResultUploadResult {
-    /// Where the uploaded run can be seen, if anywhere.
-    #[serde(default)]
-    pub url: Option<String>,
 }

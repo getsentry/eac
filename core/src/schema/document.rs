@@ -7,8 +7,7 @@ use super::{
     CaseExecuteParams, CaseExecuteResult, CaseJudgeParams, CaseJudgeResult,
     CredentialsCheckParams, CredentialsCheckResult, CredentialsLoginParams,
     CredentialsLoginResult, DiscoverParams, DiscoverResult, Object, OnlineFetchParams,
-    OnlineFetchResult, OnlineJudgeParams, Ready, Request, Response, ResultUploadParams,
-    ResultUploadResult, SeedCacheGetResult, SeedCacheListParams, SeedCacheListResult,
+    OnlineFetchResult, OnlineJudgeParams, Ready, Request, Response, SeedCacheGetResult, SeedCacheListParams, SeedCacheListResult,
     SeedCacheParams, SeedSetupParams, SeedSetupResult, SeedTeardownParams, VERSION,
 };
 
@@ -118,12 +117,6 @@ pub fn document() -> Value {
                 "agent_trace.fetch",
                 s.method::<AgentTraceFetchParams, AgentTraceFetchResult>(
                     "agent_trace: fetches the agent trace tagged with conversation_id.",
-                ),
-            ),
-            (
-                "result_upload.upload",
-                s.method::<ResultUploadParams, ResultUploadResult>(
-                    "result_upload: sends a judged run somewhere.",
                 ),
             ),
         ],

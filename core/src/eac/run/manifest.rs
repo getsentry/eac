@@ -26,7 +26,7 @@ pub struct Manifest {
     pub comparison: Option<ArmRef>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub shard: Option<Shard>,
-    /// From --meta, passed through to results and uploads.
+    /// From --meta, passed through to results.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub metadata: BTreeMap<String, String>,
     #[serde(default)]

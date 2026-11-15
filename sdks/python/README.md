@@ -52,13 +52,11 @@ runtimes:
 offline:
   seed_cache_provider: []          # see Providers
   agent_trace_provider: []
-  result_upload_provider: []
 
 online:
   judges:                          # judges every online dataset offers
     - {name: polite, path: "evals.judges:Polite", runtime: python}
   agent_trace_provider: []
-  result_upload_provider: []
 ```
 
 Your code also gets the variables in a `.env` next to `eac.yml`, unless the
@@ -91,9 +89,8 @@ The `offline` section can also have:
   across CI jobs with `--shard-index`.
 - `comparisons`, named sets of arms that run the cases with different
   `--args`, for `eac offline compare <name>`.
-- Its own `seed_cache_provider`, `agent_trace_provider` or
-  `result_upload_provider` list, replacing `eac.yml`'s for this dataset. An
-  empty list turns that kind off.
+- Its own `seed_cache_provider` or `agent_trace_provider` list, replacing
+  `eac.yml`'s for this dataset. An empty list turns that kind off.
 
 ## Cases
 
@@ -282,7 +279,7 @@ offline:
       config: {bucket: "${EVALS_SEED_CACHE_BUCKET}"}
 ```
 
-There are three kinds, each a base class to subclass:
+There are two kinds, each a base class to subclass:
 
 - `SeedCacheProvider` shares cached seeds between machines, e.g. in a
   bucket. Implement `get(ref)`, `put(ref, handle)`, `delete(ref)` and
@@ -291,9 +288,10 @@ There are three kinds, each a base class to subclass:
   judges. Implement `fetch(*, conversation_id, dataset, agent, case,
   started_at, ended_at)` and return an `AgentTrace(trace, metrics)`, any JSON
   value, or `None` if it has no trace.
-- `ResultUploadProvider` sends judged runs somewhere, such as an evals
-  platform. Implement `upload(*, run_id, run_dir, manifest, summary,
-  results)` and return the run's URL, or `None`.
+
+eac doesn't send results anywhere. To store or upload a run, have a script of
+your own read its directory, `.eac/runs/<id>/`, after the judge phase. Every
+command that judges prints the run's id to stdout, even when cases fail.
 
 ## Credentials
 

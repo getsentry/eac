@@ -56,7 +56,7 @@ pub struct RunArgs {
     /// Label telling this run apart from others at the same commit
     #[arg(long)]
     pub variant: Option<String>,
-    /// Extra metadata for results and uploads (repeatable)
+    /// Extra metadata for results (repeatable)
     #[arg(long = "meta", value_name = "KEY=VALUE", value_parser = parse_meta)]
     pub meta: Vec<(String, String)>,
 }
@@ -112,13 +112,6 @@ pub struct KeepSeeds {
     /// Leave uncached seeds in place after the run
     #[arg(long)]
     pub keep_seeds: bool,
-}
-
-#[derive(Args)]
-pub struct NoUpload {
-    /// Don't upload the judged run
-    #[arg(long)]
-    pub no_upload: bool,
 }
 
 impl Project {

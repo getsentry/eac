@@ -23,7 +23,7 @@ The CLI drives every run, but your code runs in separate SDK processes. The CLI 
 │                        │                └──────────────────────────────────┘
 │ seed → collect → judge │                ┌──────────────────────────────────┐
 │                        │ ── requests ─► │ providers python -m eac.plugin   │
-│                        │ ◄─ responses ─ │ seed cache, traces and uploads   │
+│                        │ ◄─ responses ─ │ seed cache and traces            │
 └────────────┬───────────┘                └──────────────────────────────────┘
              │ each phase's results
              ▼
@@ -44,10 +44,11 @@ eac sends requests on the child's file descriptor 3 and reads responses on fd 4.
 
 **Providers.** 
 
-Connections to outside services are also code that users plug in. There are three kinds of providers: 
+Connections to outside services are also code that users plug in. There are two kinds of providers: 
 - Seed cache providers - to skip seeding if a cached seed is present
 - Agent trace providers - provides agent traces (conversations) for judging
-- Result handler providers - where the results are uploaded/stored
+
+eac doesn't send results anywhere itself. Each run's results stay in its directory for your own scripts to store or upload.
 
 Providers run in their own process and speaks the same protocol as workers.
 
@@ -83,7 +84,7 @@ Sends each case to a worker along with its seeds and a conversation id for taggi
 
 **Judge**
 
-Fetches each case's agent trace, runs the case's judges on its output, saves the scores and a summary, then uploads the results. Exits with `1` if any case failed or errored.
+Fetches each case's agent trace, runs the case's judges on its output, and saves the scores, results and a summary. The run id is printed to stdout so a script can pick up the results. Exits with `1` if any case failed or errored.
 
 `eac offline run` runs all three phases in one go, then tears down any seeds that weren't cached.
 
@@ -114,7 +115,7 @@ On a terminal, eac offers to log in first. Whatever a login returns is saved to 
 
 `eac auth` checks and logs in to everything the datasets need up front, which is handy on a new machine. Checks are skipped when `$CI` is set, since CI sets up its own credentials.
 
-`eac --help` lists every other command (`list`, `compare`, `upload`, ...) and flag.
+`eac --help` lists every other command (`list`, `compare`, `catalog`, ...) and flag.
 
 ## Build
 
@@ -166,15 +167,11 @@ offline:
     - path: evals.providers.sentry:SentryTraces
       runtime: python
       config: {org: sentry, token: "${EVALS_SENTRY_ORG_READ_TOKEN}"}
-  result_upload_provider:
-    - path: evals.providers.sentry_evals:Upload
-      runtime: python
-      config: {token: "${EVALS_API_TOKEN}"}
 
 online:
   judges:                                       # every online dataset offers these
     - {name: llm_judge, path: "evals.judges.llm:LlmJudge", runtime: python}
-  # and agent_trace_provider and result_upload_provider, as in offline
+  # and agent_trace_provider, as in offline
 
 runtimes:
   python:
@@ -188,11 +185,10 @@ runtimes:
 
 #### Providers
 
-Each provider entry runs in its own process. There are three kinds:
+Each provider entry runs in its own process. There are two kinds:
 
 - `seed_cache_provider` - shares cached seeds between machines. eac checks `<artifacts>/seed-cache.json` first, then each provider in order, and saves a newly set up seed to all of them.
 - `agent_trace_provider` - fetches agent traces, with their cost and token metrics, for judges. The first provider that has the trace wins.
-- `result_upload_provider` - sends judged runs somewhere, like the evals platform. Every provider gets every run.
 
 Each entry needs a `path` to its code and a `runtime`, and its `config` is passed to the provider's constructor. The Python SDK has a base class for each kind, and [PROTOCOL.md](PROTOCOL.md) lists the methods each one answers.
 
@@ -220,16 +216,13 @@ offline:
           args: {agent: claude_code}
   agent_trace_provider:             # optional: replaces eac.yml's, for this dataset
     - path: ./traces.py:Traces      # runs in the dataset's runtime
-  result_upload_provider:           # seed_cache_provider can be replaced the same way
-    - path: ./upload.py:TeamUpload
-      config: {team: autofix}
   seed_cache_provider: []           # an empty list turns that kind off for this dataset
 
 online:
   runner: ./online_runner.py:AutofixE2EOnlineRunner  # an OnlineRunner
   judges:
     - {name: focused_diff, path: "./judges/focused_diff_judge.py:FocusedDiffJudge"}
-  # and optional concurrency, agent_trace_provider and result_upload_provider, as in offline
+  # and optional concurrency and agent_trace_provider, as in offline
 ```
 
 - eac finds every `dataset.yml` under the project root, so adding a dataset never touches `eac.yml`. It skips hidden folders, dependencies (`node_modules`, virtualenvs), build output, the artifacts directory and anything in `exclude`.
@@ -238,7 +231,7 @@ online:
 - A runner, judge or provider reference can be a configured instance or a class, which eac builds with no arguments (or a provider's `config`).
 - Online judges are named. `--judge` and `--judge-args` use the YAML name, while scores keep the judge's own name. A dataset's judges replace any of `eac.yml`'s `online.judges` with the same name.
 - `concurrency` is how many cases run, and then judge, at once. eac starts up to that many workers, each importing your code separately and handling one case at a time. Seeding and provider calls still happen one at a time.
-- Providers in a section replace `eac.yml`'s of the same kind, for that dataset only. When a run covers several datasets, each result upload provider only gets the datasets that use it.
+- Providers in a section replace `eac.yml`'s of the same kind, for that dataset only.
 
 ### Run directory
 
@@ -251,10 +244,16 @@ online:
   outputs/<ds>/<case>.json
   traces/<ds>/<case>.json
   scores/<ds>/<case>.json
-  results/<ds>.json             seer's RunResult shape, sent to result upload providers
+  results/<ds>.json             each dataset's results in seer's RunResult shape
   summary.json
+```
+
+To store or upload results, run your own script on the run's directory after the judge phase. Every command that judges, `run` included, prints the run's id to stdout, even when cases fail (`compare` prints one per arm). Judging exits with `1` when a case fails, so run the script whatever eac's exit code is:
+
+```sh
+id=$(eac offline run --dataset chat); ./upload.py ".eac/runs/$id"
 ```
 
 ## Not built yet
 
-Cost and token tracking, result caching, CI sharding and upload, and packaged binaries.
+Cost and token tracking, result caching, CI sharding and packaged binaries.

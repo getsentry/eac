@@ -53,8 +53,6 @@ def handle(method, p):
             return {"trace": None}
         trace = {"conversation_id": p["conversation_id"], "spans": 3, "from": PATH}
         return {"trace": trace, "metrics": {"total_tokens": 99, "cost_usd": 0.5, "llm_calls": 2}}
-    if method == "result_upload.upload":
-        return {"url": f"https://evals.example/runs/{p['run_id']}"}
     raise ValueError(f"unknown method {method!r}")
 
 

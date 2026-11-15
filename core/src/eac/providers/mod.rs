@@ -3,7 +3,6 @@
 
 mod agent_trace;
 mod processes;
-mod result_upload;
 mod seed_cache;
 
 pub use processes::Providers;

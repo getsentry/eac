@@ -31,12 +31,10 @@ fn base() -> String {
 /// trace.
 const OFFLINE_PROVIDERS: &str = r#"
   seed_cache_provider:
-    - {path: "providers.cache:Store", runtime: python, config: {label: test}}
+    - {path: "providers.cache:Store", runtime: python, config: {label: test, token: "${EAC_TEST_TOKEN:-t0k}"}}
   agent_trace_provider:
     - {path: "providers.traces:Empty", runtime: python, config: {none: true}}
     - {path: "providers.traces:Sentry", runtime: python}
-  result_upload_provider:
-    - {path: "providers.upload:Evals", runtime: python, config: {token: "${EAC_TEST_TOKEN:-t0k}"}}
 "#;
 
 const ONLINE_PROVIDERS: &str = r#"
@@ -207,7 +205,12 @@ fn scenarios(results: &Value) -> Vec<&str> {
 #[test]
 fn run_writes_results_and_fails_on_a_wrong_case() {
     let p = Project::new(&base());
-    p.eac(&["offline", "run"]).code(1).says("1 failed");
+    let ran = p.eac(&["offline", "run"]);
+    ran.code(1).says("1 failed");
+    // The run id is printed even though a case failed, so a script can find
+    // the results.
+    let id = p.latest().file_name().unwrap().to_str().unwrap().to_string();
+    assert_eq!(ran.stdout.trim(), id);
 
     let results = p.json(&p.latest().join("results/chat.json"));
     // Disabled cases stay out of a bare run.
@@ -257,7 +260,9 @@ fn phases_run_separately() {
     seeded.code(0);
     let id = seeded.stdout.trim().to_string();
     p.eac(&["offline", "collect", "--run", &id]).code(0);
-    p.eac(&["offline", "judge", "--run", &id]).code(1);
+    let judged = p.eac(&["offline", "judge"]);
+    judged.code(1);
+    assert_eq!(judged.stdout.trim(), id, "judge prints the id of the run it judged");
     assert!(p.events("seed_teardown").is_empty());
     p.eac(&["offline", "seed", "--teardown", "--run", &id])
         .code(0);
@@ -388,7 +393,6 @@ fn online_records_are_judged_at_once_with_concurrency() {
         "nonempty",
         "--concurrency",
         "2",
-        "--no-upload",
     ];
     p.eac(&args).code(0);
     let calls = p.events("online_judge");
@@ -434,18 +438,17 @@ fn args_variant_and_metadata_reach_the_runner_and_results() {
 }
 
 #[test]
-fn providers_cache_seeds_fetch_traces_and_upload() {
+fn providers_cache_seeds_and_fetch_traces() {
     let p = Project::new(&config(OFFLINE_PROVIDERS, ""));
-    p.eac(&["offline", "run", "--split", "smoke"])
-        .code(0)
-        .says("providers.upload:Evals: https://evals.example/runs/");
+    p.eac(&["offline", "run", "--split", "smoke"]).code(0);
 
-    // The new seed went into the seed cache provider, which got its config.
+    // The new seed went into the seed cache provider, which got its config
+    // with a ${VAR} default filled in.
     assert_eq!(p.calls("seed_cache.get").len(), 1);
     let put = p.calls("seed_cache.put");
     assert_eq!(put.len(), 1);
     assert_eq!(put[0]["params"]["dataset"], "chat");
-    assert_eq!(put[0]["config"], json!({"label": "test"}));
+    assert_eq!(put[0]["config"], json!({"label": "test", "token": "t0k"}));
     assert_eq!(put[0]["path"], "providers.cache:Store");
 
     // The first trace provider has nothing, so the second one's trace reaches
@@ -465,93 +468,44 @@ fn providers_cache_seeds_fetch_traces_and_upload() {
     );
     assert_eq!(results["scenarios"][0]["cost_usd"], 0.5);
 
-    // The upload carried the run, and a ${VAR} default filled its config.
-    let id = run.file_name().unwrap().to_str().unwrap();
-    let uploaded = &p.calls("result_upload.upload")[0]["params"];
-    assert_eq!(uploaded["results"][0]["dataset_name"], "chat");
-    assert_eq!(uploaded["summary"]["passed"], 2);
-    assert_eq!(uploaded["manifest"]["id"], id);
-    assert_eq!(
-        uploaded["manifest"]["datasets"][0]["code"]["cases"],
-        "./evals/chat_eval.py:CASES"
-    );
-    assert_eq!(p.calls("result_upload.upload")[0]["config"], json!({"token": "t0k"}));
-
     // A re-judge reads the saved trace instead of fetching it again.
-    p.eac(&["offline", "judge", "--no-upload"]).code(0);
+    p.eac(&["offline", "judge"]).code(0);
     assert_eq!(p.calls("agent_trace.fetch").len(), 4);
-    assert_eq!(p.calls("result_upload.upload").len(), 1);
 
     // With no local cache, the seed comes from the provider.
     fs::remove_file(p.path(".eac/seed-cache.json")).unwrap();
-    p.eac(&["offline", "run", "--split", "smoke", "--no-upload"])
+    p.eac(&["offline", "run", "--split", "smoke"])
         .code(0)
         .says("from seed_cache_provider providers.cache:Store");
     assert_eq!(p.events("seed_setup").len(), 1);
-
-    p.eac(&["upload"]).code(0);
-    assert_eq!(p.calls("result_upload.upload").len(), 2);
 }
 
 #[test]
 fn providers_are_off_until_their_variables_are_set() {
-    let upload = r#"
-  result_upload_provider:
-    - {path: "providers.upload:Evals", runtime: python, config: {token: "${EAC_TEST_TOKEN}"}}
+    let traces = r#"
+  agent_trace_provider:
+    - {path: "providers.traces:Sentry", runtime: python, config: {token: "${EAC_TEST_TOKEN}"}}
 "#;
-    let p = Project::new(&config(upload, ""));
+    let p = Project::new(&config(traces, ""));
     p.eac(&["offline", "run", "--split", "smoke"])
         .code(0)
-        .says("result_upload_provider providers.upload:Evals is off: EAC_TEST_TOKEN isn't set");
-    assert!(p.calls("result_upload.upload").is_empty());
-    p.eac(&["upload"])
-        .code(2)
-        .says("add a result_upload_provider under offline in eac.yml");
+        .says("agent_trace_provider providers.traces:Sentry is off: EAC_TEST_TOKEN isn't set");
+    assert!(p.calls("agent_trace.fetch").is_empty());
 
     // A .env next to eac.yml sets it for providers and the processes eac starts.
     fs::write(p.path(".env"), "EAC_TEST_TOKEN=from-env-file\n").unwrap();
-    p.eac(&["upload"]).code(0);
+    p.eac(&["offline", "judge"]).code(0);
     assert_eq!(
-        p.calls("result_upload.upload")[0]["config"],
+        p.calls("agent_trace.fetch")[0]["config"],
         json!({"token": "from-env-file"})
     );
-}
-
-#[test]
-fn a_dataset_can_send_its_results_to_its_own_upload_provider() {
-    let p = Project::new(&config(OFFLINE_PROVIDERS, ""));
-    p.write("more/more_eval.py", MORE);
-    p.write(
-        "more/dataset.yml",
-        &format!("{MORE_DATASET}  result_upload_provider:\n    - path: \"providers.upload:Team\"\n"),
-    );
-    p.eac(&["offline", "run", "--split", "smoke"])
-        .code(0)
-        .says("providers.upload:Evals: https://evals.example/runs/")
-        .says("providers.upload:Team: https://evals.example/runs/");
-
-    // Each upload provider gets only its own datasets and their totals, both
-    // after judging and from `eac upload`'s saved run.
-    p.eac(&["upload"]).code(0);
-    let uploads = p.calls("result_upload.upload");
-    assert_eq!(
-        names(&uploads, "path"),
-        ["providers.upload:Evals", "providers.upload:Team", "providers.upload:Evals", "providers.upload:Team"]
-    );
-    for (upload, dataset) in uploads.iter().zip(["chat", "more", "chat", "more"]) {
-        let params = &upload["params"];
-        assert_eq!(names(params["results"].as_array().unwrap(), "dataset_name"), [dataset]);
-        assert_eq!(names(params["manifest"]["datasets"].as_array().unwrap(), "name"), [dataset]);
-        assert_eq!(params["summary"]["total"], 2);
-        assert_eq!(params["summary"]["passed"], 2);
-    }
 }
 
 #[test]
 fn a_dataset_can_turn_off_a_shared_provider() {
     let p = Project::new(&config(OFFLINE_PROVIDERS, ""));
     p.edit("evals/dataset.yml", "  shard_config:", "  seed_cache_provider: []\n  shard_config:");
-    p.eac(&["offline", "run", "--split", "smoke", "--no-upload"])
+    p.eac(&["offline", "run", "--split", "smoke"])
         .code(0);
     // chat's seeds stay in the local seed cache only.
     assert!(p.calls("seed_cache.get").is_empty());
@@ -580,7 +534,7 @@ fn a_dataset_can_use_its_own_agent_trace_provider() {
         "  shard_config:",
         "  agent_trace_provider:\n    - path: \"providers.traces:Own\"\n  shard_config:",
     );
-    p.eac(&["offline", "run", "--split", "smoke", "--no-upload"])
+    p.eac(&["offline", "run", "--split", "smoke"])
         .code(0);
     // One fetch per case, all from the dataset's provider.
     let fetched = p.calls("agent_trace.fetch");
@@ -646,7 +600,6 @@ fn judge_args_must_name_a_judge_in_the_run() {
         "polite",
         "--judge-args",
         r#"{"politeness": {"strict": true}}"#,
-        "--no-upload",
     ];
     p.eac(&args)
         .code(2)
@@ -672,7 +625,6 @@ fn online_run_fetches_the_window_with_judge_args() {
         "2026-10-31T12:00:00Z",
         "--limit",
         "5",
-        "--no-upload",
     ];
     p.eac(&args).code(0).says("polite").says("0.5");
 
@@ -700,7 +652,6 @@ fn online_run_fetches_the_window_with_judge_args() {
         99.0
     );
     assert_eq!(results["scenarios"][1]["otel_metrics"]["total_tokens"], 0.0);
-    assert!(p.calls("result_upload.upload").is_empty());
 
     p.eac(&["online", "run", "--judge", "rude"])
         .code(2)
@@ -719,9 +670,9 @@ fn online_runs_can_collect_then_judge() {
     p.eac(&["online", "judge", "--run", &id])
         .code(2)
         .says("--judge is required, since run");
-    p.eac(&["online", "judge", "--run", &id, "--judge", "nonempty"])
-        .code(0)
-        .says("nonempty");
+    let judged = p.eac(&["online", "judge", "--run", &id, "--judge", "nonempty"]);
+    judged.code(0).says("nonempty");
+    assert_eq!(judged.stdout.trim(), id);
     let manifest = p.json(&p.path(&format!(".eac/runs/{id}/manifest.json")));
     assert_eq!(manifest["datasets"][0]["judges"], json!(["nonempty"]));
 

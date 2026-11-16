@@ -25,7 +25,17 @@ from typing import Any, BinaryIO, Callable, Iterable, Sequence
 from eac import protocol as wire
 from eac.credential import Credential
 from eac.judge.judge import Judge
-from eac.models import Case, Context, OfflineRunner, OnlineRunner, Record, Score, stable_hash
+from eac.models import (
+    AgentRun,
+    AgentTrace,
+    Case,
+    Context,
+    OfflineRunner,
+    OnlineRunner,
+    Record,
+    Score,
+    stable_hash,
+)
 from eac.seed.seed import Seed, walk
 
 REQUEST_FD, RESPONSE_FD = 3, 4
@@ -53,11 +63,7 @@ async def _call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
 
 
 class Server:
-    """Answers the CLI's requests. Base for the SDK worker and plugin hosts."""
-
-    #: Sent in the ready line. Only plugins declare any.
-    capabilities: Sequence[str] = ()
-    credentials: Sequence[wire.Credential] = ()
+    """Answers the CLI's requests. The Worker subclass handles each method."""
 
     def __init__(self, reader: asyncio.StreamReader, out: BinaryIO):
         self._reader = reader
@@ -69,10 +75,7 @@ class Server:
         self._out.flush()
 
     async def serve(self) -> None:
-        ready: wire.Ready = {"protocol": wire.PROTOCOL_VERSION, "capabilities": list(self.capabilities)}
-        if self.credentials:
-            ready["credentials"] = list(self.credentials)
-        self._send(ready)
+        self._send({"protocol": wire.PROTOCOL_VERSION})
         tasks: set[asyncio.Task[None]] = set()
         while True:
             line = await self._reader.readline()
@@ -157,19 +160,16 @@ def _import_file(path: Path) -> ModuleType:
     return module
 
 
-def _build(reference: str, base: type, **config: Any) -> Any:
-    """Build the referenced `base` subclass with config, or return the
+def _build(reference: str, base: type) -> Any:
+    """Build the referenced `base` subclass with no arguments, or return the
     referenced instance."""
     target = import_ref(reference)
     if isinstance(target, type) and issubclass(target, base):
         try:
-            return target(**config)
+            return target()
         except TypeError as exc:
-            hint = "check its config" if config else "reference a configured instance instead"
-            raise WorkerError(f"can't build {reference}: {exc}; {hint}") from None
+            raise WorkerError(f"can't build {reference}: {exc}; reference a configured instance instead") from None
     if isinstance(target, base):
-        if config:
-            raise WorkerError(f"{reference} is an instance, so it can't take config")
         return target
     raise WorkerError(f"{reference} isn't a {base.__name__} subclass or instance")
 
@@ -293,25 +293,11 @@ class Worker(Server):
                 )
                 return await self._execute(ref, params["case"], ctx)
             case "case.judge":
-                return await self._judge(
-                    ref,
-                    params["case"],
-                    params.get("judges") or [],
-                    params.get("output"),
-                    params.get("seeds") or {},
-                    params.get("conversation"),
-                    params.get("judge_args") or {},
-                )
+                return await self._judge(ref, params)
             case "online.fetch":
                 return await self._online_fetch(ref, params["since"], params["until"], params["limit"])
             case "online.judge":
-                return await self._online_judge(
-                    ref,
-                    params["record"],
-                    params["judges"],
-                    params.get("judge_args") or {},
-                    params.get("conversation"),
-                )
+                return await self._online_judge(ref, params)
             case _:
                 raise WorkerError(f"unknown method {method!r}")
 
@@ -404,13 +390,28 @@ class Worker(Server):
         return result
 
     async def _seed_setup(self, ref: wire.DatasetRef, seed_ref: wire.Seed) -> wire.SeedSetupResult:
-        seed = self._seed(ref, seed_ref["name"], seed_ref["key"])
-        return {"handle": await _set_up(seed)}
+        """Set the seed up, or load it from its own cache if it's cached."""
+        key = seed_ref["key"]
+        seed = self._seed(ref, seed_ref["name"], key)
+        cached = seed_ref.get("cache", True)
+        if cached and (handle := await _load_cached(seed, key)) is not None:
+            return {"handle": handle, "from_cache": True}
+        handle = await _set_up(seed)
+        if cached:
+            try:
+                await _call(seed.save_cached, key, handle)
+            except Exception as exc:
+                print(f"saving {seed.name} to its cache: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return {"handle": handle}
 
     async def _seed_cleanup(
         self, ref: wire.DatasetRef, seed_ref: wire.Seed, handle: wire.Handle
     ) -> dict[str, Any]:
         seed = self._seed(ref, seed_ref["name"], seed_ref["key"], cleanup=True)
+        # Forgotten first, so the cache never points at a fixture that's gone.
+        # If forgetting fails, the fixture stays.
+        if seed_ref.get("cache", True):
+            await _call(seed.delete_cached, seed_ref["key"])
         await _clean_up(seed, handle)
         return {}
 
@@ -432,25 +433,33 @@ class Worker(Server):
         _require_serializable(output, f"{type(runner).__name__}.execute()")
         return {"output": output}
 
-    async def _judge(
-        self,
-        ref: wire.DatasetRef,
-        case_ref: wire.Case,
-        judge_names: list[str],
-        output: dict[str, Any] | None,
-        seed_results: dict[str, wire.Handle],
-        agent_trace: Any,
-        judge_args: dict[str, Any],
-    ) -> wire.CaseJudgeResult:
+    async def _judge(self, ref: wire.DatasetRef, params: dict[str, Any]) -> wire.CaseJudgeResult:
         dataset = self._load(ref)
-        case = dataset.case(case_ref["name"])
-        if judge_names:
+        case = dataset.case(params["case"]["name"])
+        if judge_names := params.get("judges") or []:
             judges = dataset.judges_named(judge_names)
         else:
             judges = [(judge.name, judge) for judge in case.judges]
-        seed_results = _seed_handles(case, seed_results)
-        scores = await self._score(judges, case, output, seed_results, agent_trace, judge_args)
-        return {"scores": scores}
+        seed_results = _seed_handles(case, params.get("seeds") or {})
+        run = None
+        if conversation_id := params.get("conversation_id"):
+            run = AgentRun(
+                conversation_id=conversation_id,
+                dataset=dataset.name,
+                agent=params.get("agent"),
+                case=case.name,
+                started_at=_time(params.get("started_at")),
+                ended_at=_time(params.get("ended_at")),
+            )
+        return await self._score(
+            judges,
+            case,
+            params.get("output"),
+            seed_results,
+            params.get("trace"),
+            run,
+            params.get("judge_args") or {},
+        )
 
     async def _online_fetch(
         self, ref: wire.DatasetRef, since: str, until: str, limit: int
@@ -477,19 +486,18 @@ class Worker(Server):
                 break
         return {"records": out}
 
-    async def _online_judge(
-        self,
-        ref: wire.DatasetRef,
-        record: wire.Record,
-        judge_names: list[str],
-        judge_args: dict[str, Any],
-        conversation: Any,
-    ) -> wire.CaseJudgeResult:
-        judges = self._load(ref).judges_named(judge_names)
+    async def _online_judge(self, ref: wire.DatasetRef, params: dict[str, Any]) -> wire.CaseJudgeResult:
+        dataset = self._load(ref)
+        judges = dataset.judges_named(params["judges"])
+        record = params["record"]
         # Wrapped in a case so judges cannot tell online from offline.
         case = Case(name=record["id"], input=record.get("input") or {})
-        scores = await self._score(judges, case, record.get("output"), {}, conversation, judge_args)
-        return {"scores": scores}
+        run = None
+        if conversation_id := record.get("conversation_id"):
+            run = AgentRun(conversation_id=conversation_id, dataset=dataset.name, agent=params.get("agent"), case=case.name)
+        return await self._score(
+            judges, case, record.get("output"), {}, params.get("trace"), run, params.get("judge_args") or {}
+        )
 
     async def _score(
         self,
@@ -498,17 +506,31 @@ class Worker(Server):
         output: dict[str, Any] | None,
         seed_results: dict[str, wire.Handle],
         agent_trace: Any,
+        run: AgentRun | None,
         judge_args: dict[str, Any],
-    ) -> list[wire.Score]:
-        """Score with each judge, passing it the --judge-args under its name."""
+    ) -> wire.CaseJudgeResult:
+        """Score with each judge, passing it the --judge-args under its name.
+        Without the trace eac saved, the judges fetch it, and it's returned
+        for eac to save."""
         # A case whose execution raised has no output, and gets no scores.
         if output is None:
-            return []
-        scores: list[wire.Score] = []
+            return {"scores": []}
+        configured: list[tuple[str, Judge]] = []
         for name, judge in judges:
             if judge.args_model is not None:
                 judge = copy.copy(judge)
                 judge.args = judge.args_model.model_validate(judge_args.get(name) or {})
+            configured.append((name, judge))
+        result: wire.CaseJudgeResult = {}
+        if agent_trace is None and run is not None:
+            fetched = await _fetch_trace(configured, run)
+            if fetched is not None:
+                agent_trace = fetched.trace
+                result["trace"] = fetched.trace
+                if fetched.metrics is not None:
+                    result["trace_metrics"] = asdict(fetched.metrics)
+        scores: list[wire.Score] = []
+        for name, judge in configured:
             score = await self._score_one(
                 judge,
                 case_output=output,
@@ -518,7 +540,8 @@ class Worker(Server):
             )
             if score is not None:
                 scores.append(score)
-        return scores
+        result["scores"] = scores
+        return result
 
     async def _score_one(self, judge: Judge, **inputs: Any) -> wire.Score | None:
         """The judge's score, or None if it doesn't apply. A judge that raises
@@ -635,6 +658,51 @@ async def _log_in(ref: wire.Credential) -> wire.CredentialsLoginResult:
     if not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
         raise WorkerError(f"{type(credential).__qualname__}.authenticate() must return a dict of strings")
     return {"env": env}
+
+
+async def _load_cached(seed: Seed, key: str) -> wire.Handle | None:
+    """The handle the seed's own cache has, or None. A cache that fails only
+    warns, so the seed is set up instead."""
+    try:
+        handle = await _call(seed.load_cached, key)
+    except Exception as exc:
+        print(f"loading {seed.name} from its cache: {type(exc).__name__}: {exc}", file=sys.stderr)
+        return None
+    if handle is None:
+        return None
+    if not isinstance(handle, dict):
+        raise WorkerError(f"{type(seed).__name__}.load_cached() must return a dict or None, got {type(handle).__name__}")
+    _require_serializable(handle, f"{type(seed).__name__}.load_cached()")
+    return handle
+
+
+async def _fetch_trace(judges: Sequence[tuple[str, Judge]], run: AgentRun) -> AgentTrace | None:
+    """The first trace the judges' get_agent_trace() finds, asking each
+    class's implementation once. A judge that fails to fetch only warns."""
+    asked = set()
+    for name, judge in judges:
+        get = type(judge).get_agent_trace
+        if get is Judge.get_agent_trace or get in asked:
+            continue
+        asked.add(get)
+        try:
+            found = await _call(judge.get_agent_trace, run)
+        except Exception as exc:
+            print(f"fetching the trace of {run.case} for {name}: {type(exc).__name__}: {exc}", file=sys.stderr)
+            continue
+        if found is None:
+            continue
+        if not isinstance(found, AgentTrace):
+            raise WorkerError(
+                f"{type(judge).__name__}.get_agent_trace() must return an AgentTrace or None, got {type(found).__name__}"
+            )
+        _require_serializable(found.trace, f"{type(judge).__name__}.get_agent_trace()")
+        return found
+    return None
+
+
+def _time(value: str | None) -> datetime | None:
+    return datetime.fromisoformat(value) if value else None
 
 
 async def _set_up(seed: Seed) -> wire.Handle:

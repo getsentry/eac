@@ -19,7 +19,6 @@ pub fn seed(
 ) -> Result<()> {
     let mut engine = scope.project.engine()?;
     let found = scope.discover_offline(&mut engine)?;
-    engine.check_providers(Mode::Offline)?;
     let selection = sel.selection(Some(shard));
     let (run, m) = start_run(&mut engine, &found, selection, run_args, &[Phase::Seed])?;
     seed_run(&mut engine, &run, &m)?;
@@ -63,7 +62,6 @@ pub fn judge(project: &Project, run_ref: &RunRef, concurrency: &Concurrency) -> 
     let mut engine = project.engine()?;
     engine.set_concurrency(concurrency.concurrency);
     let (run, m) = open_run(&engine, run_ref, Mode::Offline, "judge")?;
-    engine.check_providers(Mode::Offline)?;
     engine.check_credentials(&m.datasets, &[Phase::Judge])?;
     let summary = judge_run(&mut engine, &run, &m)?;
     fail_on(summary)
@@ -81,7 +79,6 @@ pub fn run(
     let mut engine = scope.project.engine()?;
     engine.set_concurrency(concurrency.concurrency);
     let found = scope.discover_offline(&mut engine)?;
-    engine.check_providers(Mode::Offline)?;
     let (run, m) = start_run(
         &mut engine,
         &found,

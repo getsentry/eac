@@ -3,6 +3,8 @@
 from eac.credential import Credential
 from eac.judge.judge import Judge
 from eac.models import (
+    AgentRun,
+    AgentTrace,
     Case,
     Context,
     LLMMetrics,
@@ -14,14 +16,11 @@ from eac.models import (
     stable_hash,
 )
 from eac.protocol import PROTOCOL_VERSION
-from eac.seed.provider import CachedSeed, SeedCacheProvider, SeedRef
 from eac.seed.seed import Seed, current_week_salt
-from eac.trace.provider import AgentTrace, AgentTraceProvider
 
 __all__ = [
+    "AgentRun",
     "AgentTrace",
-    "AgentTraceProvider",
-    "CachedSeed",
     "Case",
     "Context",
     "Credential",
@@ -33,8 +32,6 @@ __all__ = [
     "Record",
     "Score",
     "Seed",
-    "SeedCacheProvider",
-    "SeedRef",
     "current_week_salt",
     "from_jsonl",
     "stable_hash",

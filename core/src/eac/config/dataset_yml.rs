@@ -8,7 +8,6 @@ use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
 use super::paths::resolve_ref;
-use super::provider::{Provider, ProviderFile, ProviderKind};
 use super::runtime::{check_runtime, entry_runtime};
 use super::loader::{read_yaml, Loader};
 use super::project::DATASET_FILE;
@@ -44,10 +43,6 @@ pub struct OfflineDataset {
     /// How many cases run at once, each on its own worker.
     pub concurrency: usize,
     pub comparisons: Vec<Comparison>,
-    /// When set, replaces eac.yml's offline providers of that kind. An empty
-    /// list turns the kind off.
-    pub seed_cache_provider: Option<Vec<Provider>>,
-    pub agent_trace_provider: Option<Vec<Provider>>,
 }
 
 /// A dataset.yml's `online` section.
@@ -64,20 +59,9 @@ pub struct OnlineDataset {
     pub judges: Vec<JudgeRef>,
     /// How many records are judged at once, each on its own worker.
     pub concurrency: usize,
-    /// When set, replaces eac.yml's online providers of that kind. An empty
-    /// list turns the kind off.
-    pub agent_trace_provider: Option<Vec<Provider>>,
 }
 
 impl OfflineDataset {
-    /// Its dataset.yml's providers of kind, if it replaces eac.yml's.
-    pub fn providers(&self, kind: ProviderKind) -> Option<&[Provider]> {
-        match kind {
-            ProviderKind::SeedCache => self.seed_cache_provider.as_deref(),
-            ProviderKind::AgentTrace => self.agent_trace_provider.as_deref(),
-        }
-    }
-
     /// What workers import the dataset from.
     pub fn code(&self) -> DatasetRef {
         DatasetRef {
@@ -91,15 +75,6 @@ impl OfflineDataset {
 }
 
 impl OnlineDataset {
-    /// Its dataset.yml's providers of kind, if it replaces eac.yml's. Online
-    /// runs have no seeds, so no seed cache.
-    pub fn providers(&self, kind: ProviderKind) -> Option<&[Provider]> {
-        match kind {
-            ProviderKind::SeedCache => None,
-            ProviderKind::AgentTrace => self.agent_trace_provider.as_deref(),
-        }
-    }
-
     pub fn code(&self) -> DatasetRef {
         DatasetRef {
             name: self.name.clone(),
@@ -192,10 +167,6 @@ struct DatasetOfflineFile {
     concurrency: Option<usize>,
     #[serde(default)]
     comparisons: Vec<Comparison>,
-    #[serde(default)]
-    seed_cache_provider: Option<Vec<ProviderFile>>,
-    #[serde(default)]
-    agent_trace_provider: Option<Vec<ProviderFile>>,
 }
 
 #[derive(Deserialize)]
@@ -206,8 +177,6 @@ struct DatasetOnlineFile {
     judges: Vec<JudgeFile>,
     #[serde(default)]
     concurrency: Option<usize>,
-    #[serde(default)]
-    agent_trace_provider: Option<Vec<ProviderFile>>,
 }
 
 /// An online judge entry, in a dataset.yml or eac.yml's online.judges.
@@ -250,15 +219,6 @@ impl Loader<'_> {
                         bail!("offline: more than one comparison is named {:?}", c.name);
                     }
                 }
-                let replace = |kind: ProviderKind, entries: Option<Vec<ProviderFile>>| {
-                    entries
-                        .map(|p| self.providers(kind, p, dir, Some(&d.runtime)))
-                        .transpose()
-                        .with_context(|| format!("offline.{}", kind.key()))
-                };
-                let seed_cache_provider = replace(ProviderKind::SeedCache, o.seed_cache_provider)?;
-                let agent_trace_provider =
-                    replace(ProviderKind::AgentTrace, o.agent_trace_provider)?;
                 Some(OfflineDataset {
                     name: d.name.clone(),
                     file: rel.to_string(),
@@ -269,8 +229,6 @@ impl Loader<'_> {
                     shard_config: o.shard_config,
                     concurrency: concurrency(o.concurrency).context("offline.concurrency")?,
                     comparisons: o.comparisons,
-                    seed_cache_provider,
-                    agent_trace_provider,
                 })
             }
         };
@@ -300,14 +258,6 @@ impl Loader<'_> {
                 if judges.is_empty() {
                     bail!("online: no judges; give it judges, or add online.judges to eac.yml");
                 }
-                let replace = |kind: ProviderKind, entries: Option<Vec<ProviderFile>>| {
-                    entries
-                        .map(|p| self.providers(kind, p, dir, Some(&d.runtime)))
-                        .transpose()
-                        .with_context(|| format!("online.{}", kind.key()))
-                };
-                let agent_trace_provider =
-                    replace(ProviderKind::AgentTrace, o.agent_trace_provider)?;
                 Some(OnlineDataset {
                     name: d.name.clone(),
                     file: rel.to_string(),
@@ -316,7 +266,6 @@ impl Loader<'_> {
                     runner: resolve_ref(self.root, dir, &o.runner).context("online.runner")?,
                     judges,
                     concurrency: concurrency(o.concurrency).context("online.concurrency")?,
-                    agent_trace_provider,
                 })
             }
         };

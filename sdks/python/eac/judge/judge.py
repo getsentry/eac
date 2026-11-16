@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Sequence
 
 if TYPE_CHECKING:
     from eac.credential import Credential
-    from eac.models import Case, Score
+    from eac.models import AgentRun, AgentTrace, Case, Score
 
 
 class Judge(ABC):
@@ -21,8 +21,9 @@ class Judge(ABC):
     #: judging.
     args: Any = None
 
-    #: What judging needs, such as an LLM provider's key. eac checks them
-    #: before the judge phase.
+    #: What judging needs, such as an LLM provider's key or what
+    #: get_agent_trace() reads traces with. eac checks them before the judge
+    #: phase.
     credentials: Sequence[Credential] = ()
 
     def with_args(self, args: dict[str, Any] | None) -> Judge:
@@ -49,5 +50,17 @@ class Judge(ABC):
 
         Cases whose execution raised are never judged. `seed_results` maps
         each of the case's seed names to its handle and is empty for online
-        records. `agent_trace` is None when no provider found a trace.
+        records. `agent_trace` is the trace a judge's get_agent_trace()
+        found, or None.
         """
+
+    def get_agent_trace(self, run: AgentRun) -> AgentTrace | None:
+        """Return the agent trace of `run`, e.g. from Sentry, or None if there
+        isn't one. Defaults to None. May be async.
+
+        Before judging a case, eac asks its judges in order and gives the
+        first trace found to all of them. Each class's implementation is
+        asked once per case. The trace is saved in the run, so judging it
+        again doesn't fetch it again.
+        """
+        return None

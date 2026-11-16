@@ -11,7 +11,8 @@ use crate::schema::{Case, Handle, Seed, SeedSetupParams, SeedSetupResult, SeedTe
 
 impl Engine {
     /// Sets up each distinct fixture once. Cached seeds come from the local
-    /// seed cache, then the seed cache providers, before being set up afresh.
+    /// seed cache before being set up afresh, and the worker may load them
+    /// from the seed's own cache instead of setting them up.
     pub fn seed(&mut self, m: &Manifest) -> Result<Seeds> {
         let artifacts = self.cfg.artifacts.clone();
         let mut cache = read_seed_cache(&artifacts)?;
@@ -27,14 +28,6 @@ impl Engine {
                     if let Some(entry) = cache.seeds.get(&id) {
                         info!("{} ({short}) cached", seed.name);
                         out.seeds.insert(id, entry.clone());
-                        continue;
-                    }
-                    if let Some((handle, from)) = self.providers.cache_get(&d.name, seed)? {
-                        info!("{} ({short}) from {from}", seed.name);
-                        let entry = new_entry(d, seed, handle);
-                        cache.seeds.insert(id.clone(), entry.clone());
-                        write_seed_cache(&artifacts, &cache)?;
-                        out.seeds.insert(id, entry);
                         continue;
                     }
                 }
@@ -60,12 +53,14 @@ impl Engine {
                         return Err(e.context(format!("seeding {}", seed.name)));
                     }
                 };
+                if res.from_cache {
+                    detail!("{} came from its own cache", seed.name);
+                }
                 let entry = new_entry(d, seed, res.handle);
                 if seed.cache {
                     // Saved straight away, so a later failure can't lose track of it.
                     cache.seeds.insert(id.clone(), entry.clone());
                     write_seed_cache(&artifacts, &cache)?;
-                    self.providers.cache_put(&entry);
                 }
                 out.seeds.insert(id, entry);
             }
@@ -101,28 +96,15 @@ impl Engine {
         Ok(())
     }
 
-    /// Tears down cached seeds whose ids aren't in `used`, or all of them if
-    /// `used` is None. Covers the local seed cache and the seed cache
-    /// providers. Seeds that fail to tear down stay cached. Returns how many
-    /// were removed.
+    /// Tears down the locally cached seeds whose ids aren't in `used`, or all
+    /// of them if `used` is None. Seeds that fail to tear down stay cached.
+    /// Returns how many were removed.
     pub fn prune(&mut self, used: Option<&HashSet<String>>) -> Result<usize> {
         let artifacts = self.cfg.artifacts.clone();
         let mut cache = read_seed_cache(&artifacts)?;
-        let unused = |id: &String| used.is_none_or(|used| !used.contains(id));
-        // Listing calls the seed cache providers, so their credentials are
-        // checked first, with what tearing down the local seeds needs.
-        let local = cache.seeds.iter().filter(|(id, _)| unused(id));
-        self.check_prune_credentials(local.map(|(_, e)| e))?;
-        // The providers also have seeds other machines set up.
         let mut candidates = cache.seeds.clone();
-        for entry in self.providers.cache_list()? {
-            candidates
-                .entry(seed_id(&entry.runtime, &entry.seed))
-                .or_insert(entry);
-        }
-        candidates.retain(|id, _| unused(id));
-        let listed = candidates.iter().filter(|(id, _)| !cache.seeds.contains_key(*id));
-        self.check_seed_credentials(listed.map(|(_, e)| e))?;
+        candidates.retain(|id, _| used.is_none_or(|used| !used.contains(id)));
+        self.check_seed_credentials(candidates.values())?;
         let mut first_err = None;
         let mut removed = 0;
         for (id, entry) in candidates {
@@ -134,7 +116,6 @@ impl Engine {
             detail!("tore down {} ({})", entry.seed.name, entry.dataset);
             cache.seeds.remove(&id);
             removed += 1;
-            self.providers.cache_delete(&entry);
         }
         write_seed_cache(&artifacts, &cache)?;
         first_err.map_or(Ok(removed), Err)

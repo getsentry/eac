@@ -1,64 +1,5 @@
 {
   "$defs": {
-    "AgentTraceFetchParams": {
-      "properties": {
-        "agent": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "case": {
-          "type": "string"
-        },
-        "conversation_id": {
-          "type": "string"
-        },
-        "dataset": {
-          "type": "string"
-        },
-        "ended_at": {
-          "format": "date-time",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "started_at": {
-          "format": "date-time",
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "conversation_id",
-        "dataset",
-        "case"
-      ],
-      "type": "object"
-    },
-    "AgentTraceFetchResult": {
-      "properties": {
-        "metrics": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Metrics"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        },
-        "trace": {
-          "default": null,
-          "description": "null if the provider has no trace for the conversation."
-        }
-      },
-      "type": "object"
-    },
     "ArgsValidateParams": {
       "properties": {
         "args": {
@@ -122,27 +63,6 @@
           "type": "array"
         }
       },
-      "type": "object"
-    },
-    "CachedSeed": {
-      "description": "A seed a seed cache provider has saved.",
-      "properties": {
-        "dataset": {
-          "description": "The dataset's name, from its dataset.yml.",
-          "type": "string"
-        },
-        "handle": {
-          "$ref": "#/$defs/Handle",
-          "default": {}
-        },
-        "seed": {
-          "$ref": "#/$defs/Seed"
-        }
-      },
-      "required": [
-        "dataset",
-        "seed"
-      ],
       "type": "object"
     },
     "Case": {
@@ -259,14 +179,32 @@
     },
     "CaseJudgeParams": {
       "properties": {
+        "agent": {
+          "description": "The production agent, from dataset.yml.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "case": {
           "$ref": "#/$defs/Case"
         },
-        "conversation": {
-          "description": "The agent trace from the agent trace provider."
+        "conversation_id": {
+          "description": "The id the agent run was tagged with.",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "dataset": {
           "$ref": "#/$defs/DatasetRef"
+        },
+        "ended_at": {
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
         },
         "error": {
           "type": [
@@ -298,6 +236,17 @@
             "$ref": "#/$defs/Handle"
           },
           "type": "object"
+        },
+        "started_at": {
+          "description": "When the case ran.",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trace": {
+          "description": "The agent trace an earlier judge phase saved. Without one, the judges\nmay fetch it by conversation_id."
         }
       },
       "required": [
@@ -316,12 +265,28 @@
             "$ref": "#/$defs/Score"
           },
           "type": "array"
+        },
+        "trace": {
+          "default": null,
+          "description": "The agent trace a judge fetched, if eac didn't send one. eac saves it,\nso judging again doesn't fetch it again."
+        },
+        "trace_metrics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Metrics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The LLM usage the fetched trace records. It replaces what the runner\nreported."
         }
       },
       "type": "object"
     },
     "Credential": {
-      "description": "Credentials a seed, runner, judge or provider needs, such as a token or a\nCLI login. The SDK rebuilds it from `path` and `fields` to check it or log\nin, so eac can check each distinct one once, before the phases that need\nit.",
+      "description": "Credentials a seed, runner or judge needs, such as a token or a CLI\nlogin. The SDK rebuilds it from `path` and `fields` to check it or log\nin, so eac can check each distinct one once, before the phases that need\nit.",
       "properties": {
         "fields": {
           "additionalProperties": true,
@@ -620,7 +585,12 @@
     },
     "OnlineJudgeParams": {
       "properties": {
-        "conversation": true,
+        "agent": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "dataset": {
           "$ref": "#/$defs/DatasetRef"
         },
@@ -638,6 +608,9 @@
         },
         "record": {
           "$ref": "#/$defs/Record"
+        },
+        "trace": {
+          "description": "As in case.judge. The record's conversation_id identifies its trace."
         }
       },
       "required": [
@@ -647,123 +620,9 @@
       ],
       "type": "object"
     },
-    "ProviderMethods": {
-      "additionalProperties": false,
-      "description": "The methods a provider answers, for the capability it declares.",
-      "properties": {
-        "agent_trace.fetch": {
-          "additionalProperties": false,
-          "description": "agent_trace: fetches the agent trace tagged with conversation_id.",
-          "properties": {
-            "params": {
-              "$ref": "#/$defs/AgentTraceFetchParams"
-            },
-            "result": {
-              "$ref": "#/$defs/AgentTraceFetchResult"
-            }
-          },
-          "required": [
-            "params",
-            "result"
-          ],
-          "type": "object"
-        },
-        "seed_cache.delete": {
-          "additionalProperties": false,
-          "description": "seed_cache: forgets a pruned seed.",
-          "properties": {
-            "params": {
-              "$ref": "#/$defs/SeedCacheParams"
-            },
-            "result": true
-          },
-          "required": [
-            "params",
-            "result"
-          ],
-          "type": "object"
-        },
-        "seed_cache.get": {
-          "additionalProperties": false,
-          "description": "seed_cache: looks up a cached seed's handle, null if there is none.",
-          "properties": {
-            "params": {
-              "$ref": "#/$defs/SeedCacheParams"
-            },
-            "result": {
-              "$ref": "#/$defs/SeedCacheGetResult"
-            }
-          },
-          "required": [
-            "params",
-            "result"
-          ],
-          "type": "object"
-        },
-        "seed_cache.list": {
-          "additionalProperties": false,
-          "description": "seed_cache: lists every saved seed, so eac can prune the ones no case uses.",
-          "properties": {
-            "params": {
-              "$ref": "#/$defs/SeedCacheListParams"
-            },
-            "result": {
-              "$ref": "#/$defs/SeedCacheListResult"
-            }
-          },
-          "required": [
-            "params",
-            "result"
-          ],
-          "type": "object"
-        },
-        "seed_cache.put": {
-          "additionalProperties": false,
-          "description": "seed_cache: saves a cached seed's handle.",
-          "properties": {
-            "params": {
-              "$ref": "#/$defs/SeedCacheParams"
-            },
-            "result": true
-          },
-          "required": [
-            "params",
-            "result"
-          ],
-          "type": "object"
-        }
-      },
-      "required": [
-        "agent_trace.fetch",
-        "seed_cache.delete",
-        "seed_cache.get",
-        "seed_cache.list",
-        "seed_cache.put"
-      ],
-      "type": "object"
-    },
     "Ready": {
-      "description": "The first line a worker or provider sends.",
+      "description": "The first line a worker sends.",
       "properties": {
-        "capabilities": {
-          "default": [],
-          "description": "The provider's kinds. Workers leave it empty.",
-          "items": {
-            "enum": [
-              "seed_cache",
-              "agent_trace"
-            ]
-          },
-          "type": "array"
-        },
-        "credentials": {
-          "default": [],
-          "description": "What the provider needs. Workers leave it empty.",
-          "items": {
-            "$ref": "#/$defs/Credential"
-          },
-          "type": "array"
-        },
         "protocol": {
           "const": 1,
           "format": "int64",
@@ -779,7 +638,7 @@
       "description": "One thing the system already did, observed in production.",
       "properties": {
         "conversation_id": {
-          "description": "Identifies the production run's agent trace for the agent trace provider.",
+          "description": "Identifies the production run's agent trace, for judges to fetch.",
           "type": [
             "string",
             "null"
@@ -933,65 +792,6 @@
       ],
       "type": "object"
     },
-    "SeedCacheGetResult": {
-      "properties": {
-        "handle": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Handle"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "default": null
-        }
-      },
-      "type": "object"
-    },
-    "SeedCacheListParams": {
-      "description": "seed_cache.list takes no params.",
-      "type": "object"
-    },
-    "SeedCacheListResult": {
-      "properties": {
-        "seeds": {
-          "description": "Every seed the provider has saved.",
-          "items": {
-            "$ref": "#/$defs/CachedSeed"
-          },
-          "type": "array"
-        }
-      },
-      "type": "object"
-    },
-    "SeedCacheParams": {
-      "description": "Params for seed_cache.get, .put and .delete. Only .put sends a handle.",
-      "properties": {
-        "dataset": {
-          "description": "The dataset's name, from its dataset.yml.",
-          "type": "string"
-        },
-        "handle": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Handle"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "seed": {
-          "$ref": "#/$defs/Seed"
-        }
-      },
-      "required": [
-        "dataset",
-        "seed"
-      ],
-      "type": "object"
-    },
     "SeedSetupParams": {
       "properties": {
         "dataset": {
@@ -1009,6 +809,11 @@
     },
     "SeedSetupResult": {
       "properties": {
+        "from_cache": {
+          "default": false,
+          "description": "The seed's own cache had it, so nothing was set up.",
+          "type": "boolean"
+        },
         "handle": {
           "$ref": "#/$defs/Handle",
           "default": {}
@@ -1017,6 +822,7 @@
       "type": "object"
     },
     "SeedTeardownParams": {
+      "description": "A cached seed is also removed from its own cache, before it's torn down.",
       "properties": {
         "dataset": {
           "$ref": "#/$defs/DatasetRef"
@@ -1075,7 +881,7 @@
         },
         "case.judge": {
           "additionalProperties": false,
-          "description": "Scores a recorded output with the case's judges, or with the judges in params if any are named.",
+          "description": "Scores a recorded output with the case's judges, or with the judges in params if any are named. Without a saved trace, the judges may fetch one.",
           "properties": {
             "params": {
               "$ref": "#/$defs/CaseJudgeParams"
@@ -1177,7 +983,7 @@
         },
         "seed.setup": {
           "additionalProperties": false,
-          "description": "Sets up a seed. eac sends each seed key once.",
+          "description": "Sets up a seed, or loads a cached one from its own cache. eac sends each seed key once.",
           "properties": {
             "params": {
               "$ref": "#/$defs/SeedSetupParams"

@@ -22,7 +22,7 @@ pub struct SeedEntry {
     pub seed: Seed,
     /// The worker that set it up.
     pub runtime: String,
-    /// The dataset's name in eac.yml, for the seed cache providers.
+    /// The dataset's name, from its dataset.yml.
     #[serde(default)]
     pub dataset: String,
     /// Where the seed's code is, for tearing it down.

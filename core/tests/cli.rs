@@ -1,5 +1,5 @@
 //! Runs the eac binary against tests/fixtures/project, whose stand-in worker
-//! and provider host log every call they get.
+//! logs every call it gets.
 
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
@@ -10,37 +10,10 @@ use serde_json::{json, Value};
 
 const FIXTURE: &str = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/project");
 
-/// The fixture's eac.yml with the given offline and online lines. The chat
-/// dataset is in evals/dataset.yml.
-fn config(offline: &str, online: &str) -> String {
-    let mut yml = String::from("runtimes:\n  python:\n    command: [python3]\n");
-    if !offline.is_empty() {
-        yml += &format!("offline:{offline}");
-    }
-    if !online.is_empty() {
-        yml += &format!("online:{online}");
-    }
-    yml
-}
-
+/// The fixture's eac.yml. The chat dataset is in evals/dataset.yml.
 fn base() -> String {
-    config("", "")
+    String::from("runtimes:\n  python:\n    command: [python3]\n")
 }
-
-/// Every offline provider kind. The first agent trace provider never has a
-/// trace.
-const OFFLINE_PROVIDERS: &str = r#"
-  seed_cache_provider:
-    - {path: "providers.cache:Store", runtime: python, config: {label: test, token: "${EAC_TEST_TOKEN:-t0k}"}}
-  agent_trace_provider:
-    - {path: "providers.traces:Empty", runtime: python, config: {none: true}}
-    - {path: "providers.traces:Sentry", runtime: python}
-"#;
-
-const ONLINE_PROVIDERS: &str = r#"
-  agent_trace_provider:
-    - {path: "providers.traces:Sentry", runtime: python}
-"#;
 
 /// A second dataset that behaves like chat under another name.
 const MORE: &str = "from evals.chat_eval import *  # noqa: F403\n";
@@ -119,7 +92,6 @@ impl Project {
             // and keeping their size, which a cached .pyc can't tell apart.
             .env("PYTHONDONTWRITEBYTECODE", "1")
             .env_remove("EAC_PYTHON")
-            .env_remove("EAC_TEST_TOKEN")
             .env_remove("PYTHONPATH")
             .env_remove("GITHUB_ACTIONS")
             .env_remove("CI")
@@ -151,14 +123,6 @@ impl Project {
         self.lines("worker-log.jsonl")
             .into_iter()
             .filter(|e| e["event"] == event)
-            .collect()
-    }
-
-    /// The providers' log entries for method.
-    fn calls(&self, method: &str) -> Vec<Value> {
-        self.lines("plugin-log.jsonl")
-            .into_iter()
-            .filter(|e| e["method"] == method)
             .collect()
     }
 
@@ -291,10 +255,9 @@ fn cached_seeds_are_reused_until_pruned() {
 }
 
 #[test]
-fn prune_tears_down_seeds_no_case_uses_from_the_cache_and_providers() {
-    let p = Project::new(&config(OFFLINE_PROVIDERS, ""));
+fn prune_tears_down_cached_seeds_no_case_uses() {
+    let p = Project::new(&base());
     p.eac(&["offline", "run", "--split", "smoke"]).code(0);
-    assert_eq!(p.calls("seed_cache.put").len(), 1);
 
     // Changing the project seed's key leaves the cached one unused.
     let dataset = p.path("evals/chat_eval.py");
@@ -304,13 +267,12 @@ fn prune_tears_down_seeds_no_case_uses_from_the_cache_and_providers() {
     p.eac(&["offline", "prune"])
         .code(0)
         .says("tore down 1 unused cached seed");
-    assert_eq!(names(&p.events("seed_teardown"), "name"), ["project"]);
-    assert_eq!(p.calls("seed_cache.list").len(), 1);
-    let deleted = p.calls("seed_cache.delete");
-    assert_eq!(deleted[0]["params"]["dataset"], "chat");
-    assert_eq!(deleted[0]["params"]["seed"]["key"], "project-1");
+    // It's torn down as cached and with the key it was set up with, so the
+    // seed can forget that key in its own cache.
+    let torn = p.events("seed_teardown");
+    assert_eq!(names(&torn, "name"), ["project"]);
+    assert_eq!((&torn[0]["key"], &torn[0]["cache"]), (&json!("project-1"), &json!(true)));
     assert_eq!(p.json(&p.path(".eac/seed-cache.json"))["seeds"], json!({}));
-    assert_eq!(p.json(&p.path("store.json")), json!({}));
 }
 
 #[test]
@@ -438,107 +400,50 @@ fn args_variant_and_metadata_reach_the_runner_and_results() {
 }
 
 #[test]
-fn providers_cache_seeds_and_fetch_traces() {
-    let p = Project::new(&config(OFFLINE_PROVIDERS, ""));
-    p.eac(&["offline", "run", "--split", "smoke"]).code(0);
+fn judges_fetch_traces_that_are_saved_for_judging_again() {
+    let p = Project::new(&base());
+    p.write("traces", "");
+    p.eac(&["offline", "run", "--case", "greets"]).code(0);
 
-    // The new seed went into the seed cache provider, which got its config
-    // with a ${VAR} default filled in.
-    assert_eq!(p.calls("seed_cache.get").len(), 1);
-    let put = p.calls("seed_cache.put");
-    assert_eq!(put.len(), 1);
-    assert_eq!(put[0]["params"]["dataset"], "chat");
-    assert_eq!(put[0]["config"], json!({"label": "test", "token": "t0k"}));
-    assert_eq!(put[0]["path"], "providers.cache:Store");
-
-    // The first trace provider has nothing, so the second one's trace reaches
-    // the judge and its metrics reach the results.
-    let fetched = p.calls("agent_trace.fetch");
-    assert_eq!(
-        names(&fetched, "path"),
-        ["providers.traces:Empty", "providers.traces:Sentry", "providers.traces:Empty", "providers.traces:Sentry"]
-    );
-    assert_eq!(fetched[1]["params"]["agent"], "chat_agent");
-    assert_eq!(p.events("judge")[0]["conversation"]["from"], "providers.traces:Sentry");
+    // The judge got what it looks the trace up by, and fetched it.
+    let judged = &p.events("judge")[0];
+    assert!(judged["conversation_id"].as_str().unwrap().starts_with("eval-"));
+    assert_eq!(judged["agent"], "chat_agent");
+    assert_eq!(judged["timed"], true);
+    assert_eq!(judged["trace"]["spans"], 3);
+    // eac saved it, and its metrics replace the runner's.
     let run = p.latest();
-    let results = p.json(&run.join("results/chat.json"));
-    assert_eq!(
-        results["scenarios"][0]["otel_metrics"]["total_tokens"],
-        99.0
-    );
-    assert_eq!(results["scenarios"][0]["cost_usd"], 0.5);
+    assert_eq!(p.json(&run.join("traces/chat/greets.json"))["trace"]["spans"], 3);
+    let metrics = |p: &Project| {
+        let results = p.json(&run.join("results/chat.json"));
+        let greets = &results["scenarios"][0];
+        (greets["otel_metrics"]["total_tokens"].clone(), greets["cost_usd"].clone())
+    };
+    assert_eq!(metrics(&p), (json!(99.0), json!(0.5)));
 
-    // A re-judge reads the saved trace instead of fetching it again.
+    // Judging again sends the saved trace instead of fetching it.
     p.eac(&["offline", "judge"]).code(0);
-    assert_eq!(p.calls("agent_trace.fetch").len(), 4);
+    assert_eq!(p.events("fetch_trace").len(), 1);
+    assert_eq!(p.events("judge")[1]["trace"]["spans"], 3);
+    assert_eq!(metrics(&p), (json!(99.0), json!(0.5)));
+}
 
-    // With no local cache, the seed comes from the provider.
-    fs::remove_file(p.path(".eac/seed-cache.json")).unwrap();
+#[test]
+fn a_seed_can_come_from_its_own_cache() {
+    let p = Project::new(&base());
+    p.write("shared-seeds.json", r#"{"project-1": {"id": "shared"}}"#);
     p.eac(&["offline", "run", "--split", "smoke"])
         .code(0)
-        .says("from seed_cache_provider providers.cache:Store");
-    assert_eq!(p.events("seed_setup").len(), 1);
-}
+        .says("project came from its own cache");
+    assert!(p.events("seed_setup").is_empty());
+    let cache = p.json(&p.path(".eac/seed-cache.json"));
+    assert_eq!(cache["seeds"]["python:project-1"]["handle"], json!({"id": "shared"}));
 
-#[test]
-fn providers_are_off_until_their_variables_are_set() {
-    let traces = r#"
-  agent_trace_provider:
-    - {path: "providers.traces:Sentry", runtime: python, config: {token: "${EAC_TEST_TOKEN}"}}
-"#;
-    let p = Project::new(&config(traces, ""));
+    // It's in the local seed cache now, so the next run doesn't ask for it.
     p.eac(&["offline", "run", "--split", "smoke"])
         .code(0)
-        .says("agent_trace_provider providers.traces:Sentry is off: EAC_TEST_TOKEN isn't set");
-    assert!(p.calls("agent_trace.fetch").is_empty());
-
-    // A .env next to eac.yml sets it for providers and the processes eac starts.
-    fs::write(p.path(".env"), "EAC_TEST_TOKEN=from-env-file\n").unwrap();
-    p.eac(&["offline", "judge"]).code(0);
-    assert_eq!(
-        p.calls("agent_trace.fetch")[0]["config"],
-        json!({"token": "from-env-file"})
-    );
-}
-
-#[test]
-fn a_dataset_can_turn_off_a_shared_provider() {
-    let p = Project::new(&config(OFFLINE_PROVIDERS, ""));
-    p.edit("evals/dataset.yml", "  shard_config:", "  seed_cache_provider: []\n  shard_config:");
-    p.eac(&["offline", "run", "--split", "smoke"])
-        .code(0);
-    // chat's seeds stay in the local seed cache only.
-    assert!(p.calls("seed_cache.get").is_empty());
-    assert!(p.calls("seed_cache.put").is_empty());
-    assert_eq!(p.events("seed_setup").len(), 1);
-}
-
-#[test]
-fn a_provider_must_declare_its_kind() {
-    let traces = r#"
-  agent_trace_provider:
-    - {path: "providers.traces:Sentry", runtime: python, config: {declare: [seed_cache]}}
-"#;
-    let p = Project::new(&config(traces, ""));
-    p.eac(&["offline", "run", "--split", "smoke"])
-        .code(2)
-        .says("agent_trace_provider providers.traces:Sentry doesn't provide agent_trace; it declares seed_cache");
-    assert!(p.events("execute").is_empty());
-}
-
-#[test]
-fn a_dataset_can_use_its_own_agent_trace_provider() {
-    let p = Project::new(&config(OFFLINE_PROVIDERS, ""));
-    p.edit(
-        "evals/dataset.yml",
-        "  shard_config:",
-        "  agent_trace_provider:\n    - path: \"providers.traces:Own\"\n  shard_config:",
-    );
-    p.eac(&["offline", "run", "--split", "smoke"])
-        .code(0);
-    // One fetch per case, all from the dataset's provider.
-    let fetched = p.calls("agent_trace.fetch");
-    assert_eq!(names(&fetched, "path"), ["providers.traces:Own", "providers.traces:Own"]);
+        .says("project (project-) cached");
+    assert_eq!(p.events("seed_load").len(), 1);
 }
 
 #[test]
@@ -609,7 +514,8 @@ fn judge_args_must_name_a_judge_in_the_run() {
 
 #[test]
 fn online_run_fetches_the_window_with_judge_args() {
-    let p = Project::new(&config("", ONLINE_PROVIDERS));
+    let p = Project::new(&base());
+    p.write("traces", "");
     let args = [
         "online",
         "run",
@@ -641,12 +547,12 @@ fn online_run_fetches_the_window_with_judge_args() {
     assert!(p
         .events("online_judge")
         .iter()
-        .all(|e| e["judge_args"] == json!({"polite": {"strict": true}})));
+        .all(|e| e["judge_args"] == json!({"polite": {"strict": true}}) && e["agent"] == "chat_agent"));
 
     let results = p.json(&p.latest().join("results/chat.json"));
     assert_eq!(scenarios(&results), ["trace_0", "trace_1"]);
     assert_eq!(results["metadata"]["online"], true);
-    // Only conv-0 has a trace in the provider.
+    // Only conv-0 has a trace.
     assert_eq!(
         results["scenarios"][0]["otel_metrics"]["total_tokens"],
         99.0
@@ -775,14 +681,8 @@ fn credentials_arent_checked_in_ci() {
 
 #[test]
 fn auth_saves_logins_for_later_commands() {
-    let p = Project::new(&config(
-        r#"
-  seed_cache_provider:
-    - {path: "providers.cache:Store", runtime: python, config: {needs: [TOKEN_C]}}
-"#,
-        "",
-    ));
-    p.write("needs.json", r#"{"seed": ["TOKEN_A"], "judge": ["TOKEN_B"]}"#);
+    let p = Project::new(&base());
+    p.write("needs.json", r#"{"seed": ["TOKEN_A"], "runner": ["TOKEN_C"], "judge": ["TOKEN_B"]}"#);
     p.write(".env", "# kept\nTOKEN_B=stale\n");
     // A stale TOKEN_A in the environment loses to the one login saves.
     let ran = p.eac_with(".", &[("TOKEN_A", "stale")], &["auth"]);
@@ -796,7 +696,7 @@ fn auth_saves_logins_for_later_commands() {
         ran.stderr
     );
     let logins = p.events("credentials_login");
-    assert_eq!(names(&logins, "name"), ["token_a", "token_b", "token_c"]);
+    assert_eq!(names(&logins, "name"), ["token_a", "token_c", "token_b"]);
     // They're saved where they can't be committed, and .env is left alone.
     assert_eq!(
         fs::read_to_string(p.path(".env")).unwrap(),
@@ -831,33 +731,20 @@ fn a_failed_login_says_how_to_set_up_by_hand() {
 }
 
 #[test]
-fn prune_checks_the_seed_cache_providers_before_listing_them() {
-    let p = Project::new(&config(
-        r#"
-  seed_cache_provider:
-    - {path: "providers.cache:Store", runtime: python, config: {needs: [TOKEN_C]}}
-"#,
-        "",
-    ));
+fn prune_checks_the_seeds_credentials_before_tearing_down() {
+    let p = Project::new(&base());
     p.write("needs.json", r#"{"seed": ["TOKEN_A"]}"#);
-    p.write(".env", "TOKEN_A=good\nTOKEN_C=good\n");
+    p.write(".env", "TOKEN_A=good\n");
     p.eac(&["offline", "run", "--split", "smoke"]).code(0);
 
-    // The provider and the cached seed are checked together, before prune
-    // lists or tears down anything.
     p.write(".env", "");
     p.eac(&["offline", "prune", "--all"])
         .code(2)
-        .says("token_c: missing or invalid")
         .says("token_a: missing or invalid");
-    let checks = p.events("credentials_check");
-    assert_eq!(checks.last().unwrap()["names"], json!(["token_c", "token_a"]));
-    assert!(p.calls("seed_cache.list").is_empty());
     assert!(p.events("seed_teardown").is_empty());
 
-    p.write(".env", "TOKEN_A=good\nTOKEN_C=good\n");
+    p.write(".env", "TOKEN_A=good\n");
     p.eac(&["offline", "prune", "--all"])
         .code(0)
         .says("tore down 1 cached seed");
-    assert_eq!(p.calls("seed_cache.list").len(), 1);
 }

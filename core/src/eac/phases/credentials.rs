@@ -7,10 +7,10 @@ use std::sync::atomic::Ordering;
 
 use anyhow::{bail, Context, Result};
 
-use crate::eac::{report, Dataset, Engine, ProviderKind, SeedEntry};
+use crate::eac::{report, Dataset, Engine, SeedEntry};
 use crate::schema::{
     Credential, CredentialsCheckParams, CredentialsCheckResult, CredentialsLoginParams,
-    CredentialsLoginResult, Error, Mode,
+    CredentialsLoginResult, Error,
 };
 use crate::worker::{Interrupted, Worker};
 
@@ -55,8 +55,7 @@ impl Engine {
         if in_ci() {
             return Ok(());
         }
-        let needed = self.needed(datasets, phases)?;
-        self.ensure(needed, Login::Ask)
+        self.ensure(needed(datasets, phases), Login::Ask)
     }
 
     /// Checks what tearing down the seeds needs.
@@ -74,74 +73,15 @@ impl Engine {
         self.ensure(needed, Login::Ask)
     }
 
-    /// Checks what pruning needs: every seed cache provider's credentials,
-    /// since prune lists and deletes seeds in all of them, and what tearing
-    /// down the seeds needs.
-    pub fn check_prune_credentials<'a>(
-        &mut self,
-        entries: impl IntoIterator<Item = &'a SeedEntry>,
-    ) -> Result<()> {
-        if in_ci() {
-            return Ok(());
-        }
-        let mut needed = Needed::default();
-        let caches = self.providers.all_credentials(ProviderKind::SeedCache, Mode::Offline)?;
-        for (runtime, c) in &caches {
-            needed.add(runtime, [c]);
-        }
-        for e in entries {
-            needed.add(&e.runtime, &e.seed.credentials);
-        }
-        self.ensure(needed, Login::Ask)
-    }
-
     /// Checks everything the datasets need in any phase, and logs in to the
     /// credentials that aren't set up without asking.
     pub fn set_up_credentials(&mut self, datasets: &[Dataset]) -> Result<()> {
-        let needed = self.needed(datasets, &[Phase::Seed, Phase::Collect, Phase::Judge])?;
+        let needed = needed(datasets, &[Phase::Seed, Phase::Collect, Phase::Judge]);
         if needed.list.is_empty() {
             info!("no dataset needs credentials");
             return Ok(());
         }
         self.ensure(needed, Login::Always)
-    }
-
-    fn needed(&mut self, datasets: &[Dataset], phases: &[Phase]) -> Result<Needed> {
-        let mut kinds = Vec::new();
-        if phases.contains(&Phase::Seed) {
-            kinds.push(ProviderKind::SeedCache);
-        }
-        if phases.contains(&Phase::Judge) {
-            kinds.push(ProviderKind::AgentTrace);
-        }
-        let mut needed = Needed::default();
-        for d in datasets {
-            if phases.contains(&Phase::Seed) {
-                let seeds = d.cases.iter().flat_map(|c| &c.seeds);
-                needed.add(&d.runtime, seeds.flat_map(|s| &s.credentials));
-            }
-            if phases.contains(&Phase::Collect) {
-                needed.add(&d.runtime, &d.runner_credentials);
-            }
-            if phases.contains(&Phase::Judge) {
-                // A run's own judges replace each case's.
-                let judges: Vec<&String> = if d.judges.is_empty() {
-                    d.cases.iter().flat_map(|c| &c.judges).collect()
-                } else {
-                    d.judges.iter().collect()
-                };
-                let credentials = judges
-                    .into_iter()
-                    .filter_map(|j| d.judge_credentials.get(j));
-                needed.add(&d.runtime, credentials.flatten());
-            }
-            for &kind in &kinds {
-                for (runtime, c) in self.providers.credentials(kind, d.code.mode, &d.name)? {
-                    needed.add(&runtime, [&c]);
-                }
-            }
-        }
-        Ok(needed)
     }
 
     /// Checks each credential and logs in to the ones that aren't set up as
@@ -275,6 +215,33 @@ impl Engine {
             Err(e) => warning!("couldn't save {}: {e:#}", names.join(", ")),
         }
     }
+}
+
+/// What the datasets need for phases.
+fn needed(datasets: &[Dataset], phases: &[Phase]) -> Needed {
+    let mut needed = Needed::default();
+    for d in datasets {
+        if phases.contains(&Phase::Seed) {
+            let seeds = d.cases.iter().flat_map(|c| &c.seeds);
+            needed.add(&d.runtime, seeds.flat_map(|s| &s.credentials));
+        }
+        if phases.contains(&Phase::Collect) {
+            needed.add(&d.runtime, &d.runner_credentials);
+        }
+        if phases.contains(&Phase::Judge) {
+            // A run's own judges replace each case's.
+            let judges: Vec<&String> = if d.judges.is_empty() {
+                d.cases.iter().flat_map(|c| &c.judges).collect()
+            } else {
+                d.judges.iter().collect()
+            };
+            let credentials = judges
+                .into_iter()
+                .filter_map(|j| d.judge_credentials.get(j));
+            needed.add(&d.runtime, credentials.flatten());
+        }
+    }
+    needed
 }
 
 fn is_var_name(s: &str) -> bool {

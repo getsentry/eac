@@ -1,17 +1,14 @@
 # eac protocol, v1
 
-The `eac` CLI never runs eval code itself. It starts SDK processes and sends them work over the small JSON protocol described here. If you're writing an SDK for a new language, this is everything your processes need to speak. If you just want to write evals, see the [SDK's README](../sdks/python/README.md) instead.
+The `eac` CLI never runs eval code itself. It starts SDK worker processes and sends them work over the small JSON protocol described here. If you're writing an SDK for a new language, this is everything your workers need to speak. If you just want to write evals, see the [SDK's README](../sdks/python/README.md) instead.
 
 The protocol is defined by the Rust types in [`src/schema/`](src/schema). `make generate` writes their JSON Schema to `src/schema/protocol.schema.json`, and each SDK's types are generated from that file.
 
 ## How it works
 
-There are two kinds of process, and both speak the same protocol:
+Workers (`python -m eac.worker`) import the user's datasets and do the real work: setting up seeds, running cases and judging outputs. Connections to outside services, like a seed cache shared between machines or a source of agent traces, are methods on the user's seeds and judges, so the worker calls them too.
 
-- **Workers** (`python -m eac.worker`) import the user's datasets and do the real work, setting up seeds, running cases and judging outputs.
-- **Providers** (`python -m eac.plugin`) connect eac to outside services, like a shared seed cache or a source of agent traces.
-
-eac starts each process the first time it's needed, in the project root next to `eac.yml`, and reuses it for the rest of the command.
+eac starts each worker the first time it's needed, in the project root next to `eac.yml`, and reuses it for the rest of the command.
 
 **One request at a time.** 
 
@@ -26,8 +23,7 @@ eac writes requests to the process's **fd 3** and reads responses from its **fd 
 The first line a process writes to fd 4 is its ready line, which says which protocol version it speaks. After that, every response carries the `id` of the request it answers.
 
 ```jsonc
-{"protocol": 1, "capabilities": ["agent_trace"],     // ready line: a provider declares its kind, workers send []
- "credentials": [Credential]}                         // optional: what a provider needs
+{"protocol": 1}                                       // ready line
 {"id": 1, "method": "discover", "params": {...}}      // request
 {"id": 1, "result": {...}}                            // response
 {"id": 1, "error": {"message": "...", "traceback": "..."}}
@@ -41,31 +37,27 @@ When eac is done with a process it closes fd 3, and the process should exit. If 
 
 ### Environment
 
-eac sets these variables for the processes it starts:
+eac sets these variables for the workers it starts:
 
-| Variable | Set for | Value |
-|---|---|---|
-| `EAC_WORKER=1` | workers | Tells the worker the CLI started it |
-| `EAC_PROVIDER` | providers | Its kind: `seed_cache` or `agent_trace` |
-| `EAC_PROVIDER_PATH` | providers | Its `path` from `eac.yml`, a reference to its code |
-| `EAC_PROVIDER_CONFIG` | providers | Its `config` from `eac.yml`, with `${VAR}`s read, as JSON (`{}` if none) |
-| `EAC_ROOT` | both | The project root |
-| `EAC_ARTIFACTS` | providers | The artifacts directory |
+| Variable | Value |
+|---|---|
+| `EAC_WORKER=1` | Tells the worker the CLI started it |
+| `EAC_ROOT` | The project root |
 
-Both also get the variables in the `.env` next to `eac.yml`, unless the real environment, saved credentials or the runtime's `env` in `eac.yml` already set them.
+Workers also get the variables in the `.env` next to `eac.yml`, unless the real environment, saved credentials or the runtime's `env` in `eac.yml` already set them.
 
 ## What each command sends
 
-Each phase sends its own methods, so a process only needs to answer the ones for the phases it's used in:
+Each phase sends its own methods, so a worker only needs to answer the ones for the phases it's used in:
 
 ```
-offline seed       discover → args.validate → seed_cache.get → seed.setup → seed_cache.put
+offline seed       discover → args.validate → seed.setup
 offline collect    case.execute
-offline judge      agent_trace.fetch → case.judge
+offline judge      case.judge
 offline run        all three phases, then seed.teardown for uncached seeds (compare does the same for each arm)
-offline prune      discover → seed_cache.list → seed.teardown → seed_cache.delete
+offline prune      discover → seed.teardown
 online collect     discover → args.validate → online.fetch
-online judge       args.validate → agent_trace.fetch → online.judge
+online judge       args.validate → online.judge
 list, catalog      discover
 auth               discover → args.validate → credentials.check → credentials.login
 ```
@@ -148,24 +140,33 @@ eac calls this with `--args` and `--judge-args` before setting anything up, so b
 - `seed.setup` takes `{"dataset", "seed"}` and returns `{"handle": {...}}`. The handle must be JSON, since later phases read it back from `seeds.json`.
 - `seed.teardown` takes `{"dataset", "seed", "handle"}`.
 
+eac keeps cached seeds (`cache: true`) in `<artifacts>/seed-cache.json` and only sends `seed.setup` for one it doesn't have there. A seed can also have a cache of its own, shared between machines, like a bucket:
+
+- In `seed.setup` for a cached seed, look the seed's `key` up in its own cache first. If it's there, return `{"handle": {...}, "from_cache": true}` without setting anything up. Otherwise set it up and save the handle to its cache. A cache that fails to load or save should only warn.
+- In `seed.teardown` for a cached seed, remove `key` from its own cache before tearing the seed down, and fail without tearing it down if that fails, so no machine loads a fixture that's gone. `key` is the one the seed was set up with, which may not be the seed's current key, as when pruning.
+
+`eac offline prune` tears down the seeds in eac's local seed cache that no case uses. Seeds in a seed's own cache that no machine has locally are the seed's to clean up.
+
 ### `case.execute`
 
 Params: `{"dataset", "case", "seeds": {name: handle}, "args", "conversation_id"}`.
 
 Runs the system under test on one case.
 
-- Tag the agent run with `conversation_id`, so an agent trace provider can find it later.
+- Tag the agent run with `conversation_id`, so a judge can fetch its trace later.
 - Return `{"output": {...}, "conversation_id"?, "metrics"?}`. If the agent used its own conversation id, return it and it replaces eac's.
 
 ### `case.judge`
 
-Params: `{"dataset", "case", "judges"?, "output", "error"?, "seeds": {name: handle}, "conversation"?, "judge_args"?}`.
+Params: `{"dataset", "case", "judges"?, "output", "error"?, "seeds": {name: handle}, "judge_args"?, "trace"?, "conversation_id"?, "agent"?, "started_at"?, "ended_at"?}`.
 
 Scores one case's output and returns `{"scores": [Score]}`.
 
 - `judges`, when given, names judges to score with instead of the case's own, as in a comparison. Build each one from the class of the case's judge with that name.
-- `conversation` is the case's agent trace, when an agent trace provider had one.
 - `judge_args` is `--judge-args`, keyed by judge name.
+- `trace` is the case's agent trace, if an earlier judge phase saved one.
+
+**Agent traces.** Without a `trace`, the judges may fetch the agent run's trace, looking it up by `conversation_id`, the dataset's `agent` and when the case ran (`started_at` and `ended_at`, RFC 3339). Give every judge the same trace, and return it as `"trace"`, with the LLM usage it records as `"trace_metrics"` (a Metrics). eac saves it under `traces/` in the run and sends it back as `trace` when the run is judged again. Its metrics replace the ones `case.execute` returned. A failed fetch should only warn, since judges can run without a trace.
 
 ### `online.fetch`
 
@@ -175,9 +176,9 @@ Returns `{"records": [Record]}`, the production records from the window between 
 
 ### `online.judge`
 
-Params: `{"dataset", "record", "judges", "judge_args"?, "conversation"?}`.
+Params: `{"dataset", "record", "judges", "judge_args"?, "trace"?, "agent"?}`.
 
-Scores the record with the named online judges and returns `{"scores": [Score]}`. The names are the ones in the DatasetRef, and `judge_args` is keyed by them.
+Scores the record with the named online judges and returns `{"scores": [Score]}`. The names are the ones in the DatasetRef, and `judge_args` is keyed by them. Agent traces work as in `case.judge`, looked up by the record's `conversation_id`, and records have no run times.
 
 ### `credentials.check` / `credentials.login`
 
@@ -193,31 +194,4 @@ For each credential that isn't set up, eac may send `credentials.login {"credent
 
 Return `{"env": {...}}` with any variables the credential needs, or an error saying why login failed.
 
-After its logins, eac restarts the running workers and providers so they get the new variables, which win over the real environment, then checks those credentials again. The variables of the ones that pass are saved to `<artifacts>/credentials/saved.json`, and every later command loads them ahead of the real environment and `.env`.
-
-## Provider methods
-
-eac starts a process for each provider entry in `eac.yml` or a `dataset.yml`. In the Python SDK, `python -m eac.plugin` imports the provider from `$EAC_PROVIDER_PATH` and builds it with `$EAC_PROVIDER_CONFIG`.
-
-The process declares its kind as its one capability in its ready line, and answers that kind's methods. eac starts every provider a run will use before the run begins, and fails if one doesn't declare the kind it's configured as.
-
-A provider can also list the credentials it needs in its ready line, and eac checks them before the phases that use it. If a provider's `config` needs a `${VAR}` that isn't set, eac doesn't start it at all and says so once per command.
-
-| Capability | Key | Methods |
-|---|---|---|
-| `seed_cache` | `offline.seed_cache_provider` | `seed_cache.get {dataset, seed}` → `{"handle": {...} or null}`, `seed_cache.put {dataset, seed, handle}`, `seed_cache.delete {dataset, seed}`, `seed_cache.list {}` → `{"seeds": [{dataset, seed, handle}]}`. `dataset` is the dataset's name |
-| `agent_trace` | `agent_trace_provider`, under `offline` or `online` | `agent_trace.fetch {conversation_id, dataset, agent?, case, started_at?, ended_at?}` → `{"trace": any or null, "metrics"?}` |
-
-### Seed cache
-
-Seed cache providers share cached seeds between machines, so a seed only has to be set up once.
-
-- A cached seed (`cache: true`, the default) is looked up in `<artifacts>/seed-cache.json` first, then in each seed cache provider in order. The seed is only set up if none of them has it, and its handle then goes into the local cache and every provider.
-- Cached seeds outlive runs. `eac offline prune` gathers them from the local cache and the providers' lists, tears down the ones no case in any `dataset.yml` uses anymore, and deletes them from every provider. `--all` tears down every one.
-- Uncached seeds are set up for each run and torn down after it, so they never reach a provider.
-
-### Agent traces
-
-Agent trace providers give judges the trace of the agent's run, like its conversation and tool calls.
-
-In the judge phase, eac fetches each case's trace once, asking each agent trace provider in order until one has it. A null trace means that provider doesn't have one. Traces are saved under `traces/` in the run, so judging the run again doesn't fetch them again. The trace's metrics replace the ones the runner reported in the results.
+After its logins, eac restarts the running workers so they get the new variables, which win over the real environment, then checks those credentials again. The variables of the ones that pass are saved to `<artifacts>/credentials/saved.json`, and every later command loads them ahead of the real environment and `.env`.

@@ -54,22 +54,19 @@ def handle(method, p):
         args = ds.validate_args(p["mode"], p.get("args", {}), p.get("judges", []), p.get("judge_args", {}))
         return {"args": args, **ds.credentials(p["mode"], p.get("judges", []))}
     if method == "seed.setup":
-        return {"handle": ds.seed_setup(p["seed"])}
+        return ds.seed_setup(p["seed"])
     if method == "seed.teardown":
         ds.seed_teardown(p["seed"], p.get("handle", {}))
         return {}
     if method == "case.execute":
         return ds.execute(p["case"], p.get("seeds", {}), p.get("args", {}), p["conversation_id"])
     if method == "case.judge":
-        scores = ds.judge(
-            p["case"], p.get("output"), p.get("judges", []), p.get("seeds", {}), p.get("conversation")
-        )
-        return {"scores": scores}
+        run = {k: p[k] for k in ("conversation_id", "agent", "started_at", "ended_at") if k in p}
+        return ds.judge(p["case"], p.get("output"), p.get("judges", []), p.get("seeds", {}), p.get("trace"), run)
     if method == "online.fetch":
         return {"records": ds.fetch(p["since"], p["until"], p["limit"], p.get("args", {}))}
     if method == "online.judge":
-        scores = ds.online_judge(p["record"], p["judges"], p.get("judge_args", {}), p.get("conversation"))
-        return {"scores": scores}
+        return ds.online_judge(p["record"], p["judges"], p.get("judge_args", {}), p.get("trace"), p.get("agent"))
     raise ValueError(f"unknown method {method!r}")
 
 

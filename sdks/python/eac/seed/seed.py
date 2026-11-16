@@ -76,6 +76,28 @@ class Seed(ABC):
     def cleanup(self, handle: dict[str, Any]) -> None:
         """Release the fixture. Default is a no-op. May be async."""
 
+    def load_cached(self, key: str) -> dict[str, Any] | None:
+        """Return the handle a cache shared between machines, like a bucket,
+        has for this seed with key, or None. Defaults to None. May be async.
+
+        Only called for cached seeds that eac's local seed cache doesn't
+        have. A handle it returns is used instead of setting the seed and its
+        children up. If it raises, the seed is set up instead.
+        """
+        return None
+
+    def save_cached(self, key: str, handle: dict[str, Any]) -> None:
+        """Save the handle a cached seed was just set up with, children's
+        included, for load_cached() to return. A failure only warns, since
+        the fixture exists either way. Default is a no-op. May be async."""
+
+    def delete_cached(self, key: str) -> None:
+        """Remove this seed from the shared cache before eac tears it down,
+        so no machine loads a deleted fixture. key is the one it was set up
+        with, which differs from key() once the seed has changed, as when
+        pruning. If it raises, the seed isn't torn down and stays cached.
+        Default is a no-op. May be async."""
+
 
 def current_week_salt() -> str:
     """The current ISO week in UTC, e.g. "2026-W45". Salt a key with it to

@@ -1,4 +1,4 @@
-//! Types shared by worker and provider methods.
+//! Types shared by worker methods.
 
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -72,8 +72,8 @@ pub struct Seed {
     pub credentials: Vec<Credential>,
 }
 
-/// Credentials a seed, runner, judge or provider needs, such as a token or a
-/// CLI login. The SDK rebuilds it from `path` and `fields` to check it or log
+/// Credentials a seed, runner or judge needs, such as a token or a CLI
+/// login. The SDK rebuilds it from `path` and `fields` to check it or log
 /// in, so eac can check each distinct one once, before the phases that need
 /// it.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
@@ -125,7 +125,7 @@ pub(super) struct HandleSchema(#[allow(dead_code)] Object);
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Record {
     pub id: String,
-    /// Identifies the production run's agent trace for the agent trace provider.
+    /// Identifies the production run's agent trace, for judges to fetch.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation_id: Option<String>,
     #[serde(default, skip_serializing_if = "is_empty")]

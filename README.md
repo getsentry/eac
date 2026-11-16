@@ -133,7 +133,7 @@ The `assistant` dataset in [`examples/basic-example-python`](examples/basic-exam
 
 ## SDKs
 
-Each SDK's README covers cases, runners, judges, seeds and providers.
+Each SDK's README covers cases, runners, judges and seeds, including sharing seeds between machines and fetching agent traces.
 
 - Python: [`sdks/python`](sdks/python/README.md)
 

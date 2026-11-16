@@ -10,7 +10,6 @@ use super::dataset_yml::{find_dataset_files, OfflineDataset, OnlineDataset};
 use super::eac_yml::File;
 use super::loader::{read_yaml, Loader};
 use super::paths::{clean, relative};
-use super::provider::{Provider, ProviderKind};
 use super::runtime::{Runtime, RUNTIMES};
 
 pub const CONFIG_FILE: &str = "eac.yml";
@@ -19,8 +18,8 @@ pub const CONFIG_FILE: &str = "eac.yml";
 /// under the project root.
 pub const DATASET_FILE: &str = "dataset.yml";
 
-/// Read next to eac.yml, for ${VAR}s and the environment of the processes eac
-/// starts. The real environment wins.
+/// Read next to eac.yml, for the environment of the processes eac starts. The
+/// real environment wins.
 pub const ENV_FILE: &str = ".env";
 
 /// In the artifacts directory: what logging in to credentials returned, which
@@ -47,19 +46,16 @@ pub struct Config {
     pub credentials_env: BTreeMap<String, String>,
 }
 
-/// The datasets that run offline, and eac.yml's `offline` providers.
+/// The datasets that run offline.
 #[derive(Clone, Debug, Default)]
 pub struct Offline {
     pub datasets: Vec<OfflineDataset>,
-    pub seed_cache_provider: Vec<Provider>,
-    pub agent_trace_provider: Vec<Provider>,
 }
 
-/// The datasets that run online, and eac.yml's `online` providers.
+/// The datasets that run online.
 #[derive(Clone, Debug, Default)]
 pub struct Online {
     pub datasets: Vec<OnlineDataset>,
-    pub agent_trace_provider: Vec<Provider>,
 }
 
 impl Config {
@@ -106,42 +102,13 @@ impl Config {
         }
         let env_file = read_env_file(&root.join(ENV_FILE))?;
         let credentials_env = read_saved_credentials(&artifacts.join(SAVED_CREDENTIALS))?;
-        let loader = Loader {
-            root: &root,
-            env_file: &env_file,
-            credentials: &credentials_env,
-        };
+        let loader = Loader { root: &root };
         let shared_judges = loader
             .judges(file.online.judges, &root, None)
             .context("online.judges")
             .map_err(at)?;
-        let check = |kind, entries, key: &str| {
-            loader
-                .providers(kind, entries, &root, None)
-                .with_context(|| key.to_string())
-                .map_err(at)
-        };
-        let mut offline = Offline {
-            datasets: vec![],
-            seed_cache_provider: check(
-                ProviderKind::SeedCache,
-                file.offline.seed_cache_provider,
-                "offline.seed_cache_provider",
-            )?,
-            agent_trace_provider: check(
-                ProviderKind::AgentTrace,
-                file.offline.agent_trace_provider,
-                "offline.agent_trace_provider",
-            )?,
-        };
-        let mut online = Online {
-            datasets: vec![],
-            agent_trace_provider: check(
-                ProviderKind::AgentTrace,
-                file.online.agent_trace_provider,
-                "online.agent_trace_provider",
-            )?,
-        };
+        let mut offline = Offline::default();
+        let mut online = Online::default();
 
         let files = find_dataset_files(&root, &skip)?;
         if files.is_empty() {
@@ -329,7 +296,6 @@ mod tests {
 
     use super::*;
     use crate::eac::Sharding;
-    use crate::schema::Mode;
 
     fn write(path: &Path, text: &str) {
         fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -437,94 +403,12 @@ online:
     }
 
     #[test]
-    fn providers_read_variables_and_are_off_without_them() {
-        std::env::set_var("EAC_CONFIG_TEST_TOKEN", "t0k");
-        let cfg = load(
-            "
-offline:
-  seed_cache_provider:
-    - path: eac.providers.gcs:GCSSeedCacheProvider
-      runtime: python
-      config: {bucket: \"gs://${FROM_ENV_FILE}\", token: \"${EAC_CONFIG_TEST_TOKEN}\", region: \"${EAC_CONFIG_TEST_UNSET:-us}\", saved: \"${EAC_CONFIG_TEST_SAVED}\"}
-  agent_trace_provider:
-    - path: eac.providers.sentry:SentryTraces
-      runtime: python
-      config: {token: \"${EAC_CONFIG_TEST_UNSET}\"}
-",
-            &[
-                (FILE, CHAT),
-                (".eac/credentials/saved.json", r#"{"EAC_CONFIG_TEST_SAVED": "logged in"}"#),
-            ],
-        )
-        .unwrap();
-        let cache = &cfg.offline.seed_cache_provider[0];
-        assert_eq!(cache.kind, ProviderKind::SeedCache);
-        assert_eq!(cache.config["bucket"], "gs://file value");
-        assert_eq!(cache.config["token"], "t0k");
-        assert_eq!(cache.config["region"], "us");
-        assert_eq!(cache.config["saved"], "logged in");
-        assert_eq!(cache.off, None);
-        let traces = &cfg.offline.agent_trace_provider[0];
-        assert_eq!(traces.off.as_deref(), Some("EAC_CONFIG_TEST_UNSET isn't set"));
-    }
-
-    #[test]
-    fn a_dataset_can_replace_any_of_its_modes_providers() {
-        let eac_yml = "
-offline:
-  seed_cache_provider:
-    - {path: \"eac.providers.gcs:Cache\", runtime: python}
-  agent_trace_provider:
-    - {path: \"eac.providers.sentry:SentryTraces\", runtime: python}
-online:
-  agent_trace_provider:
-    - {path: \"eac.providers.sentry:SentryTraces\", runtime: python}
-";
-        let own = CHAT
-            .replace(
-                "  shard_config:",
-                "  seed_cache_provider: []\n  shard_config:",
-            )
-            .replace(
-                "  runner: ./runner.py:Prod",
-                "  runner: ./runner.py:Prod\n  agent_trace_provider:\n    - path: ./runner.py:Traces",
-            );
-        let other = "name: other\nruntime: python\noffline:\n  runner: ../chat/runner.py:Runner\n  cases: evals.chat.cases:CASES\n";
-        let cfg = load(eac_yml, &[(FILE, &own), ("evals/other/dataset.yml", other)]).unwrap();
-
-        let paths = |kind, mode, dataset| -> Vec<String> {
-            (cfg.providers(kind, mode, dataset).iter())
-                .map(|p| format!("{} {}", p.path, p.runtime))
-                .collect()
-        };
-        // Offline, chat replaces its seed cache with nothing and keeps the other kind.
-        assert!(paths(ProviderKind::SeedCache, Mode::Offline, "chat").is_empty());
-        assert_eq!(
-            paths(ProviderKind::AgentTrace, Mode::Offline, "chat"),
-            ["eac.providers.sentry:SentryTraces python"]
-        );
-        // Online, it replaces only its agent trace provider.
-        assert_eq!(
-            paths(ProviderKind::AgentTrace, Mode::Online, "chat"),
-            ["./evals/chat/runner.py:Traces python"]
-        );
-        // A dataset that replaces nothing uses eac.yml's.
-        assert_eq!(
-            paths(ProviderKind::SeedCache, Mode::Offline, "other"),
-            ["eac.providers.gcs:Cache python"]
-        );
-        assert_eq!(cfg.all_providers(ProviderKind::AgentTrace, Mode::Online).len(), 2);
-        assert_eq!(cfg.all_providers(ProviderKind::SeedCache, Mode::Offline).len(), 1);
-        // Online runs have no seeds.
-        assert!(err("", &[(FILE, &CHAT.replace("  runner: ./runner.py:Prod", "  runner: ./runner.py:Prod\n  seed_cache_provider: []"))])
-            .contains("unknown field `seed_cache_provider`"));
-    }
-
-    #[test]
     fn bad_configs_are_rejected() {
         assert!(err("", &[]).contains("no dataset.yml found under"));
         assert!(err("datasets: []\n", &[(FILE, CHAT)]).contains("unknown field `datasets`"));
-        assert!(err("offline:\n  datasets: []\n", &[(FILE, CHAT)]).contains("unknown field `datasets`"));
+        // eac.yml has no offline section: seed caches and agent traces are
+        // code on seeds and judges.
+        assert!(err("offline:\n  seed_cache_provider: []\n", &[(FILE, CHAT)]).contains("unknown field `offline`"));
         assert!(err("plugins: {}\n", &[(FILE, CHAT)]).contains("unknown field `plugins`"));
         let bad = |from: &str, to: &str| err("", &[(FILE, &CHAT.replace(from, to))]);
         assert!(bad("runtime: python\n", "").contains("missing field `runtime`"));
@@ -546,11 +430,10 @@ online:
         ));
         let no_judges = CHAT.replace("  judges:\n    - {name: polite, path: \"evals.chat.judges:Polite\"}\n", "");
         assert!(err("", &[(FILE, &no_judges)]).contains("no judges"));
-        assert!(err(
-            "offline:\n  seed_cache_provider:\n    - {path: \"eac.providers:Cache\"}\n",
-            &[(FILE, CHAT)]
-        )
-        .contains("runtime is required here"));
+        assert!(err("online:\n  judges:\n    - {name: polite, path: \"eac.judges:Polite\"}\n", &[(FILE, CHAT)])
+            .contains("runtime is required here"));
+        assert!(bad("  shard_config:", "  agent_trace_provider: []\n  shard_config:")
+            .contains("unknown field `agent_trace_provider`"));
     }
 
     #[test]

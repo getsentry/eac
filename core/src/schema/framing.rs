@@ -5,27 +5,10 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::fields::nullable;
-use super::types::{Credential, Object};
+use super::types::Object;
 
-/// Workers and providers must report exactly this in their ready line.
+/// Workers must report exactly this in their ready line.
 pub const VERSION: i64 = 1;
-
-/// The provider kinds a ready line can declare. Each is also the prefix of
-/// the methods that kind answers.
-pub mod capability {
-    use schemars::{json_schema, Schema, SchemaGenerator};
-
-    pub const SEED_CACHE: &str = "seed_cache";
-    pub const AGENT_TRACE: &str = "agent_trace";
-
-    /// Lists the capabilities, so generated types can check a ready line.
-    pub fn schema(_: &mut SchemaGenerator) -> Schema {
-        json_schema!({
-            "type": "array",
-            "items": {"enum": [SEED_CACHE, AGENT_TRACE]}
-        })
-    }
-}
 
 #[derive(Serialize, JsonSchema)]
 #[schemars(rename = "Request", bound = "")]
@@ -64,16 +47,9 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
-/// The first line a worker or provider sends.
+/// The first line a worker sends.
 #[derive(Deserialize, JsonSchema)]
 pub struct Ready {
     #[schemars(extend("const" = VERSION))]
     pub protocol: i64,
-    /// The provider's kinds. Workers leave it empty.
-    #[serde(default, deserialize_with = "nullable")]
-    #[schemars(schema_with = "capability::schema")]
-    pub capabilities: Vec<String>,
-    /// What the provider needs. Workers leave it empty.
-    #[serde(default, deserialize_with = "nullable")]
-    pub credentials: Vec<Credential>,
 }

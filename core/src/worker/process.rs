@@ -14,17 +14,14 @@ use super::interrupted::Interrupted;
 use super::logs::{self, LogFn};
 use super::pipes;
 use super::responses::Responses;
-use crate::schema::{Credential, Ready, Request, Response, VERSION};
+use crate::schema::{Ready, Request, Response, VERSION};
 
 /// How long a closing worker gets to exit before it is killed.
 const CLOSE_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub struct Worker {
-    /// e.g. "python worker" or "agent_trace_provider evals.traces:Traces", for messages.
+    /// e.g. "python worker 2", for messages.
     label: String,
-    capabilities: Vec<String>,
-    /// What a provider declared it needs.
-    credentials: Vec<Credential>,
     child: Child,
     /// None once closed.
     requests: Option<PipeWriter>,
@@ -94,24 +91,20 @@ impl Worker {
         };
 
         // From here on, an early return closes the worker via Drop.
-        let mut worker = Worker {
+        let worker = Worker {
             label: label.to_string(),
-            capabilities: vec![],
-            credentials: vec![],
             child,
             requests: Some(requests),
             responses: Responses::read(responses),
             next_id: 0,
             logs,
         };
-        let ready = worker.ready(cancel)?;
-        worker.capabilities = ready.capabilities;
-        worker.credentials = ready.credentials;
+        worker.ready(cancel)?;
         Ok(worker)
     }
 
     /// Waits for the ready line and checks its protocol version.
-    fn ready(&self, cancel: &AtomicBool) -> Result<Ready> {
+    fn ready(&self, cancel: &AtomicBool) -> Result<()> {
         let label = &self.label;
         let ready = match self.responses.next_line(cancel) {
             Ok(line) => line.and_then(|l| serde_json::from_str::<Ready>(&l).ok()),
@@ -127,19 +120,11 @@ impl Worker {
                 ready.protocol
             );
         }
-        Ok(ready)
+        Ok(())
     }
 
     pub fn label(&self) -> &str {
         &self.label
-    }
-
-    pub fn capabilities(&self) -> &[String] {
-        &self.capabilities
-    }
-
-    pub fn credentials(&self) -> &[Credential] {
-        &self.credentials
     }
 
     /// Sends one request and decodes its result. A missing or null result

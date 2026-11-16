@@ -1,5 +1,5 @@
-//! The engine owns the config, each runtime's SDK workers and the providers.
-//! Each phase adds its methods in phases/.
+//! The engine owns the config and each runtime's SDK workers. Each phase
+//! adds its methods in phases/.
 
 use std::collections::{BTreeMap, HashMap};
 use std::rc::Rc;
@@ -10,18 +10,16 @@ use anyhow::Result;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
-use super::providers::Providers;
 use super::report;
 use super::{Config, Dataset};
 use crate::schema::Mode;
 use crate::worker::Worker;
 
-/// Starts each worker and provider on first use and closes them on drop.
+/// Starts each worker on first use and closes them on drop.
 pub struct Engine {
     pub(super) cancel: &'static AtomicBool,
     pub(super) cfg: Rc<Config>,
     pub(super) workers: Workers,
-    pub(super) providers: Providers,
     /// From --concurrency. Overrides every dataset's setting.
     concurrency: Option<usize>,
 }
@@ -31,7 +29,6 @@ impl Engine {
         let cfg = Rc::new(cfg);
         Engine {
             cancel,
-            providers: Providers::new(Rc::clone(&cfg), cancel),
             workers: Workers::new(Rc::clone(&cfg), cancel),
             cfg,
             concurrency: None,
@@ -45,7 +42,6 @@ impl Engine {
         cfg.credentials_env.extend(env);
         self.cfg = Rc::new(cfg);
         self.workers = Workers::new(Rc::clone(&self.cfg), self.cancel);
-        self.providers = Providers::new(Rc::clone(&self.cfg), self.cancel);
     }
 
     pub fn config(&self) -> &Config {
@@ -82,12 +78,6 @@ impl Engine {
     ) -> Result<T> {
         let cancel = self.cancel;
         self.workers.first(runtime, 1)?[0].call(cancel, method, params)
-    }
-
-    /// Starts every provider a run in mode can use, so a misconfigured one
-    /// fails before the run starts.
-    pub fn check_providers(&mut self, mode: Mode) -> Result<()> {
-        self.providers.check(mode)
     }
 }
 

@@ -4,7 +4,7 @@
 //!     manifest.json             what was discovered and selected
 //!     seeds.json                seed id -> handle, for every seed the run used
 //!     outputs/<ds>/<case>.json  raw output, no scores
-//!     traces/<ds>/<case>.json   agent traces from the agent trace providers
+//!     traces/<ds>/<case>.json   agent traces the judges fetched
 //!     scores/<ds>/<case>.json   scores and status
 //!     results/<ds>.json         each dataset's results, for scripts to upload
 //!     summary.json              totals

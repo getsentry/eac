@@ -6,9 +6,7 @@ mod eac_yml;
 mod loader;
 mod paths;
 mod project;
-mod provider;
 mod runtime;
 
 pub use dataset_yml::{Comparison, OfflineDataset, OnlineDataset, Sharding};
-pub use project::{Config, DATASET_FILE};
-pub use provider::{Provider, ProviderKind};
+pub use project::Config;

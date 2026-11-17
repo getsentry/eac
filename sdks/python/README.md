@@ -49,14 +49,9 @@ runtimes:
     command: [uv, run, python]     # the interpreter to use
     env: {PYTHONPATH: src}         # extra environment for your code
 
-offline:
-  seed_cache_provider: []          # see Providers
-  agent_trace_provider: []
-
 online:
   judges:                          # judges every online dataset offers
     - {name: polite, path: "evals.judges:Polite", runtime: python}
-  agent_trace_provider: []
 ```
 
 Your code also gets the variables in a `.env` next to `eac.yml`, unless the
@@ -66,6 +61,7 @@ real environment already sets them.
 
 ```yaml
 name: chat                         # lowercase letters, digits and _
+agent: chat_agent                  # optional: the production agent, for traces
 runtime: python
 
 offline:                           # run your system on your cases
@@ -89,8 +85,6 @@ The `offline` section can also have:
   across CI jobs with `--shard-index`.
 - `comparisons`, named sets of arms that run the cases with different
   `--args`, for `eac offline compare <name>`.
-- Its own `seed_cache_provider` or `agent_trace_provider` list, replacing
-  `eac.yml`'s for this dataset. An empty list turns that kind off.
 
 ## Cases
 
@@ -138,8 +132,8 @@ class ChatRunner(OfflineRunner):
 
 - `ctx.seed(name)`: a seed's handle, by the seed's name.
 - `ctx.args`: the run's `--args`, as a dict.
-- `ctx.conversation_id`: tag your agent's run with it, so an agent trace
-  provider can find the trace for the judges.
+- `ctx.conversation_id`: tag your agent's run with it, so a judge's
+  `get_agent_trace()` can find the trace.
 
 Return plain JSON data. eac writes the output to disk and the judge phase
 reads it back, maybe in another process.
@@ -180,7 +174,8 @@ class CalledTool(Judge):
 ```
 
 - `seed_results` maps each of the case's seed names to its handle.
-- `agent_trace` is the trace from an agent trace provider, or `None`.
+- `agent_trace` is the case's agent trace, from a judge's
+  `get_agent_trace()`, or `None`.
 - Return `None` when the judge doesn't apply to the case.
 - A score of `None` is recorded but doesn't count toward pass or fail.
 
@@ -192,6 +187,44 @@ For settings that change per run, like a rubric, give the judge an
 `args_model`: a pydantic model whose fields all have defaults. eac validates
 `--judge-args '{"called_tool": {...}}'`, keyed by the judge's name, against
 it, and sets `self.args` before judging.
+
+### Agent traces
+
+A judge can fetch the trace of the agent's run, like its conversation and tool
+calls, by implementing `get_agent_trace()`. A base class shares it between
+judges:
+
+```python
+from eac import AgentTrace, Judge, LLMMetrics
+
+class SentryJudge(Judge):
+    """A base for judges that read the agent's trace from Sentry."""
+
+    credentials = (SentryToken(),)
+
+    def get_agent_trace(self, run):
+        trace = fetch_trace(run.conversation_id, since=run.started_at)
+        if trace is None:
+            return None
+        return AgentTrace(trace=trace.spans, metrics=LLMMetrics(total_tokens=trace.tokens))
+
+class UsedTheRightTool(SentryJudge):
+    name = "used_the_right_tool"
+
+    def judge(self, *, case_output, case, seed_results, agent_trace=None):
+        ...
+```
+
+- `run` is an `AgentRun`: the `conversation_id` the agent's run was tagged
+  with (`ctx.conversation_id`, or a `Record`'s online), the dataset, its
+  `agent` from `dataset.yml`, the case's name, and when it ran, which is
+  `None` for production records.
+- Before judging a case, eac asks its judges in order and gives the first
+  trace found to every one of them. Each class's `get_agent_trace()` is asked
+  once per case, so judges sharing a base class cost one lookup. One that
+  raises only warns.
+- The trace is saved in the run, so judging it again doesn't fetch it again,
+  and its `metrics` replace the usage the runner reported.
 
 ## Seeds
 
@@ -233,6 +266,37 @@ class Project(Seed):
   Each child gets the parent's `share(handle)` as `self.parent`, which by
   default is the parent's handle.
 
+### Sharing seeds between machines
+
+eac caches seeds on the machine that set them up. To share them, like across
+CI jobs, give the seed a cache of its own:
+
+```python
+class SharedSeed(Seed):
+    """A base for seeds that machines share through a bucket."""
+
+    def load_cached(self, key):
+        return bucket.get(f"seeds/{self.name}/{key}")   # the handle, or None
+
+    def save_cached(self, key, handle):
+        bucket.put(f"seeds/{self.name}/{key}", handle)
+
+    def delete_cached(self, key):
+        bucket.delete(f"seeds/{self.name}/{key}")
+```
+
+- For a cached seed its local cache doesn't have, eac calls `load_cached()`
+  first, and uses a handle it returns instead of setting the seed and its
+  children up. Otherwise it sets them up and calls `save_cached()` with the
+  handle, children's included. Either failing only warns.
+- Before tearing a cached seed down, eac calls `delete_cached()` with the key
+  it was set up with, which isn't `key()` once the seed has changed. If it
+  raises, the seed isn't torn down.
+- Seeds that aren't cached, with `cacheable = False` or `Case(cache=False)`,
+  never use them.
+- `eac offline prune` tears down the seeds in the local cache. Fixtures that
+  only other machines set up are yours to clean up, e.g. by listing them.
+
 ## Online runner
 
 An online runner fetches what your system already did in production, so the
@@ -248,7 +312,7 @@ class ProdChats(OnlineRunner):
                 id=row.id,
                 input={"query": row.query},
                 output={"response": row.reply},
-                conversation_id=row.trace_id,   # for the agent trace provider
+                conversation_id=row.trace_id,   # for get_agent_trace()
             )
             for row in query_traces(since, until, limit)
         ]
@@ -263,31 +327,7 @@ judges them in one go, or `eac online collect` saves them in a run for
 `expected_output`, so judges like `Equals` don't apply. Online runs report each
 judge's mean score and never fail.
 
-## Providers
-
-Providers are code that eac runs in a separate process. They're configured in
-`eac.yml`, and a `dataset.yml` can replace them for its dataset. eac builds
-each one with its `config` as keyword arguments. `${VAR}` in `config` reads the
-environment, then `.env`, `${VAR:-default}` has a fallback, and `$$` is a
-literal `$`. A provider whose variable isn't set is off for the run.
-
-```yaml
-offline:
-  seed_cache_provider:
-    - path: evals.providers:GcsSeedCache
-      runtime: python
-      config: {bucket: "${EVALS_SEED_CACHE_BUCKET}"}
-```
-
-There are two kinds, each a base class to subclass:
-
-- `SeedCacheProvider` shares cached seeds between machines, e.g. in a
-  bucket. Implement `get(ref)`, `put(ref, handle)`, `delete(ref)` and
-  `list()`. eac checks its local cache first, then each provider in order.
-- `AgentTraceProvider` fetches the trace of a case's agent run for the
-  judges. Implement `fetch(*, conversation_id, dataset, agent, case,
-  started_at, ended_at)` and return an `AgentTrace(trace, metrics)`, any JSON
-  value, or `None` if it has no trace.
+## Storing results
 
 eac doesn't send results anywhere. To store or upload a run, have a script of
 your own read its directory, `.eac/runs/<id>/`, after the judge phase. Every
@@ -331,12 +371,14 @@ Declare credentials on whatever needs them:
 
 - A seed's `credentials`, e.g. `self.credentials = (GitHub(self.repo),)` in
   `__init__`. eac checks them, and its children's, before seeding and tearing
-  down.
+  down. Include what its shared cache needs.
 - A runner's `credentials(args)` method, since `--args` can change what it
   needs. eac checks them before collecting.
-- A judge's `credentials`, checked before judging.
-- A provider's `credentials`, checked before the phases that use it. Build
-  clients when they're first used, not in `__init__`.
+- A judge's `credentials`, checked before judging. Include what
+  `get_agent_trace()` needs.
+
+Build clients when they're first used, not in `__init__`, since eac checks
+credentials after building your seeds and judges.
 
 Every distinct credential is checked once, and credentials with the same class
 and fields are the same. On a terminal, eac offers to log in to the ones that
@@ -367,7 +409,7 @@ with `--args '{"model": "big"}'`. Each run is saved under `.eac/runs/<id>/`.
 eac exits with `0` when everything passed, `1` on failures or errors, and `2`
 when eac itself failed.
 
-Runner, judge, seed and provider methods can be sync or async. Async ones run
+Runner, judge and seed methods can be sync or async. Async ones run
 on the worker's event loop and sync ones in a thread, so sync code can call
 `asyncio.run()`.
 

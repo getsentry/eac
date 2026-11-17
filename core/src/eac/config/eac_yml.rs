@@ -5,7 +5,6 @@ use std::collections::BTreeMap;
 use serde::Deserialize;
 
 use super::dataset_yml::JudgeFile;
-use super::provider::ProviderFile;
 use super::runtime::Runtime;
 
 /// eac.yml: what every dataset shares.
@@ -19,18 +18,7 @@ pub struct File {
     #[serde(default)]
     pub runtimes: BTreeMap<String, Runtime>,
     #[serde(default)]
-    pub offline: OfflineFile,
-    #[serde(default)]
     pub online: OnlineFile,
-}
-
-#[derive(Default, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct OfflineFile {
-    #[serde(default)]
-    pub seed_cache_provider: Vec<ProviderFile>,
-    #[serde(default)]
-    pub agent_trace_provider: Vec<ProviderFile>,
 }
 
 #[derive(Default, Deserialize)]
@@ -39,6 +27,4 @@ pub struct OnlineFile {
     /// Judges every online dataset offers.
     #[serde(default)]
     pub judges: Vec<JudgeFile>,
-    #[serde(default)]
-    pub agent_trace_provider: Vec<ProviderFile>,
 }

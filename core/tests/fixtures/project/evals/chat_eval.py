@@ -6,6 +6,10 @@ cwd, the project root, so tests can check what eac sent and to which worker.
 A needs.json in the project root lists the variables of the stand-in
 credentials that the seeds, runner and judges need, e.g. {"seed": ["TOKEN_A"]}.
 Those whose names end in MANUAL can only be set up by hand.
+
+A shared-seeds.json maps seed keys to the handles the seeds' own cache has, and
+a `traces` file lets the judges fetch traces, which every conversation but
+conv-1 has.
 """
 
 import copy
@@ -123,12 +127,31 @@ def validate_args(mode, args, judges, judge_args):
 
 
 def seed_setup(seed):
+    try:
+        with open("shared-seeds.json") as f:
+            shared = json.load(f)
+    except FileNotFoundError:
+        shared = {}
+    if seed.get("cache", True) and seed["key"] in shared:
+        log("seed_load", name=seed["name"])
+        return {"handle": shared[seed["key"]], "from_cache": True}
     log("seed_setup", name=seed["name"])
-    return {"id": seed["key"]}
+    return {"handle": {"id": seed["key"]}}
 
 
 def seed_teardown(seed, handle):
-    log("seed_teardown", name=seed["name"], handle=handle)
+    log("seed_teardown", name=seed["name"], key=seed["key"], cache=seed.get("cache", True), handle=handle)
+
+
+def fetch_trace(conversation_id):
+    """The judges' get_agent_trace(), with a `traces` file."""
+    if not os.path.exists("traces") or not conversation_id or conversation_id.startswith("conv-1"):
+        return None
+    log("fetch_trace", conversation_id=conversation_id)
+    return {
+        "trace": {"conversation_id": conversation_id, "spans": 3},
+        "trace_metrics": {"total_tokens": 99, "cost_usd": 0.5, "llm_calls": 2},
+    }
 
 
 def execute(case, seeds, args, conversation_id):
@@ -144,25 +167,32 @@ def execute(case, seeds, args, conversation_id):
     return {"output": output, "metrics": {"total_tokens": 10, "cost_usd": 0.001, "llm_calls": 1}}
 
 
-def judge(case, output, judges, seeds, conversation):
+def judge(case, output, judges, seeds, trace, run):
+    fetched = fetch_trace(run.get("conversation_id")) if trace is None and output is not None else None
+    if fetched:
+        trace = fetched["trace"]
     log(
         "judge",
         case=case["name"],
         judges=judges,
         seeds=sorted(seeds),
-        conversation=conversation,
+        trace=trace,
+        conversation_id=run.get("conversation_id"),
+        agent=run.get("agent"),
+        timed="started_at" in run and "ended_at" in run,
         together=together("judge", case["name"]),
     )
     ok = output is not None and output["reply"] == case["expected_output"]["reply"]
-    return [
+    scores = [
         {
             "name": name,
             "score": 1.0 if ok else 0.0,
             "explanation": None if ok else f"replied {output['reply']!r}",
-            "metadata": {"saw_trace": conversation is not None, "seeds": sorted(seeds)},
+            "metadata": {"saw_trace": trace is not None, "seeds": sorted(seeds)},
         }
         for name in judges or ["matches"]
     ]
+    return {"scores": scores, **(fetched or {})}
 
 
 def fetch(since, until, limit, args):
@@ -174,14 +204,16 @@ def fetch(since, until, limit, args):
     return records[:limit]
 
 
-def online_judge(record, judges, judge_args, conversation):
+def online_judge(record, judges, judge_args, trace, agent):
+    fetched = fetch_trace(record.get("conversation_id")) if trace is None else None
     log(
         "online_judge",
         record=record["id"],
         judges=judges,
         judge_args=judge_args,
+        agent=agent,
         together=together("online_judge", record["id"]),
     )
     reply = (record.get("output") or {}).get("reply", "")
     checks = {"nonempty": bool(reply), "polite": "thanks" in reply}
-    return [{"name": j, "score": 1.0 if checks[j] else 0.0} for j in judges]
+    return {"scores": [{"name": j, "score": 1.0 if checks[j] else 0.0} for j in judges], **(fetched or {})}

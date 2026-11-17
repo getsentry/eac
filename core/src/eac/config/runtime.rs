@@ -1,4 +1,4 @@
-//! Runtimes and the commands that start their SDK workers and providers.
+//! Runtimes and the commands that start their SDK workers.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -6,9 +6,7 @@ use std::process::Command;
 
 use anyhow::{bail, Result};
 use serde::Deserialize;
-use serde_json::Value;
 
-use super::provider::Provider;
 use super::project::Config;
 
 pub const RUNTIMES: &[&str] = &["python"];
@@ -29,27 +27,6 @@ impl Config {
     /// The interpreter comes from EAC_PYTHON, then eac.yml's runtimes, then
     /// `python_command`.
     pub fn worker_command(&self, runtime: &str) -> Result<Command> {
-        let mut cmd = self.runtime_command(runtime, "eac.worker")?;
-        cmd.env("EAC_WORKER", "1");
-        Ok(cmd)
-    }
-
-    /// The command that starts a provider, in its runtime's environment. The
-    /// SDK's provider host imports it from EAC_PROVIDER_PATH and builds it
-    /// with EAC_PROVIDER_CONFIG.
-    pub fn provider_command(&self, provider: &Provider) -> Result<Command> {
-        let mut cmd = self.runtime_command(&provider.runtime, "eac.plugin")?;
-        cmd.env("EAC_PROVIDER", provider.kind.capability())
-            .env("EAC_PROVIDER_PATH", &provider.path)
-            .env(
-                "EAC_PROVIDER_CONFIG",
-                Value::Object(provider.config.clone()).to_string(),
-            )
-            .env("EAC_ARTIFACTS", &self.artifacts);
-        Ok(cmd)
-    }
-
-    fn runtime_command(&self, runtime: &str, module: &str) -> Result<Command> {
         let configured = self.runtimes.get(runtime).cloned().unwrap_or_default();
         let configured_command = Some(configured.command).filter(|c| !c.is_empty());
         let interpreter = match runtime {
@@ -60,7 +37,7 @@ impl Config {
         };
         let mut cmd = Command::new(&interpreter[0]);
         // -u so user prints reach us unbuffered.
-        cmd.args(&interpreter[1..]).args(["-u", "-m", module]);
+        cmd.args(&interpreter[1..]).args(["-u", "-m", "eac.worker"]);
         for (key, value) in &self.env_file {
             if std::env::var_os(key).is_none() {
                 cmd.env(key, value);
@@ -68,7 +45,8 @@ impl Config {
         }
         cmd.envs(&self.credentials_env)
             .envs(&configured.env)
-            .env("EAC_ROOT", &self.root);
+            .env("EAC_ROOT", &self.root)
+            .env("EAC_WORKER", "1");
         Ok(cmd)
     }
 }

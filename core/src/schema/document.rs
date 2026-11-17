@@ -3,17 +3,15 @@ use schemars::{JsonSchema, SchemaGenerator};
 use serde_json::{json, Map, Value};
 
 use super::{
-    AgentTraceFetchParams, AgentTraceFetchResult, ArgsValidateParams, ArgsValidateResult,
-    CaseExecuteParams, CaseExecuteResult, CaseJudgeParams, CaseJudgeResult,
-    CredentialsCheckParams, CredentialsCheckResult, CredentialsLoginParams,
-    CredentialsLoginResult, DiscoverParams, DiscoverResult, Object, OnlineFetchParams,
-    OnlineFetchResult, OnlineJudgeParams, Ready, Request, Response, SeedCacheGetResult, SeedCacheListParams, SeedCacheListResult,
-    SeedCacheParams, SeedSetupParams, SeedSetupResult, SeedTeardownParams, VERSION,
+    ArgsValidateParams, ArgsValidateResult, CaseExecuteParams, CaseExecuteResult,
+    CaseJudgeParams, CaseJudgeResult, CredentialsCheckParams, CredentialsCheckResult,
+    CredentialsLoginParams, CredentialsLoginResult, DiscoverParams, DiscoverResult, Object,
+    OnlineFetchParams, OnlineFetchResult, OnlineJudgeParams, Ready, Request, Response,
+    SeedSetupParams, SeedSetupResult, SeedTeardownParams, VERSION,
 };
 
 /// The protocol as one JSON Schema document. Every type is under `$defs`,
-/// along with `WorkerMethods` and `ProviderMethods`, which give each method's
-/// params and result.
+/// along with `WorkerMethods`, which gives each method's params and result.
 pub fn document() -> Value {
     let mut s = Generators {
         params: SchemaSettings::draft2020_12()
@@ -45,7 +43,7 @@ pub fn document() -> Value {
             (
                 "seed.setup",
                 s.method::<SeedSetupParams, SeedSetupResult>(
-                    "Sets up a seed. eac sends each seed key once.",
+                    "Sets up a seed, or loads a cached one from its own cache. eac sends each seed key once.",
                 ),
             ),
             (
@@ -61,7 +59,7 @@ pub fn document() -> Value {
             (
                 "case.judge",
                 s.method::<CaseJudgeParams, CaseJudgeResult>(
-                    "Scores a recorded output with the case's judges, or with the judges in params if any are named.",
+                    "Scores a recorded output with the case's judges, or with the judges in params if any are named. Without a saved trace, the judges may fetch one.",
                 ),
             ),
             (
@@ -90,41 +88,9 @@ pub fn document() -> Value {
             ),
         ],
     );
-    let provider = table(
-        "The methods a provider answers, for the capability it declares.",
-        [
-            (
-                "seed_cache.get",
-                s.method::<SeedCacheParams, SeedCacheGetResult>(
-                    "seed_cache: looks up a cached seed's handle, null if there is none.",
-                ),
-            ),
-            (
-                "seed_cache.put",
-                s.method::<SeedCacheParams, Value>("seed_cache: saves a cached seed's handle."),
-            ),
-            (
-                "seed_cache.delete",
-                s.method::<SeedCacheParams, Value>("seed_cache: forgets a pruned seed."),
-            ),
-            (
-                "seed_cache.list",
-                s.method::<SeedCacheListParams, SeedCacheListResult>(
-                    "seed_cache: lists every saved seed, so eac can prune the ones no case uses.",
-                ),
-            ),
-            (
-                "agent_trace.fetch",
-                s.method::<AgentTraceFetchParams, AgentTraceFetchResult>(
-                    "agent_trace: fetches the agent trace tagged with conversation_id.",
-                ),
-            ),
-        ],
-    );
 
     let mut defs = s.definitions();
     defs.insert("WorkerMethods".into(), worker);
-    defs.insert("ProviderMethods".into(), provider);
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Worker protocol",

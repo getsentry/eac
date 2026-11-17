@@ -3,7 +3,7 @@
 This folder holds the `eac` CLI and eval orchestration framework. The core framework reads a project's config, works out which cases to run, starts the processes that run
 them, and saves every run so you can inspect it or judge it again later.
 
-The CLI never runs eval code itself. Users write runners, cases, judges and providers using an SDK (see [`sdks`](../sdks)).
+The CLI never runs eval code itself. Users write runners, cases, judges and seeds using an SDK (see [`sdks`](../sdks)).
 
 The CLI runs that code in separate processes and talks to them over a small JSON protocol, described in [PROTOCOL.md](PROTOCOL.md). Because of this split, the CLI doesn't depend on any one language and supporting a new one just involves writing a new SDK.
 
@@ -18,13 +18,10 @@ The CLI drives every run, but your code runs in separate SDK processes. The CLI 
              │
              ▼
 ┌────────────────────────┐                ┌──────────────────────────────────┐
-│                        │ ── requests ─► │ workers   python -m eac.worker   │
-│        eac CLI         │ ◄─ responses ─ │ your runners, judges and seeds   │
-│                        │                └──────────────────────────────────┘
-│ seed → collect → judge │                ┌──────────────────────────────────┐
-│                        │ ── requests ─► │ providers python -m eac.plugin   │
-│                        │ ◄─ responses ─ │ seed cache and traces            │
-└────────────┬───────────┘                └──────────────────────────────────┘
+│        eac CLI         │ ── requests ─► │ workers   python -m eac.worker   │
+│                        │ ◄─ responses ─ │ your runners, judges and seeds   │
+│ seed → collect → judge │                └──────────────────────────────────┘
+└────────────┬───────────┘
              │ each phase's results
              ▼
       .eac/runs/<id>/
@@ -42,15 +39,13 @@ For each runtime, eac starts a worker process. The worker imports the user's cod
 
 eac sends requests on the child's file descriptor 3 and reads responses on fd 4. That leaves stdout and stderr to user code, and eac prints them as logs.
 
-**Providers.** 
+**Outside services.** 
 
-Connections to outside services are also code that users plug in. There are two kinds of providers: 
-- Seed cache providers - to skip seeding if a cached seed is present
-- Agent trace providers - provides agent traces (conversations) for judging
+Connections to outside services are methods on the user's own code, so workers run them too:
+- A seed's `load_cached`, `save_cached` and `delete_cached` share it between machines, e.g. in a bucket, so it's only set up once.
+- A judge's `get_agent_trace` fetches the agent run's trace (its conversation) for judging.
 
 eac doesn't send results anywhere itself. Each run's results stay in its directory for your own scripts to store or upload.
-
-Providers run in their own process and speaks the same protocol as workers.
 
 **Concurrency.** 
 
@@ -76,7 +71,7 @@ eac offline judge      score each output                                        
 
 **Seed**
 
-Picks the cases, checks `--args`, creates the run and sets up each case's seeds (fixtures like a project or a database). Cases that share a seed share one setup, and cached seeds are reused from earlier runs. The run id is printed to stdout so CI can pass it to the later phases.
+Picks the cases, checks `--args`, creates the run and sets up each case's seeds (fixtures like a project or a database). Cases that share a seed share one setup, and cached seeds are reused from earlier runs, or loaded from the seed's own cache. The run id is printed to stdout so CI can pass it to the later phases.
 
 **Collect**
 
@@ -84,7 +79,7 @@ Sends each case to a worker along with its seeds and a conversation id for taggi
 
 **Judge**
 
-Fetches each case's agent trace, runs the case's judges on its output, and saves the scores, results and a summary. The run id is printed to stdout so a script can pick up the results. Exits with `1` if any case failed or errored.
+Runs the case's judges on its output, and saves the scores, results and a summary. Judges can fetch the case's agent trace first, which eac saves so judging again doesn't fetch it again. The run id is printed to stdout so a script can pick up the results. Exits with `1` if any case failed or errored.
 
 `eac offline run` runs all three phases in one go, then tears down any seeds that weren't cached.
 
@@ -109,7 +104,7 @@ Works like offline judging, except you pick the judges with `--judge`. Online ru
 
 ### Credentials
 
-Seeds, runners, judges and providers can declare the credentials they need, like a GitHub token or a gcloud login. Before the first phase, eac checks every credential the command will need and stops before setting anything up if one is missing.
+Seeds, runners and judges can declare the credentials they need, like a GitHub token or a gcloud login. Before the first phase, eac checks every credential the command will need and stops before setting anything up if one is missing.
 
 On a terminal, eac offers to log in first. Whatever a login returns is saved to `<artifacts>/credentials/saved.json` (owner-only, git-ignored and never your `.env`), and later commands use it ahead of `.env` and your shell. If a saved value goes stale, its check fails and logging in again replaces it.
 
@@ -138,7 +133,7 @@ cargo run --manifest-path core/Cargo.toml -- list -C examples/basic-example-pyth
 
 ### Tests
 
-Unit tests sit next to the code they test. The end-to-end tests in `tests/cli.rs` run the real binary against `tests/fixtures/project`, which uses a stand-in `eac` package (`worker.py` and `plugin.py`) instead of the real SDK. It logs every call it gets, so tests can check exactly what the CLI sent, and only needs `python3` on your PATH.
+Unit tests sit next to the code they test. The end-to-end tests in `tests/cli.rs` run the real binary against `tests/fixtures/project`, which uses a stand-in `eac` package (`worker.py`) instead of the real SDK. It logs every call it gets, so tests can check exactly what the CLI sent, and only needs `python3` on your PATH.
 
 ## Making common changes
 
@@ -158,20 +153,9 @@ eac looks for `eac.yml` in the current directory (or `-C`), then in each parent.
 artifacts: .eac                                 # where runs and the seed cache go
 exclude: [legacy_evals]                         # not searched for dataset.yml
 
-offline:
-  seed_cache_provider:
-    - path: evals.providers.gcs:GCSSeedCache
-      runtime: python
-      config: {bucket: "${EVALS_SEED_CACHE_BUCKET}"}
-  agent_trace_provider:
-    - path: evals.providers.sentry:SentryTraces
-      runtime: python
-      config: {org: sentry, token: "${EVALS_SENTRY_ORG_READ_TOKEN}"}
-
 online:
   judges:                                       # every online dataset offers these
     - {name: llm_judge, path: "evals.judges.llm:LlmJudge", runtime: python}
-  # and agent_trace_provider, as in offline
 
 runtimes:
   python:
@@ -180,19 +164,10 @@ runtimes:
 ```
 
 - `exclude` - folders and files not searched for `dataset.yml`, like another tool's datasets with the same file name. Each must exist.
-- `runtimes` - how each runtime's processes start. Python comes from the first of `$EAC_PYTHON`, `runtimes.python.command`, the active virtualenv, the nearest `.venv` up to the repo root, `uv run python` if there's a `uv.lock`, then `python3`.
-- `offline` / `online` - the providers every dataset uses unless its `dataset.yml` replaces them.
+- `runtimes` - how each runtime's processes start. Python comes from the first of `$EAC_PYTHON`, `runtimes.python.command`, the active virtualenv, the nearest `.venv` up to the repo root, `uv run python` if there's a `uv.lock`, then `python3`. Every process eac starts also gets the variables in the `.env` next to `eac.yml` that the environment doesn't already set.
+- `online.judges` - judges every online dataset offers.
 
-#### Providers
-
-Each provider entry runs in its own process. There are two kinds:
-
-- `seed_cache_provider` - shares cached seeds between machines. eac checks `<artifacts>/seed-cache.json` first, then each provider in order, and saves a newly set up seed to all of them.
-- `agent_trace_provider` - fetches agent traces, with their cost and token metrics, for judges. The first provider that has the trace wins.
-
-Each entry needs a `path` to its code and a `runtime`, and its `config` is passed to the provider's constructor. The Python SDK has a base class for each kind, and [PROTOCOL.md](PROTOCOL.md) lists the methods each one answers.
-
-`${VAR}` or `$VAR` in `config` reads saved credentials, then the environment, then the `.env` next to `eac.yml`. `${VAR:-default}` gives a fallback, `$$` is a literal `$` and an empty variable counts as unset. If a variable isn't set, eac turns that provider off for the run and tells you. Every process eac starts also gets the `.env` variables the environment doesn't already set.
+Seed caches shared between machines and agent trace sources aren't config. They're methods on seeds and judges, covered in the [Python SDK's README](../sdks/python/README.md).
 
 ### dataset.yml
 
@@ -214,24 +189,20 @@ offline:
         - name: seer
         - name: claude_code
           args: {agent: claude_code}
-  agent_trace_provider:             # optional: replaces eac.yml's, for this dataset
-    - path: ./traces.py:Traces      # runs in the dataset's runtime
-  seed_cache_provider: []           # an empty list turns that kind off for this dataset
 
 online:
   runner: ./online_runner.py:AutofixE2EOnlineRunner  # an OnlineRunner
   judges:
     - {name: focused_diff, path: "./judges/focused_diff_judge.py:FocusedDiffJudge"}
-  # and optional concurrency and agent_trace_provider, as in offline
+  # and optional concurrency, as in offline
 ```
 
 - eac finds every `dataset.yml` under the project root, so adding a dataset never touches `eac.yml`. It skips hidden folders, dependencies (`node_modules`, virtualenvs), build output, the artifacts directory and anything in `exclude`.
 - A dataset needs an `offline` section, an `online` section, or both.
 - Code references are `module.path:attr` (from the project root) or `./file.py:attr` (relative to the `dataset.yml`, and the file must exist). A file inside a package is imported under its module name, so it's the same module the rest of your code imports.
-- A runner, judge or provider reference can be a configured instance or a class, which eac builds with no arguments (or a provider's `config`).
+- A runner or judge reference can be a configured instance or a class, which eac builds with no arguments.
 - Online judges are named. `--judge` and `--judge-args` use the YAML name, while scores keep the judge's own name. A dataset's judges replace any of `eac.yml`'s `online.judges` with the same name.
-- `concurrency` is how many cases run, and then judge, at once. eac starts up to that many workers, each importing your code separately and handling one case at a time. Seeding and provider calls still happen one at a time.
-- Providers in a section replace `eac.yml`'s of the same kind, for that dataset only.
+- `concurrency` is how many cases run, and then judge, at once. eac starts up to that many workers, each importing your code separately and handling one case at a time. Seeding still happens one seed at a time.
 
 ### Run directory
 
@@ -242,7 +213,7 @@ online:
   manifest.json                 what was selected, the args, the source (git or CI), the variant
   seeds.json                    handles of every seed the run used
   outputs/<ds>/<case>.json
-  traces/<ds>/<case>.json
+  traces/<ds>/<case>.json       agent traces the judges fetched
   scores/<ds>/<case>.json
   results/<ds>.json             each dataset's results in seer's RunResult shape
   summary.json

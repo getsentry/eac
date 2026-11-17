@@ -134,7 +134,7 @@ pub enum Offline {
         #[command(flatten)]
         select: Select,
     },
-    /// Tear down cached seeds no case uses, locally and in seed cache providers
+    /// Tear down the locally cached seeds no case uses
     Prune {
         #[command(flatten)]
         project: Project,

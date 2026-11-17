@@ -1,4 +1,3 @@
-use std::collections::BTreeMap;
 use std::fs;
 use std::path::Path;
 
@@ -8,9 +7,6 @@ use anyhow::{Context, Result};
 /// its own methods in an `impl Loader` block.
 pub struct Loader<'a> {
     pub root: &'a Path,
-    pub env_file: &'a BTreeMap<String, String>,
-    /// The saved credentials, which win over the environment and .env.
-    pub credentials: &'a BTreeMap<String, String>,
 }
 
 /// None if the file is empty.

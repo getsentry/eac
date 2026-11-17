@@ -4,7 +4,6 @@ pub mod report;
 mod config;
 mod engine;
 mod phases;
-mod providers;
 mod run;
 mod select;
 mod source;

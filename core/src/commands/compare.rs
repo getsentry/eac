@@ -52,7 +52,6 @@ pub fn compare(
         };
         bail!("no selected dataset has a comparison named {name:?}; available: {available}");
     }
-    engine.check_providers(Mode::Offline)?;
     for (d, comparison) in with {
         compare_dataset(&mut engine, d, comparison, sel, run_args, keep)?;
     }

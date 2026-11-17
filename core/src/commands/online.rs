@@ -62,7 +62,6 @@ pub fn online_judge(
     }
     // Recorded, so results and a later re-judge use these judges.
     run.write_manifest(&m)?;
-    engine.check_providers(Mode::Online)?;
     engine.check_credentials(&m.datasets, &[Phase::Judge])?;
     judge_run(&mut engine, &run, &m)?;
     Ok(())
@@ -84,7 +83,6 @@ pub fn online_run(
     let mut engine = scope.project.engine()?;
     engine.set_concurrency(concurrency.concurrency);
     let found = scope.discover_online(&mut engine)?;
-    engine.check_providers(Mode::Online)?;
     let mut datasets = online_datasets(&found)?;
     let judge_args = run_args.judge.judge_args.clone().unwrap_or_default();
     pick_judges(&mut datasets, judges, &judge_args)?;

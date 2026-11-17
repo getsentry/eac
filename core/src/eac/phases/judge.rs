@@ -7,21 +7,22 @@ use anyhow::{anyhow, Result};
 use super::seed::handles_for;
 use crate::eac::{
     aggregate, case_result, run_result, status_for, Engine, Manifest, Run, RunResult, Scored,
-    Seeds, Status, Summary,
+    Seeds, Status, Summary, TraceFile,
 };
-use crate::schema::{CaseJudgeParams, CaseJudgeResult, Mode, OnlineJudgeParams, Record};
+use crate::schema::{CaseJudgeParams, CaseJudgeResult, OnlineJudgeParams, Record};
 use crate::worker::{each, Interrupted};
 
 impl Engine {
-    /// Scores every recorded output, passing judges the case's seeds and agent
-    /// trace. Judges up to the dataset's concurrency at a time.
+    /// Scores every recorded output, passing judges the case's seeds and the
+    /// agent trace an earlier judge phase saved. A trace the judges fetch is
+    /// saved for the next one. Judges up to the dataset's concurrency at a
+    /// time.
     pub fn judge(&mut self, run: &Run, m: &Manifest) -> Result<(Summary, Vec<RunResult>)> {
         let seeds = if m.online {
             Seeds::default()
         } else {
             run.read_seeds()?
         };
-        let mode = if m.online { Mode::Online } else { Mode::Offline };
         let mut summary = Summary {
             run_id: run.id.clone(),
             created_at: m.created_at,
@@ -36,8 +37,6 @@ impl Engine {
             let dataset_start = Instant::now();
             let n = self.concurrency(d);
             let workers = self.workers.first(&d.runtime, n)?;
-            // Each trace is fetched right before a worker is free to judge it.
-            let providers = &mut self.providers;
             let jobs = d.cases.iter().map(|c| {
                 let out = run.read_output(&d.name, &c.name).map_err(|_| {
                     anyhow!(
@@ -46,11 +45,11 @@ impl Engine {
                         c.name
                     )
                 })?;
-                let trace = providers.trace(run, mode, d, &c.name, &out)?;
-                Ok((c, out, trace))
+                Ok((c, out, run.read_trace(&d.name, &c.name)))
             });
-            let judged = each(workers, cancel, jobs, |worker, (c, out, trace)| {
-                let conversation = trace.as_ref().map(|t| &t.trace);
+            let judged = each(workers, cancel, jobs, |worker, (c, out, mut trace)| {
+                let saved = trace.as_ref().map(|t| &t.trace);
+                let agent = d.agent.as_deref();
 
                 let res: Result<CaseJudgeResult> = if m.online {
                     let record = Record {
@@ -64,7 +63,8 @@ impl Engine {
                         record,
                         judges: &d.judges,
                         judge_args: &d.judge_args,
-                        conversation,
+                        trace: saved,
+                        agent,
                     };
                     worker.call(cancel, "online.judge", params)
                 } else {
@@ -75,8 +75,12 @@ impl Engine {
                         output: &out.output,
                         error: Some(out.error.as_str()).filter(|e| !e.is_empty()),
                         seeds: handles_for(&seeds, d, c, false)?,
-                        conversation,
                         judge_args: &d.judge_args,
+                        trace: saved,
+                        conversation_id: out.conversation_id.as_deref(),
+                        agent,
+                        started_at: out.started_at,
+                        ended_at: out.ended_at,
                     };
                     worker.call(cancel, "case.judge", params)
                 };
@@ -91,6 +95,16 @@ impl Engine {
                 };
                 match res {
                     Ok(res) => {
+                        // Saved, so judging again doesn't fetch it again.
+                        if !res.trace.is_null() {
+                            let fetched = TraceFile {
+                                conversation_id: out.conversation_id.clone().unwrap_or_default(),
+                                trace: res.trace,
+                                metrics: res.trace_metrics,
+                            };
+                            run.write_trace(&d.name, &c.name, &fetched)?;
+                            trace = Some(fetched);
+                        }
                         scored.status = status_for(&res.scores, &out.error);
                         scored.scores = res.scores;
                     }

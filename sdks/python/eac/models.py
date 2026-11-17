@@ -104,8 +104,35 @@ class Record:
     id: str
     input: dict[str, Any] = field(default_factory=dict)
     output: dict[str, Any] = field(default_factory=dict)
-    #: Lets agent trace providers find the production run's trace.
+    #: Lets judges fetch the production run's agent trace.
     conversation_id: str | None = None
+
+
+@dataclass(frozen=True)
+class AgentRun:
+    """The agent run a judge's get_agent_trace() looks the trace up by."""
+
+    #: What the run was tagged with: Context.conversation_id offline, or the
+    #: Record's conversation_id online.
+    conversation_id: str
+    #: The dataset's name, from its dataset.yml.
+    dataset: str
+    #: The production agent, from dataset.yml's `agent`.
+    agent: str | None
+    #: The case's name, or the record's id online.
+    case: str
+    #: When the case ran. None for production records.
+    started_at: datetime | None = None
+    ended_at: datetime | None = None
+
+
+@dataclass(frozen=True)
+class AgentTrace:
+    """A run's agent trace and the LLM usage it records. The usage replaces
+    what the runner reported."""
+
+    trace: Any
+    metrics: LLMMetrics | None = None
 
 
 class OfflineRunner(ABC):

@@ -16,18 +16,6 @@ Handle = dict[str, Any]
 
 Mode = Literal["offline", "online"]
 
-#: The methods a provider answers, for the capability it declares.
-ProviderMethod = Literal[
-    "agent_trace.fetch",
-    "seed_cache.delete",
-    "seed_cache.get",
-    "seed_cache.list",
-    "seed_cache.put",
-]
-
-#: seed_cache.list takes no params.
-SeedCacheListParams = dict[str, Any]
-
 #: The methods an SDK worker answers.
 WorkerMethod = Literal[
     "args.validate",
@@ -41,21 +29,6 @@ WorkerMethod = Literal[
     "seed.setup",
     "seed.teardown",
 ]
-
-
-class AgentTraceFetchParams(TypedDict):
-    agent: NotRequired[str | None]
-    case: str
-    conversation_id: str
-    dataset: str
-    ended_at: NotRequired[str | None]
-    started_at: NotRequired[str | None]
-
-
-class AgentTraceFetchResult(TypedDict):
-    metrics: NotRequired[Metrics | None]
-    #: null if the provider has no trace for the conversation.
-    trace: NotRequired[Any]
 
 
 class ArgsValidateParams(TypedDict):
@@ -76,15 +49,6 @@ class ArgsValidateResult(TypedDict):
     judge_credentials: NotRequired[dict[str, list[Credential]]]
     #: What the runner needs with these args.
     runner_credentials: NotRequired[list[Credential]]
-
-
-class CachedSeed(TypedDict):
-    """A seed a seed cache provider has saved."""
-
-    #: The dataset's name, from its dataset.yml.
-    dataset: str
-    handle: NotRequired[Handle]
-    seed: Seed
 
 
 class Case(TypedDict):
@@ -118,10 +82,13 @@ class CaseExecuteResult(TypedDict):
 
 
 class CaseJudgeParams(TypedDict):
+    #: The production agent, from dataset.yml.
+    agent: NotRequired[str | None]
     case: Case
-    #: The agent trace from the agent trace provider.
-    conversation: NotRequired[Any]
+    #: The id the agent run was tagged with.
+    conversation_id: NotRequired[str | None]
     dataset: DatasetRef
+    ended_at: NotRequired[str | None]
     error: NotRequired[str | None]
     #: --judge-args, by judge name.
     judge_args: NotRequired[dict[str, Any]]
@@ -130,18 +97,28 @@ class CaseJudgeParams(TypedDict):
     judges: NotRequired[list[str]]
     output: dict[str, Any] | None
     seeds: NotRequired[dict[str, Handle]]
+    #: When the case ran.
+    started_at: NotRequired[str | None]
+    #: The agent trace an earlier judge phase saved. Without one, the judges may fetch
+    #: it by conversation_id.
+    trace: NotRequired[Any]
 
 
 class CaseJudgeResult(TypedDict):
     """Also what online.judge returns."""
 
     scores: NotRequired[list[Score]]
+    #: The agent trace a judge fetched, if eac didn't send one. eac saves it, so judging
+    #: again doesn't fetch it again.
+    trace: NotRequired[Any]
+    #: The LLM usage the fetched trace records. It replaces what the runner reported.
+    trace_metrics: NotRequired[Metrics | None]
 
 
 class Credential(TypedDict):
-    """Credentials a seed, runner, judge or provider needs, such as a token or a CLI
-    login. The SDK rebuilds it from `path` and `fields` to check it or log in, so eac
-    can check each distinct one once, before the phases that need it.
+    """Credentials a seed, runner or judge needs, such as a token or a CLI login. The
+    SDK rebuilds it from `path` and `fields` to check it or log in, so eac can check
+    each distinct one once, before the phases that need it.
     """
 
     #: What its class is built with.
@@ -250,29 +227,27 @@ class OnlineFetchResult(TypedDict):
 
 
 class OnlineJudgeParams(TypedDict):
-    conversation: NotRequired[Any]
+    agent: NotRequired[str | None]
     dataset: DatasetRef
     #: --judge-args, by judge name.
     judge_args: NotRequired[dict[str, Any]]
     #: The judges picked, by the names their YAML gives them.
     judges: list[str]
     record: Record
+    #: As in case.judge. The record's conversation_id identifies its trace.
+    trace: NotRequired[Any]
 
 
 class Ready(TypedDict):
-    """The first line a worker or provider sends."""
+    """The first line a worker sends."""
 
-    #: The provider's kinds. Workers leave it empty.
-    capabilities: NotRequired[list[Literal["seed_cache", "agent_trace"]]]
-    #: What the provider needs. Workers leave it empty.
-    credentials: NotRequired[list[Credential]]
     protocol: Literal[1]
 
 
 class Record(TypedDict):
     """One thing the system already did, observed in production."""
 
-    #: Identifies the production run's agent trace for the agent trace provider.
+    #: Identifies the production run's agent trace, for judges to fetch.
     conversation_id: NotRequired[str | None]
     id: str
     input: NotRequired[dict[str, Any] | None]
@@ -318,34 +293,20 @@ class Seed(TypedDict):
     name: str
 
 
-class SeedCacheGetResult(TypedDict):
-    handle: NotRequired[Handle | None]
-
-
-class SeedCacheListResult(TypedDict):
-    #: Every seed the provider has saved.
-    seeds: NotRequired[list[CachedSeed]]
-
-
-class SeedCacheParams(TypedDict):
-    """Params for seed_cache.get, .put and .delete. Only .put sends a handle."""
-
-    #: The dataset's name, from its dataset.yml.
-    dataset: str
-    handle: NotRequired[Handle | None]
-    seed: Seed
-
-
 class SeedSetupParams(TypedDict):
     dataset: DatasetRef
     seed: Seed
 
 
 class SeedSetupResult(TypedDict):
+    #: The seed's own cache had it, so nothing was set up.
+    from_cache: NotRequired[bool]
     handle: NotRequired[Handle]
 
 
 class SeedTeardownParams(TypedDict):
+    """A cached seed is also removed from its own cache, before it's torn down."""
+
     dataset: DatasetRef
     handle: Handle
     seed: Seed

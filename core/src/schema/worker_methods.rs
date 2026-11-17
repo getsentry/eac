@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -96,8 +97,12 @@ pub struct SeedSetupResult {
     #[serde(default, deserialize_with = "nullable")]
     #[schemars(with = "HandleSchema")]
     pub handle: Handle,
+    /// The seed's own cache had it, so nothing was set up.
+    #[serde(default)]
+    pub from_cache: bool,
 }
 
+/// A cached seed is also removed from its own cache, before it's torn down.
 #[derive(Serialize, JsonSchema)]
 pub struct SeedTeardownParams<'a> {
     pub dataset: &'a DatasetRef,
@@ -146,12 +151,24 @@ pub struct CaseJudgeParams<'a> {
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(with = "BTreeMap<String, HandleSchema>")]
     pub seeds: BTreeMap<&'a str, &'a Handle>,
-    /// The agent trace from the agent trace provider.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub conversation: Option<&'a Value>,
     /// --judge-args, by judge name.
     #[serde(skip_serializing_if = "no_object")]
     pub judge_args: &'a Object,
+    /// The agent trace an earlier judge phase saved. Without one, the judges
+    /// may fetch it by conversation_id.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub trace: Option<&'a Value>,
+    /// The id the agent run was tagged with.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub conversation_id: Option<&'a str>,
+    /// The production agent, from dataset.yml.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<&'a str>,
+    /// When the case ran.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub started_at: Option<DateTime<Utc>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub ended_at: Option<DateTime<Utc>>,
 }
 
 /// Also what online.judge returns.
@@ -159,6 +176,14 @@ pub struct CaseJudgeParams<'a> {
 pub struct CaseJudgeResult {
     #[serde(default, deserialize_with = "nullable")]
     pub scores: Vec<Score>,
+    /// The agent trace a judge fetched, if eac didn't send one. eac saves it,
+    /// so judging again doesn't fetch it again.
+    #[serde(default)]
+    pub trace: Value,
+    /// The LLM usage the fetched trace records. It replaces what the runner
+    /// reported.
+    #[serde(default)]
+    pub trace_metrics: Option<Metrics>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -187,6 +212,9 @@ pub struct OnlineJudgeParams<'a> {
     /// --judge-args, by judge name.
     #[serde(skip_serializing_if = "no_object")]
     pub judge_args: &'a Object,
+    /// As in case.judge. The record's conversation_id identifies its trace.
     #[serde(skip_serializing_if = "Option::is_none")]
-    pub conversation: Option<&'a Value>,
+    pub trace: Option<&'a Value>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub agent: Option<&'a str>,
 }

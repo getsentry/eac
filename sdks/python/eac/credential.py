@@ -6,11 +6,11 @@ from typing import ClassVar
 
 
 class Credential(ABC):
-    """Credentials a seed, runner, judge or provider needs, such as a token in
-    .env or a CLI login.
+    """Credentials a seed, runner or judge needs, such as a token in .env or
+    a CLI login.
 
-    List them in `credentials` on a Seed, Judge or provider, or return them
-    from a runner's credentials(). Before each phase, eac checks every
+    List them in `credentials` on a Seed or Judge, or return them from a
+    runner's credentials(). Before each phase, eac checks every
     distinct credential the phase needs and stops if one isn't set up. On a
     terminal it offers to log in first, and `eac auth` logs in to every one.
 

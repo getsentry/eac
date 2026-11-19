@@ -2,31 +2,22 @@ export const metadata = {title: 'Judges'};
 
 # Judges
 
-A judge looks at one output and gives it a score between 0 and 1.
-
-## Built-in judges
-
-<LanguageCode>
-
-```python
-from eac.judges import Contains, Equals
-from eac.common.judges.regex_judge import Regex
-
-Contains(["hello", "world"])   # how many of these appear in the response
-Equals()                       # response matches expected_output exactly
-Regex([r"https://\S+"], output_lambda=lambda out: out.get("response", ""))
-```
-
-</LanguageCode>
-
-## Writing your own
-
-Subclass `Judge` and return a `Score`:
+A judge looks at one case's output and gives it a score between 0 and 1. Judges are your own code: subclass `Judge`, read `case.output`, and return a `Score`.
 
 <LanguageCode>
 
 ```python
 from eac import Judge, Score
+
+class Matches(Judge):
+    name = "matches"
+
+    def judge(self, case, *, seeds, agent_trace=None):
+        expected = case.expected_output.get("response")
+        if expected is None:
+            return None  # doesn't apply to this case
+        ok = case.output.get("response") == expected
+        return Score(name=self.name, score=1.0 if ok else 0.0)
 
 class CalledTool(Judge):
     name = "called_tool"
@@ -34,8 +25,8 @@ class CalledTool(Judge):
     def __init__(self, tool: str):
         self.tool = tool
 
-    def judge(self, *, case_output, case, seed_results, agent_trace=None):
-        ok = self.tool in case_output.get("tool_calls", [])
+    def judge(self, case, *, seeds, agent_trace=None):
+        ok = self.tool in case.output.get("tool_calls", [])
         return Score(
             name=self.name,
             score=1.0 if ok else 0.0,
@@ -45,9 +36,19 @@ class CalledTool(Judge):
 
 </LanguageCode>
 
-If the judge doesn't apply to a case, return `None`. A score of `None` is saved but doesn't count toward pass or fail.
+If the judge doesn't apply to a case, return `None`. A score of `None` is saved but doesn't count toward pass or fail. If a judge throws, it scores 0, with an explanation starting "judge error".
 
-Need settings that change per run, like a rubric? Give the judge an `args_model` (a pydantic model) and pass values with `--judge-args`.
+`seeds` holds the case's fixtures by name, the same ones the runner got.
+
+## Settings per run
+
+Need settings that change per run, like a rubric? Pass them with `--judge-args`, keyed by the judge's name:
+
+```sh
+eac offline run --judge-args '{"called_tool": {"strict": true}}'
+```
+
+The judge gets its entry as `self.args`, a plain dict, or `{}` without one. eac doesn't check what's inside, so check anything you rely on. It does reject a name that no judge in the run has, to catch typos.
 
 ## Reading agent traces
 

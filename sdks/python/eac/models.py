@@ -5,22 +5,20 @@ import hashlib
 import inspect
 import json
 import os
-
-from abc import ABC, abstractmethod
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, ClassVar, Iterable, Sequence
+from typing import TYPE_CHECKING, Any, Sequence
 
 if TYPE_CHECKING:
-    from eac.credential import Credential
-    from eac.judge.judge import Judge
-    from eac.seed.seed import Seed
+    from eac.judge import Judge
+    from eac.seed import Seed
+
+#: What a seed's setup() returned: plain JSON, like ids and URLs.
+Handle = dict[str, Any]
 
 
 @dataclass(frozen=True)
 class LLMMetrics:
-    """LLM usage."""
-
     input_tokens: float = 0
     output_tokens: float = 0
     total_tokens: float = 0
@@ -35,12 +33,10 @@ class LLMMetrics:
 
 @dataclass(frozen=True)
 class Score:
-    """A judgement between 0 and 1. A None score is recorded and shown but
-    doesn't gate the verdict."""
-
+    #: Usually the judge's name.
     name: str
+    #: From 0 to 1. None is recorded but doesn't count toward pass or fail.
     score: float | None = None
-    label: str | None = None
     explanation: str | None = None
     metadata: dict[str, Any] = field(default_factory=dict)
     #: What an LLM judge spent producing this score.
@@ -51,32 +47,20 @@ class Score:
             raise ValueError(f"score must be between 0 and 1, got {self.score}")
 
 
-
-
-
-@dataclass
-class Context:
-    """What an OfflineRunner is given alongside its case."""
-
-    seeds: dict[str, dict[str, Any]] = field(default_factory=dict)
-    #: The run's --args.
-    args: dict[str, Any] = field(default_factory=dict)
-    #: Tag the system's agent run with this, so its trace can be found for judging.
-    conversation_id: str | None = None
-
-    def seed(self, name: str) -> dict[str, Any]:
-        try:
-            return self.seeds[name]
-        except KeyError:
-            known = ", ".join(sorted(self.seeds)) or "(none)"
-            raise KeyError(f"no seed named {name!r} in this case; available: {known}") from None
-
-
 @dataclass(frozen=True)
 class Case:
+    """An offline case to run, or a production run an OnlineRunner collected."""
+
     name: str
     input: dict[str, Any] = field(default_factory=dict)
     expected_output: dict[str, Any] = field(default_factory=dict)
+    #: What the system produced, which judges score. An OnlineRunner sets it
+    #: on the cases it collects. Offline, eac sets it to what the runner
+    #: returned before judging.
+    output: dict[str, Any] = field(default_factory=dict)
+    #: The ID the agent's run was tagged with, for get_agent_trace(). Set
+    #: like `output`.
+    conversation_id: str | None = None
     #: Named groups `eac --split` picks cases by.
     splits: Sequence[str] = ()
     #: A disabled case runs only when picked by name or by one of its splits.
@@ -92,36 +76,33 @@ class Case:
 
         # Runners and judges look seeds up by name, children included.
         names = [seed.name for seed in walk(self.seeds)]
-        duplicates = sorted({name for name in names if names.count(name) > 1})
-        if duplicates:
+        if duplicates := sorted({name for name in names if names.count(name) > 1}):
             raise ValueError(f"case {self.name!r} has more than one seed named {', '.join(duplicates)}")
 
 
 @dataclass(frozen=True)
-class Record:
-    """One thing the system already did, as observed in production."""
+class Window:
+    """The production runs an OnlineRunner collects: at most `limit` of them,
+    from `since` up to, but not including, `until`."""
 
-    id: str
-    input: dict[str, Any] = field(default_factory=dict)
-    output: dict[str, Any] = field(default_factory=dict)
-    #: Lets judges fetch the production run's agent trace.
-    conversation_id: str | None = None
+    since: datetime
+    until: datetime
+    limit: int
 
 
 @dataclass(frozen=True)
 class AgentRun:
     """The agent run a judge's get_agent_trace() looks the trace up by."""
 
-    #: What the run was tagged with: Context.conversation_id offline, or the
-    #: Record's conversation_id online.
+    #: What the run was tagged with: the case's conversation_id.
     conversation_id: str
     #: The dataset's name, from its dataset.yml.
     dataset: str
     #: The production agent, from dataset.yml's `agent`.
     agent: str | None
-    #: The case's name, or the record's id online.
+    #: The case's name.
     case: str
-    #: When the case ran. None for production records.
+    #: When the runner ran the case. None for collected production runs.
     started_at: datetime | None = None
     ended_at: datetime | None = None
 
@@ -135,42 +116,6 @@ class AgentTrace:
     metrics: LLMMetrics | None = None
 
 
-class OfflineRunner(ABC):
-    """Calls the system under test on the dataset's cases.
-
-    Reference it from `offline.runner` in dataset.yml, as a configured instance
-    or a subclass that takes no arguments.
-    """
-
-    @abstractmethod
-    def execute(self, case: Case, ctx: Context) -> dict[str, Any]:
-        """Run the case and return its output as a JSON-serializable dict.
-        May be async."""
-
-    def credentials(self, args: dict[str, Any]) -> Sequence[Credential]:
-        """What running cases with these --args needs. eac checks them
-        before the collect phase. Defaults to none."""
-        return ()
-
-
-class OnlineRunner(ABC):
-    """Reads output the system already produced in production.
-
-    Reference it from `online.runner` in dataset.yml, next to the `judges`
-    that score its records.
-    """
-
-    @abstractmethod
-    def fetch(self, since: datetime, until: datetime, limit: int) -> Iterable[Record]:
-        """Return at most `limit` Records observed in [since, until). May be
-        async."""
-
-    def credentials(self, args: dict[str, Any]) -> Sequence[Credential]:
-        """What fetching records with these --args needs. eac checks them
-        before the collect phase. Defaults to none."""
-        return ()
-
-
 def stable_hash(value: Any) -> str:
     """A short, deterministic hash of any JSON-able value."""
     return hashlib.sha256(json.dumps(value, sort_keys=True, default=str).encode()).hexdigest()[:16]
@@ -179,7 +124,7 @@ def stable_hash(value: Any) -> str:
 def from_jsonl(pattern: str, *, judges: Sequence[Judge] = (), splits: Sequence[str] = ()) -> list[Case]:
     """Cases from JSONL files, relative to the file that calls this.
 
-    Each line is {"name", "input", "expected_output"}.
+    Each line is {"name", "input", "expected_output", "splits"}.
     """
     root = os.path.dirname(os.path.abspath(inspect.stack()[1].filename))
     paths = sorted(glob.glob(os.path.join(root, pattern)))

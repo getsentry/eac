@@ -9,8 +9,7 @@ use serde_json::Value;
 
 use super::fields::{no_object, no_strings, nullable};
 use super::types::{
-    Case, Credential, DatasetRef, Handle, HandleSchema, Metrics, Mode, Object, Record, Score,
-    Seed,
+    Case, Credential, DatasetRef, Handle, HandleSchema, Metrics, Mode, Object, Score, Seed,
 };
 
 #[derive(Serialize, JsonSchema)]
@@ -18,19 +17,13 @@ pub struct DiscoverParams<'a> {
     pub dataset: &'a DatasetRef,
 }
 
-/// What only the dataset's code knows. Its dataset.yml says the rest.
+/// What eac learns by importing the dataset's code. Its dataset.yml covers the
+/// rest.
 #[derive(Default, Deserialize, JsonSchema)]
 pub struct DiscoverResult {
-    /// Offline: every case.
+    /// Every case. Offline only.
     #[serde(default, deserialize_with = "nullable")]
     pub cases: Vec<Case>,
-    /// JSON Schema of the runner's --args.
-    #[serde(default)]
-    pub args_schema: Option<Value>,
-    /// JSON Schema of each judge's --judge-args, by judge name, for the
-    /// judges that take any.
-    #[serde(default, deserialize_with = "nullable")]
-    pub judge_args_schemas: BTreeMap<String, Value>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -38,8 +31,9 @@ pub struct ArgsValidateParams<'a> {
     pub dataset: &'a DatasetRef,
     pub mode: Mode,
     pub args: &'a Object,
-    /// Online: the judges picked. Offline: judges that replace every case's
-    /// own, as in a comparison. Empty keeps each case's judges.
+    /// For an online run, the judges picked with --judge. For an offline run,
+    /// judges that replace every case's own, as in a comparison. Empty keeps
+    /// each case's judges.
     #[serde(skip_serializing_if = "no_strings")]
     pub judges: &'a [String],
     /// --judge-args, by judge name.
@@ -49,13 +43,10 @@ pub struct ArgsValidateParams<'a> {
 
 #[derive(Default, Deserialize, JsonSchema)]
 pub struct ArgsValidateResult {
-    /// The args with defaults filled in. Absent keeps them as sent.
-    #[serde(default)]
-    pub args: Option<Object>,
-    /// What the runner needs with these args.
+    /// The credentials the runner needs.
     #[serde(default, deserialize_with = "nullable")]
     pub runner_credentials: Vec<Credential>,
-    /// What each of the run's judges needs, by the name cases and --judge use.
+    /// The credentials each of the run's judges needs, by judge name.
     #[serde(default, deserialize_with = "nullable")]
     pub judge_credentials: BTreeMap<String, Vec<Credential>>,
 }
@@ -79,9 +70,8 @@ pub struct CredentialsLoginParams<'a> {
 
 #[derive(Default, Deserialize, JsonSchema)]
 pub struct CredentialsLoginResult {
-    /// Environment variables the credential needs. eac gives them to every
-    /// process it starts, and saves them for later commands once the
-    /// credential checks out.
+    /// Environment variables the credential sets. eac passes them to every
+    /// process it starts and saves them once the credential checks out.
     #[serde(default, deserialize_with = "nullable")]
     pub env: BTreeMap<String, String>,
 }
@@ -102,7 +92,7 @@ pub struct SeedSetupResult {
     pub from_cache: bool,
 }
 
-/// A cached seed is also removed from its own cache, before it's torn down.
+/// A cached seed is also removed from its own cache before it's torn down.
 #[derive(Serialize, JsonSchema)]
 pub struct SeedTeardownParams<'a> {
     pub dataset: &'a DatasetRef,
@@ -112,25 +102,25 @@ pub struct SeedTeardownParams<'a> {
 }
 
 #[derive(Serialize, JsonSchema)]
-pub struct CaseExecuteParams<'a> {
+pub struct CaseRunParams<'a> {
     pub dataset: &'a DatasetRef,
     pub case: &'a Case,
-    /// Handles by seed name.
+    /// Each seed's handle, by seed name.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
     #[schemars(with = "BTreeMap<String, HandleSchema>")]
     pub seeds: BTreeMap<&'a str, &'a Handle>,
     #[serde(skip_serializing_if = "no_object")]
     pub args: &'a Object,
-    /// Tag the agent run with this so its trace can be fetched for judging.
+    /// Tag the agent's run with this so judges can fetch its trace.
     pub conversation_id: &'a str,
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
-pub struct CaseExecuteResult {
-    /// Must be JSON-serializable, since it's saved for the judge phase.
+pub struct CaseRunResult {
+    /// Saved for the judge phase, so it must be JSON.
     #[serde(default)]
     pub output: Option<Object>,
-    /// Overrides the conversation id eac sent, if the agent used another.
+    /// The conversation ID the agent used, if it isn't the one eac sent.
     #[serde(default)]
     pub conversation_id: Option<String>,
     #[serde(default)]
@@ -140,12 +130,13 @@ pub struct CaseExecuteResult {
 #[derive(Serialize, JsonSchema)]
 pub struct CaseJudgeParams<'a> {
     pub dataset: &'a DatasetRef,
-    pub case: &'a Case,
-    /// Judges by name that replace the case's own, as in a comparison. Empty
-    /// keeps the case's own.
+    /// With the runner's `output` and `conversation_id`.
+    pub case: Case,
+    /// Judges to use instead of the case's own, as in a comparison. Empty keeps
+    /// the case's judges.
     #[serde(skip_serializing_if = "no_strings")]
     pub judges: &'a [String],
-    pub output: &'a Option<Object>,
+    /// Why the runner failed, in which case there's no output.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub error: Option<&'a str>,
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -155,41 +146,38 @@ pub struct CaseJudgeParams<'a> {
     #[serde(skip_serializing_if = "no_object")]
     pub judge_args: &'a Object,
     /// The agent trace an earlier judge phase saved. Without one, the judges
-    /// may fetch it by conversation_id.
+    /// may fetch it by the case's conversation_id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trace: Option<&'a Value>,
-    /// The id the agent run was tagged with.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub conversation_id: Option<&'a str>,
-    /// The production agent, from dataset.yml.
+    /// The agent named in dataset.yml.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub agent: Option<&'a str>,
-    /// When the case ran.
+    /// When the runner started.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<DateTime<Utc>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub ended_at: Option<DateTime<Utc>>,
 }
 
-/// Also what online.judge returns.
+/// What case.judge and online.judge return.
 #[derive(Default, Deserialize, JsonSchema)]
 pub struct CaseJudgeResult {
     #[serde(default, deserialize_with = "nullable")]
     pub scores: Vec<Score>,
-    /// The agent trace a judge fetched, if eac didn't send one. eac saves it,
-    /// so judging again doesn't fetch it again.
+    /// The agent trace a judge fetched, if eac didn't send one. eac saves it
+    /// for later judge runs.
     #[serde(default)]
     pub trace: Value,
-    /// The LLM usage the fetched trace records. It replaces what the runner
+    /// The LLM usage recorded in the fetched trace. It replaces what the runner
     /// reported.
     #[serde(default)]
     pub trace_metrics: Option<Metrics>,
 }
 
 #[derive(Serialize, JsonSchema)]
-pub struct OnlineFetchParams<'a> {
+pub struct OnlineCollectParams<'a> {
     pub dataset: &'a DatasetRef,
-    /// RFC 3339. Only records in [since, until) are returned.
+    /// RFC 3339. Return runs from since up to, but not including, until.
     pub since: &'a str,
     pub until: &'a str,
     pub limit: usize,
@@ -198,21 +186,24 @@ pub struct OnlineFetchParams<'a> {
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
-pub struct OnlineFetchResult {
+pub struct OnlineCollectResult {
+    /// One case per production run, each with its `output` and, if it has
+    /// one, its `conversation_id`.
     #[serde(default, deserialize_with = "nullable")]
-    pub records: Vec<Record>,
+    pub cases: Vec<Case>,
 }
 
 #[derive(Serialize, JsonSchema)]
 pub struct OnlineJudgeParams<'a> {
     pub dataset: &'a DatasetRef,
-    pub record: Record,
-    /// The judges picked, by the names their YAML gives them.
+    /// A collected case, with its `output` and `conversation_id`.
+    pub case: Case,
+    /// The judges picked, by their YAML names.
     pub judges: &'a [String],
     /// --judge-args, by judge name.
     #[serde(skip_serializing_if = "no_object")]
     pub judge_args: &'a Object,
-    /// As in case.judge. The record's conversation_id identifies its trace.
+    /// As in case.judge. The case's conversation_id identifies the trace.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trace: Option<&'a Value>,
     #[serde(skip_serializing_if = "Option::is_none")]

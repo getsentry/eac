@@ -9,10 +9,10 @@ class Credential(ABC):
     """Credentials a seed, runner or judge needs, such as a token in .env or
     a CLI login.
 
-    List them in `credentials` on a Seed or Judge, or return them from a
-    runner's credentials(). Before each phase, eac checks every
-    distinct credential the phase needs and stops if one isn't set up. On a
-    terminal it offers to log in first, and `eac auth` logs in to every one.
+    List them in `credentials` on a Seed, Judge or runner. Before each phase,
+    eac checks every distinct credential the phase needs and stops if one
+    isn't set up. On a terminal it offers to log in first, and `eac auth` logs
+    in to every one.
 
     eac rebuilds credentials in other processes from their class and fields,
     so make each a frozen dataclass whose fields are JSON values, or a class

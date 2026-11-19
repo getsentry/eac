@@ -19,6 +19,7 @@ pub struct Run {
     pub dir: PathBuf,
 }
 
+/// The run id that opens the most recent run.
 pub const LATEST: &str = "latest";
 
 impl Run {
@@ -33,11 +34,7 @@ impl Run {
             i += 1;
         }
         fs::create_dir_all(&dir).with_context(|| format!("creating {}", dir.display()))?;
-        let id = dir
-            .file_name()
-            .expect("run dir has a name")
-            .to_string_lossy()
-            .into_owned();
+        let id = dir.file_name().expect("run dir has a name").to_string_lossy().into_owned();
         Ok(Run { id, dir })
     }
 
@@ -45,16 +42,11 @@ impl Run {
     pub fn open(artifacts: &Path, id: &str) -> Result<Run> {
         let root = artifacts.join("runs");
         let id = if id.is_empty() || id == LATEST {
-            let mut ids: Vec<String> = fs::read_dir(&root)
-                .into_iter()
-                .flatten()
-                .flatten()
-                .filter(|e| e.file_type().is_ok_and(|t| t.is_dir()))
-                .map(|e| e.file_name().to_string_lossy().into_owned())
-                .collect();
+            let entries = fs::read_dir(&root).into_iter().flatten().flatten();
+            let dirs = entries.filter(|e| e.file_type().is_ok_and(|t| t.is_dir()));
             // Ids are timestamps, so the last in order is the latest.
-            ids.sort();
-            ids.pop().ok_or_else(|| {
+            let latest = dirs.map(|e| e.file_name().to_string_lossy().into_owned()).max();
+            latest.ok_or_else(|| {
                 anyhow!(
                     "no runs yet in {}: start one with 'eac offline run' or 'eac online run'",
                     root.display()
@@ -70,24 +62,21 @@ impl Run {
         Ok(Run { id, dir })
     }
 
-    fn path(&self, parts: &[&str]) -> PathBuf {
-        parts.iter().fold(self.dir.clone(), |p, part| p.join(part))
-    }
-
+    /// <kind>/<dataset>/<case>.json, e.g. outputs/chat/greets.json.
     fn case_path(&self, kind: &str, dataset: &str, case: &str) -> PathBuf {
-        self.path(&[kind, dataset, &format!("{case}.json")])
+        self.dir.join(kind).join(dataset).join(format!("{case}.json"))
     }
 
     pub fn write_manifest(&self, m: &Manifest) -> Result<()> {
-        write_json(&self.path(&["manifest.json"]), m)
+        write_json(&self.dir.join("manifest.json"), m)
     }
 
     pub fn write_seeds(&self, s: &Seeds) -> Result<()> {
-        write_json(&self.path(&["seeds.json"]), s)
+        write_json(&self.dir.join("seeds.json"), s)
     }
 
     pub fn write_summary(&self, s: &Summary) -> Result<()> {
-        write_json(&self.path(&["summary.json"]), s)
+        write_json(&self.dir.join("summary.json"), s)
     }
 
     pub fn write_output(&self, o: &Output) -> Result<()> {
@@ -104,26 +93,19 @@ impl Run {
 
     pub fn write_results(&self, results: &[RunResult]) -> Result<()> {
         for r in results {
-            write_json(
-                &self.path(&["results", &format!("{}.json", r.dataset_name)]),
-                r,
-            )?;
+            write_json(&self.dir.join("results").join(format!("{}.json", r.dataset_name)), r)?;
         }
         Ok(())
     }
 
     pub fn read_manifest(&self) -> Result<Manifest> {
-        read_json(&self.path(&["manifest.json"]))
+        read_json(&self.dir.join("manifest.json"))
             .with_context(|| format!("run {} has no manifest", self.id))
     }
 
     /// Returns no seeds if the run was never seeded.
     pub fn read_seeds(&self) -> Result<Seeds> {
-        let path = self.path(&["seeds.json"]);
-        if !path.exists() {
-            return Ok(Seeds::default());
-        }
-        read_json(&path)
+        read_json_or_default(&self.dir.join("seeds.json"))
     }
 
     pub fn read_output(&self, dataset: &str, case: &str) -> Result<Output> {
@@ -136,7 +118,7 @@ impl Run {
     }
 
     pub fn read_scores(&self) -> Result<Vec<Scored>> {
-        let mut out = read_all::<Scored>(&self.path(&["scores"]))?;
+        let mut out = read_all::<Scored>(&self.dir.join("scores"))?;
         out.sort_by(|a, b| (&a.dataset, &a.case).cmp(&(&b.dataset, &b.case)));
         Ok(out)
     }
@@ -175,4 +157,12 @@ pub(super) fn write_json(path: &Path, value: &impl Serialize) -> Result<()> {
 pub(super) fn read_json<T: DeserializeOwned>(path: &Path) -> Result<T> {
     let raw = fs::read(path).with_context(|| path.display().to_string())?;
     serde_json::from_slice(&raw).with_context(|| path.display().to_string())
+}
+
+/// Like read_json, but a missing file reads as the default.
+pub(super) fn read_json_or_default<T: DeserializeOwned + Default>(path: &Path) -> Result<T> {
+    if !path.exists() {
+        return Ok(T::default());
+    }
+    read_json(path)
 }

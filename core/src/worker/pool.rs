@@ -8,8 +8,7 @@ use std::thread;
 
 use anyhow::{anyhow, Result};
 
-use super::interrupted::Interrupted;
-use super::process::Worker;
+use super::{check_interrupted, interrupted, Interrupted, Worker};
 
 /// Hands each job to the next free worker and runs `call` on that worker's
 /// thread, returning results in job order. Jobs are made on this thread right
@@ -18,29 +17,22 @@ use super::process::Worker;
 ///
 /// The first error from a job or `call` stops the rest and is returned once
 /// in-flight calls finish. Ctrl-C returns Interrupted the same way.
-pub fn each<J, R>(
+pub fn each<J: Send, R: Send>(
     workers: &mut [Worker],
-    cancel: &AtomicBool,
     jobs: impl IntoIterator<Item = Result<J>>,
     call: impl Fn(&mut Worker, J) -> Result<R> + Sync,
-) -> Result<Vec<R>>
-where
-    J: Send,
-    R: Send,
-{
+) -> Result<Vec<R>> {
     if let [worker] = workers {
         let mut out = Vec::new();
         for job in jobs {
-            if cancel.load(Ordering::Relaxed) {
-                return Err(Interrupted.into());
-            }
+            check_interrupted()?;
             out.push(call(worker, job?)?);
         }
         return Ok(out);
     }
 
     let failed = AtomicBool::new(false);
-    let stopped = || failed.load(Ordering::Relaxed) || cancel.load(Ordering::Relaxed);
+    let stopped = || failed.load(Ordering::Relaxed) || interrupted();
     // With no buffer, a job is only made once a worker is free to take it.
     let (job_tx, job_rx) = mpsc::sync_channel::<(usize, J)>(0);
     let job_rx = Mutex::new(job_rx);
@@ -50,6 +42,7 @@ where
         for worker in workers.iter_mut() {
             let (job_rx, done_tx, call, failed) = (&job_rx, done_tx.clone(), &call, &failed);
             s.spawn(move || loop {
+                // A separate statement, so the lock is released before the call.
                 let next = job_rx.lock().expect("no thread panics holding it").recv();
                 let Ok((i, job)) = next else {
                     return;
@@ -72,8 +65,8 @@ where
         let mut first_err = None;
         let mut made = 0;
         for job in jobs {
-            if cancel.load(Ordering::Relaxed) {
-                first_err = Some(Interrupted.into());
+            if let Err(e) = check_interrupted() {
+                first_err = Some(e);
                 break;
             }
             if failed.load(Ordering::Relaxed) {
@@ -107,8 +100,6 @@ where
             return Err(e);
         }
         // Every job made ran unless Ctrl-C skipped some.
-        out.into_iter()
-            .map(|r| r.ok_or_else(|| Interrupted.into()))
-            .collect()
+        out.into_iter().map(|r| r.ok_or_else(|| Interrupted.into())).collect()
     })
 }

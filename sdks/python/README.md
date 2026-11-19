@@ -25,20 +25,20 @@ the nearest `.venv`, `uv run python` if the project has a `uv.lock`, and
 ## Project layout
 
 ```
-eac.yml                  marks the project root, and holds what datasets share
+eac.yml                  optional: marks the project root, and holds what datasets share
 evals/
   chat/
     dataset.yml          the dataset: its name, and the code it runs
     dataset.py           that code: runner, cases, judges, seeds
 ```
 
-eac finds every `dataset.yml` under the root, so adding a dataset doesn't
-touch `eac.yml`. Run `eac` from the root or below it, or point it at the root
-with `-C dir`.
+The project root is the nearest folder with an `eac.yml`, or else the git
+repository's root. eac finds every `dataset.yml` under it. Run `eac` from the
+root or below it, or point it at the root with `-C dir`.
 
 ## eac.yml
 
-An empty file is fine. Every key is optional:
+Most projects don't need one. Every key is optional:
 
 ```yaml
 artifacts: .eac                    # where runs and the seed cache go
@@ -48,13 +48,9 @@ runtimes:
   python:
     command: [uv, run, python]     # the interpreter to use
     env: {PYTHONPATH: src}         # extra environment for your code
-
-online:
-  judges:                          # judges every online dataset offers
-    - {name: polite, path: "evals.judges:Polite", runtime: python}
 ```
 
-Your code also gets the variables in a `.env` next to `eac.yml`, unless the
+Your code also gets the variables in a `.env` in the project root, unless the
 real environment already sets them.
 
 ## dataset.yml
@@ -90,14 +86,13 @@ The `offline` section can also have:
 
 ```python
 from eac import Case
-from eac.judges import Contains, Equals
 
 CASES = [
     Case(
         name="greets",
         input={"query": "hi"},
         expected_output={"response": "hello"},
-        judges=[Contains(["hello"]), Equals()],
+        judges=[Matches()],             # see Judges below
         splits=["smoke"],               # pick with --split smoke
     ),
 ]
@@ -105,6 +100,9 @@ CASES = [
 
 - `name` must be unique in the dataset. `--case` picks by it.
 - `input` and `expected_output` are dicts that your runner and judges read.
+- `output` and `conversation_id` are what the system produced. eac sets them
+  to what the runner returned before judging, and an online runner sets them
+  on the cases it collects.
 - `enabled=False` leaves a case out unless it's picked by name or split.
 - `seeds` lists the fixtures the case needs. See [Seeds](#seeds).
 - `cache=False` sets the case's seeds up fresh and tears them down after the
@@ -120,73 +118,70 @@ The runner calls your system on one case and returns its raw output. Scoring
 is left to the judges.
 
 ```python
-from eac import Case, Context, OfflineRunner
+from eac import Case, OfflineRunner
 
 class ChatRunner(OfflineRunner):
-    def execute(self, case: Case, ctx: Context) -> dict:
-        reply = my_chatbot(case.input["query"], tag=ctx.conversation_id)
+    def run_case(self, case: Case, *, seeds, conversation_id) -> dict:
+        model = self.args.get("model", "small")
+        reply = my_chatbot(case.input["query"], model=model, tag=conversation_id)
         return {"response": reply}
 ```
 
-`ctx` holds:
-
-- `ctx.seed(name)`: a seed's handle, by the seed's name.
-- `ctx.args`: the run's `--args`, as a dict.
-- `ctx.conversation_id`: tag your agent's run with it, so a judge's
+- `seeds` maps each of the case's seed names to its handle.
+- Tag your agent's run with `conversation_id`, so a judge's
   `get_agent_trace()` can find the trace.
+- `self.args` is the run's `--args`, as a plain dict. eac doesn't check them,
+  so check any you rely on yourself. Each distinct set of args gets its own
+  copy of the runner, as in a comparison's arms.
 
 Return plain JSON data. eac writes the output to disk and the judge phase
 reads it back, maybe in another process.
 
 ## Judges
 
-A judge scores one case's output from 0 to 1. Three come built in:
-
-```python
-from eac.judges import Contains, Equals
-from eac.common.judges.regex_judge import Regex
-
-Contains(["hello", "world"])               # fraction of substrings in output["response"]
-Contains(["error"], field="log")           # ...or in another field
-Equals()                                   # output["response"] == expected_output["response"]
-Regex([r"https://\S+"], output_lambda=lambda out: (out or {}).get("response", ""))
-```
-
-A custom judge subclasses `Judge`:
+A judge scores one case's output from 0 to 1. Judges are your own code: subclass
+`Judge` and read `case.output`.
 
 ```python
 from eac import Judge, Score
 
+class Matches(Judge):
+    name = "matches"                       # what its scores are called
+
+    def judge(self, case, *, seeds, agent_trace=None):
+        expected = case.expected_output.get("response")
+        if expected is None:
+            return None                    # doesn't apply, e.g. online
+        ok = case.output.get("response") == expected
+        return Score(name=self.name, score=1.0 if ok else 0.0, explanation=None if ok else "wrong reply")
+
 class CalledTool(Judge):
-    name = "called_tool"                   # what its scores are called
+    name = "called_tool"
 
     def __init__(self, tool: str):
         self.tool = tool
 
-    def judge(self, *, case_output, case, seed_results, agent_trace=None):
-        called = case_output.get("tool_calls") or []
-        ok = self.tool in called
-        return Score(
-            name=self.name,
-            score=1.0 if ok else 0.0,
-            explanation=None if ok else f"{self.tool} wasn't called",
-        )
+    def judge(self, case, *, seeds, agent_trace=None):
+        ok = self.tool in (case.output.get("tool_calls") or [])
+        return Score(name=self.name, score=1.0 if ok else 0.0)
 ```
 
-- `seed_results` maps each of the case's seed names to its handle.
+- `seeds` maps each of the case's seed names to its handle.
 - `agent_trace` is the case's agent trace, from a judge's
   `get_agent_trace()`, or `None`.
 - Return `None` when the judge doesn't apply to the case.
 - A score of `None` is recorded but doesn't count toward pass or fail.
 
-A case passes when every score is 1. It fails when any is lower or it has no
-scores, and errors when the runner raised. A judge that raises scores 0 with
-the label "judge error".
+A case passes when every score is 1 and fails when any is lower. It's skipped
+when it has no scores, which counts as neither, and errors when the runner
+raised, in which case it isn't judged. A judge that raises scores 0, with an
+explanation starting "judge error".
 
-For settings that change per run, like a rubric, give the judge an
-`args_model`: a pydantic model whose fields all have defaults. eac validates
-`--judge-args '{"called_tool": {...}}'`, keyed by the judge's name, against
-it, and sets `self.args` before judging.
+For settings that change per run, like a rubric, pass
+`--judge-args '{"called_tool": {...}}'`, keyed by the judge's name. The judge
+gets its entry as `self.args`, a plain dict, or `{}` without one. eac doesn't
+check them, so check any you rely on yourself. eac does reject a name that no
+judge in the run has.
 
 ### Agent traces
 
@@ -211,14 +206,13 @@ class SentryJudge(Judge):
 class UsedTheRightTool(SentryJudge):
     name = "used_the_right_tool"
 
-    def judge(self, *, case_output, case, seed_results, agent_trace=None):
+    def judge(self, case, *, seeds, agent_trace=None):
         ...
 ```
 
-- `run` is an `AgentRun`: the `conversation_id` the agent's run was tagged
-  with (`ctx.conversation_id`, or a `Record`'s online), the dataset, its
-  `agent` from `dataset.yml`, the case's name, and when it ran, which is
-  `None` for production records.
+- `run` is an `AgentRun`: the case's `conversation_id`, the dataset, its
+  `agent` from `dataset.yml`, the case's name, and when the runner ran it,
+  which is `None` for collected production runs.
 - Before judging a case, eac asks its judges in order and gives the first
   trace found to every one of them. Each class's `get_agent_trace()` is asked
   once per case, so judges sharing a base class cost one lookup. One that
@@ -299,33 +293,35 @@ class SharedSeed(Seed):
 
 ## Online runner
 
-An online runner fetches what your system already did in production, so the
-online judges can score it. Nothing is re-run.
+An online runner collects what your system already did in production, as
+cases with their outputs, so the online judges can score them. Nothing is
+re-run.
 
 ```python
-from eac import OnlineRunner, Record
+from eac import Case, OnlineRunner
 
 class ProdChats(OnlineRunner):
-    def fetch(self, since, until, limit):
+    def collect_cases(self, window):
         return [
-            Record(
-                id=row.id,
+            Case(
+                name=row.id,
                 input={"query": row.query},
                 output={"response": row.reply},
                 conversation_id=row.trace_id,   # for get_agent_trace()
             )
-            for row in query_traces(since, until, limit)
+            for row in query_traces(window.since, window.until, window.limit)
         ]
 ```
 
-`fetch` returns at most `limit` records from `[since, until)`.
+`collect_cases` returns at most `window.limit` cases from
+`[window.since, window.until)`. As offline, `self.args` is the run's `--args`.
 
-Online judges are named in `dataset.yml`, or shared from `eac.yml`, and picked
-with `--judge <name>`. `eac online run --judge <name>` collects records and
+Online judges are named in each `dataset.yml` and picked with
+`--judge <name>`. `eac online run --judge <name>` collects cases and
 judges them in one go, or `eac online collect` saves them in a run for
-`eac online judge --run <id> --judge <name>` to score later. Production records have no
-`expected_output`, so judges like `Equals` don't apply. Online runs report each
-judge's mean score and never fail.
+`eac online judge --run <id> --judge <name>` to score later. Production runs
+have no `expected_output`, so judges that compare against it should return
+`None`. Online runs report each judge's mean score and never fail.
 
 ## Storing results
 
@@ -372,8 +368,7 @@ Declare credentials on whatever needs them:
 - A seed's `credentials`, e.g. `self.credentials = (GitHub(self.repo),)` in
   `__init__`. eac checks them, and its children's, before seeding and tearing
   down. Include what its shared cache needs.
-- A runner's `credentials(args)` method, since `--args` can change what it
-  needs. eac checks them before collecting.
+- A runner's `credentials`. eac checks them before collecting.
 - A judge's `credentials`, checked before judging. Include what
   `get_agent_trace()` needs.
 
@@ -406,7 +401,7 @@ eac --help                      # every command and flag
 
 Narrow a run with `--dataset`, `--case` and `--split`, and pass runner args
 with `--args '{"model": "big"}'`. Each run is saved under `.eac/runs/<id>/`.
-eac exits with `0` when everything passed, `1` on failures or errors, and `2`
+eac exits with `0` when no case failed or errored, `1` when any did, and `2`
 when eac itself failed.
 
 Runner, judge and seed methods can be sync or async. Async ones run

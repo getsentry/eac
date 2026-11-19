@@ -1,22 +1,22 @@
-//! Sets up each fixture once, reuses cached ones, and tears down and prunes
-//! them.
-
 use std::collections::{BTreeMap, HashSet};
 
 use anyhow::{bail, Result};
 use serde_json::Value;
 
-use crate::eac::{read_seed_cache, seed_id, write_seed_cache, Dataset, Engine, Manifest, SeedEntry, Seeds};
-use crate::schema::{Case, Handle, Seed, SeedSetupParams, SeedSetupResult, SeedTeardownParams};
+use crate::eac::{
+    read_seed_cache, seed_id, write_seed_cache, Dataset, Engine, Manifest, SeedEntry, Seeds,
+};
+use crate::schema::{Case, Handle, SeedSetupParams, SeedSetupResult, SeedTeardownParams};
 
 impl Engine {
-    /// Sets up each distinct fixture once. Cached seeds come from the local
-    /// seed cache before being set up afresh, and the worker may load them
-    /// from the seed's own cache instead of setting them up.
+    /// Sets up every seed the run's cases need, once per seed id. Cached seeds
+    /// come from the seed cache when it has them, and are added to it when
+    /// it doesn't.
     pub fn seed(&mut self, m: &Manifest) -> Result<Seeds> {
         let artifacts = self.cfg.artifacts.clone();
         let mut cache = read_seed_cache(&artifacts)?;
         let mut out = Seeds::default();
+
         for d in &m.datasets {
             for seed in d.cases.iter().flat_map(|c| &c.seeds) {
                 let id = seed_id(&d.runtime, seed);
@@ -24,39 +24,33 @@ impl Engine {
                     continue;
                 }
                 let short: String = seed.key.chars().take(8).collect();
-                if seed.cache {
-                    if let Some(entry) = cache.seeds.get(&id) {
-                        info!("{} ({short}) cached", seed.name);
-                        out.seeds.insert(id, entry.clone());
-                        continue;
-                    }
+                if let Some(entry) = cache.seeds.get(&id).filter(|_| seed.cache) {
+                    info!("{} ({short}) cached", seed.name);
+                    out.seeds.insert(id, entry.clone());
+                    continue;
                 }
 
-                info!(
-                    "{} ({short}){}",
-                    seed.name,
-                    if seed.cache { "" } else { " uncached" }
-                );
-                let params = SeedSetupParams {
-                    dataset: &d.code,
-                    seed,
-                };
-                let res =
-                    self.call::<SeedSetupResult>(&d.runtime, "seed.setup", params);
-                let res = match res {
+                info!("{} ({short}){}", seed.name, if seed.cache { "" } else { " uncached" });
+                let params = SeedSetupParams { dataset: &d.code, seed };
+                let res: SeedSetupResult = match self.call(&d.runtime, "seed.setup", params) {
                     Ok(res) => res,
                     Err(e) => {
                         // Don't leak the uncached seeds this run already set up.
-                        let fresh: Vec<SeedEntry> =
-                            out.seeds.values().filter(|e| !e.cached).cloned().collect();
-                        let _ = self.teardown(&fresh);
+                        let _ = self.teardown(out.seeds.values().filter(|e| !e.cached));
                         return Err(e.context(format!("seeding {}", seed.name)));
                     }
                 };
                 if res.from_cache {
                     detail!("{} came from its own cache", seed.name);
                 }
-                let entry = new_entry(d, seed, res.handle);
+                let entry = SeedEntry {
+                    seed: seed.clone(),
+                    runtime: d.runtime.clone(),
+                    dataset: d.name.clone(),
+                    code: d.code.clone(),
+                    handle: res.handle,
+                    cached: seed.cache,
+                };
                 if seed.cache {
                     // Saved straight away, so a later failure can't lose track of it.
                     cache.seeds.insert(id.clone(), entry.clone());
@@ -71,29 +65,16 @@ impl Engine {
         Ok(out)
     }
 
-    /// Best effort. One failure doesn't stop the rest.
+    /// Tears down each seed, best effort: one failure doesn't stop the rest,
+    /// and the first is returned.
     pub fn teardown<'a>(&mut self, entries: impl IntoIterator<Item = &'a SeedEntry>) -> Result<()> {
         let mut first_err = None;
         for entry in entries {
-            match self.teardown_one(entry) {
-                Ok(()) => detail!("tore down {}", entry.seed.name),
-                Err(e) => {
-                    warning!("tearing down {}: {e:#}", entry.seed.name);
-                    first_err.get_or_insert(e);
-                }
+            if let Err(e) = self.teardown_one(entry) {
+                first_err.get_or_insert(e);
             }
         }
         first_err.map_or(Ok(()), Err)
-    }
-
-    fn teardown_one(&mut self, entry: &SeedEntry) -> Result<()> {
-        let params = SeedTeardownParams {
-            dataset: &entry.code,
-            seed: &entry.seed,
-            handle: &entry.handle,
-        };
-        self.call::<Value>(&entry.runtime, "seed.teardown", params)?;
-        Ok(())
     }
 
     /// Tears down the locally cached seeds whose ids aren't in `used`, or all
@@ -102,34 +83,37 @@ impl Engine {
     pub fn prune(&mut self, used: Option<&HashSet<String>>) -> Result<usize> {
         let artifacts = self.cfg.artifacts.clone();
         let mut cache = read_seed_cache(&artifacts)?;
-        let mut candidates = cache.seeds.clone();
-        candidates.retain(|id, _| used.is_none_or(|used| !used.contains(id)));
-        self.check_seed_credentials(candidates.values())?;
-        let mut first_err = None;
-        let mut removed = 0;
-        for (id, entry) in candidates {
-            if let Err(e) = self.teardown_one(&entry) {
-                warning!("tearing down {}: {e:#}", entry.seed.name);
-                first_err.get_or_insert(e);
-                continue;
+        let mut unused = cache.seeds.clone();
+        unused.retain(|id, _| used.is_none_or(|used| !used.contains(id)));
+        self.check_seed_credentials(unused.values())?;
+
+        let (mut removed, mut first_err) = (0, None);
+        for (id, entry) in unused {
+            match self.teardown_one(&entry) {
+                Ok(()) => {
+                    cache.seeds.remove(&id);
+                    removed += 1;
+                }
+                Err(e) => {
+                    first_err.get_or_insert(e);
+                }
             }
-            detail!("tore down {} ({})", entry.seed.name, entry.dataset);
-            cache.seeds.remove(&id);
-            removed += 1;
         }
         write_seed_cache(&artifacts, &cache)?;
         first_err.map_or(Ok(removed), Err)
     }
-}
 
-fn new_entry(d: &Dataset, seed: &Seed, handle: Handle) -> SeedEntry {
-    SeedEntry {
-        seed: seed.clone(),
-        runtime: d.runtime.clone(),
-        dataset: d.name.clone(),
-        code: d.code.clone(),
-        handle,
-        cached: seed.cache,
+    fn teardown_one(&mut self, entry: &SeedEntry) -> Result<()> {
+        let params =
+            SeedTeardownParams { dataset: &entry.code, seed: &entry.seed, handle: &entry.handle };
+        match self.call::<Value>(&entry.runtime, "seed.teardown", params) {
+            Ok(_) => detail!("tore down {} ({})", entry.seed.name, entry.dataset),
+            Err(e) => {
+                warning!("tearing down {}: {e:#}", entry.seed.name);
+                return Err(e);
+            }
+        }
+        Ok(())
     }
 }
 

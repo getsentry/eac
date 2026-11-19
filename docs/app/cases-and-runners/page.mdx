@@ -10,20 +10,21 @@ A **case** is one input to test. A **runner** takes a case, calls your system, a
 
 ```python
 from eac import Case
-from eac.judges import Contains, Equals
 
 CASES = [
     Case(
         name="greets",
         input={"query": "hi"},
         expected_output={"response": "hello"},
-        judges=[Contains(["hello"]), Equals()],
+        judges=[Matches()],  # your own judges, see Judges
         splits=["smoke"],
     ),
 ]
 ```
 
 </LanguageCode>
+
+A case also has an `output`, which is what your system returned. eac fills it in after your runner runs, so your judges can read it.
 
 A few other options you might want:
 
@@ -45,18 +46,19 @@ Prefer keeping cases in data files? `from_jsonl("cases/*.jsonl", judges=[...])` 
 from eac import OfflineRunner
 
 class ChatRunner(OfflineRunner):
-    def execute(self, case, ctx):
-        reply = my_chatbot(case.input["query"], tag=ctx.conversation_id)
+    def run_case(self, case, *, seeds, conversation_id):
+        model = self.args.get("model", "small")
+        reply = my_chatbot(case.input["query"], model=model, tag=conversation_id)
         return {"response": reply}
 ```
 
 </LanguageCode>
 
-Return plain JSON and leave the scoring to your judges. The `ctx` gives you:
+Return plain JSON and leave the scoring to your judges. Along with the case, you get:
 
-- `ctx.seed("name")` to get a fixture.
-- `ctx.args` for anything passed with `--args`.
-- `ctx.conversation_id` to tag your agent's run, so judges can find its trace later.
+- `seeds`, each fixture's handle by name, like `seeds["project"]`.
+- `conversation_id` to tag your agent's run, so judges can find its trace later.
+- `self.args`, whatever was passed with `--args`, as a plain dict. eac doesn't check it, so check anything you rely on.
 
 <Callout type="tip">
   Runners, judges and seeds can be sync or async. Use whichever fits your code.
@@ -76,4 +78,4 @@ offline:
           args: {model: big}
 ```
 
-Then run `eac offline compare models`. Each arm gets its own run, and they share fixtures.
+Then run `eac offline compare models`. Each arm gets its own run, and they share fixtures. Each arm's `args` reach the runner as `self.args`.

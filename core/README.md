@@ -29,7 +29,7 @@ The CLI drives every run, but your code runs in separate SDK processes. The CLI 
 
 **Projects and datasets.** 
 
-`eac.yml` marks the root of a project and holds settings that every dataset shares. Each dataset is a `dataset.yml` file that sits next to its code, anywhere under the root. 
+A project's root is the nearest folder with an `eac.yml`, which holds settings that every dataset shares, or else the git repository's root. Each dataset is a `dataset.yml` file that sits next to its code, anywhere under the root.
 
 The CLI finds all of them, checks everything up front into a single `Config`, and then picks the datasets the command applies to.
 
@@ -71,7 +71,7 @@ eac offline judge      score each output                                        
 
 **Seed**
 
-Picks the cases, checks `--args`, creates the run and sets up each case's seeds (fixtures like a project or a database). Cases that share a seed share one setup, and cached seeds are reused from earlier runs, or loaded from the seed's own cache. The run id is printed to stdout so CI can pass it to the later phases.
+Picks the cases, creates the run and sets up each case's seeds (fixtures like a project or a database). Cases that share a seed share one setup, and cached seeds are reused from earlier runs, or loaded from the seed's own cache. The run id is printed to stdout so CI can pass it to the later phases.
 
 **Collect**
 
@@ -88,13 +88,13 @@ Runs the case's judges on its output, and saves the scores, results and a summar
 Online evals judge what your system already did in production. There are no seeds, so there are only two phases:
 
 ```
-eac online collect     fetch production records from a time window                    -> outputs/
-eac online judge       score each record with the picked judges                       -> scores/ traces/ results/ summary.json
+eac online collect     collect production runs from a time window as cases            -> outputs/
+eac online judge       score each case with the picked judges                         -> scores/ traces/ results/ summary.json
 ```
 
 **Collect**
 
-Asks each dataset's online runner for the records in a time window (`--since`, `--window-end`, `--limit`) and saves each one as an output.
+Asks each dataset's online runner for the production runs in a time window (`--since`, `--window-end`, `--limit`), as cases with their outputs, and saves each output.
 
 **Judge**
 
@@ -120,8 +120,9 @@ Building needs Rust 1.87 or newer ([rustup](https://rustup.rs)) on macOS or Linu
 make build             # release build -> core/target/release/eac
 make install           # install eac into ~/.cargo/bin
 make test              # unit and end-to-end tests
-make lint              # clippy, failing on any warning
-make generate          # regenerate the files derived from src/schema/
+make lint              # rustfmt check and clippy, failing on any warning
+make fmt               # format the code
+make generate          # regenerate the JSON schemas and SDK models
 make generate-check    # fail if a generated file is out of date
 make version           # copy the version in VERSION into the CLI and SDKs
 make version-check     # fail if the CLI or an SDK doesn't match VERSION
@@ -139,10 +140,11 @@ Unit tests sit next to the code they test. The end-to-end tests in `tests/cli.rs
 
 ## Making common changes
 
-- **New flag or command** - define it in `src/cli/args.rs` (shared flags go in `flags.rs`), route it in `dispatch.rs` and implement it in `src/commands/`.
-- **New config key** - add it to `eac_yml.rs` or `dataset_yml.rs` in `src/eac/config/` and check it in that module's `impl Loader`, so mistakes fail before anything runs. Then document it below.
+- **New flag or command** - define it in `src/cli/args.rs` (groups of flags several commands share go in `flags.rs`), route it in `dispatch` in `src/cli/mod.rs` and implement it in `src/commands/`.
+- **New config key** - add it to `EacYml` in `src/eac/config/mod.rs` or `DatasetConfig` in `dataset_yml.rs`, and check it where that file is loaded (`Config::load` or `DatasetConfig::load`), so mistakes fail before anything runs. Then document it below.
 - **New version** - change `VERSION` at the repo root and run `make version`, which updates `Cargo.toml`, `Cargo.lock` and each SDK's version. CI's `make version-check` fails if they drift. `eac --version` prints it.
 - **Protocol change** - edit the types in `src/schema/` and run `make generate` (needs Python 3.9+), which rewrites `protocol.schema.json` and the Python SDK's `protocol.py`. Then update [PROTOCOL.md](PROTOCOL.md), the Python SDK and the stand-in worker in `tests/fixtures/project`.
+- **Results change** - edit the types in `src/eac/run/results.rs` and run `make generate`, which rewrites [`schemas/results.schema.json`](../schemas/results.schema.json). Bump `RESULTS_VERSION` for any change a reader could trip over, like a removed or renamed field or a new status. Seer's evals and the evals platform follow this schema, so keep them in step.
 
 ## Reference
 
@@ -150,15 +152,11 @@ The full reference for the config files and the run directory. The [Python SDK's
 
 ### eac.yml
 
-eac looks for `eac.yml` in the current directory (or `-C`), then in each parent. Paths in it are relative to it, workers run in its directory, and every key is optional.
+`eac.yml` is optional. eac looks for it in the current directory (or `-C`), then in each parent, and its folder is the project root. Without one, the root is the git repository's root, or else the current directory. Paths are relative to the root, workers run in it, and every key is optional.
 
 ```yaml
 artifacts: .eac                                 # where runs and the seed cache go
 exclude: [legacy_evals]                         # not searched for dataset.yml
-
-online:
-  judges:                                       # every online dataset offers these
-    - {name: llm_judge, path: "evals.judges.llm:LlmJudge", runtime: python}
 
 runtimes:
   python:
@@ -167,8 +165,7 @@ runtimes:
 ```
 
 - `exclude` - folders and files not searched for `dataset.yml`, like another tool's datasets with the same file name. Each must exist.
-- `runtimes` - how each runtime's processes start. Python comes from the first of `$EAC_PYTHON`, `runtimes.python.command`, the active virtualenv, the nearest `.venv` up to the repo root, `uv run python` if there's a `uv.lock`, then `python3`. Every process eac starts also gets the variables in the `.env` next to `eac.yml` that the environment doesn't already set.
-- `online.judges` - judges every online dataset offers.
+- `runtimes` - how each runtime's processes start. Python comes from the first of `$EAC_PYTHON`, `runtimes.python.command`, the active virtualenv, the nearest `.venv` up to the repo root, `uv run python` if there's a `uv.lock`, then `python3`. Every process eac starts also gets the variables in the `.env` in the project root that the environment doesn't already set.
 
 Seed caches shared between machines and agent trace sources aren't config. They're methods on seeds and judges, covered in the [Python SDK's README](../sdks/python/README.md).
 
@@ -182,12 +179,12 @@ runtime: python                     # required; python is the only one so far
 
 offline:
   runner: ./offline_runner.py:AutofixRcaEvalRunner   # an OfflineRunner
-  cases: ./offline_cases.py:AUTOFIX_RCA_SCENARIOS    # a sequence of Cases
+  cases: ./offline_cases.py:AUTOFIX_RCA_CASES    # a sequence of Cases
   shard_config: {cases_per_shard: 12, max_shards: 10}
   concurrency: 4                    # optional: cases run at once (default 1)
   comparisons:
     - name: coding_agents
-      judges: [AutofixRcaLlmEvaluator]   # optional: score every case with these instead
+      judges: [AutofixRcaLlmJudge]   # optional: score every case with these instead
       arms:
         - name: seer
         - name: claude_code
@@ -204,7 +201,7 @@ online:
 - A dataset needs an `offline` section, an `online` section, or both.
 - Code references are `module.path:attr` (from the project root) or `./file.py:attr` (relative to the `dataset.yml`, and the file must exist). A file inside a package is imported under its module name, so it's the same module the rest of your code imports.
 - A runner or judge reference can be a configured instance or a class, which eac builds with no arguments.
-- Online judges are named. `--judge` and `--judge-args` use the YAML name, while scores keep the judge's own name. A dataset's judges replace any of `eac.yml`'s `online.judges` with the same name.
+- Online judges are named. `--judge` and `--judge-args` use the YAML name, while scores keep the judge's own name. Each online dataset lists its own judges, which run in its worker. To share a judge, reference the same code from each `dataset.yml`.
 - `concurrency` is how many cases run, and then judge, at once. eac starts up to that many workers, each importing your code separately and handling one case at a time. Seeding still happens one seed at a time.
 
 ### Run directory
@@ -218,11 +215,11 @@ online:
   outputs/<ds>/<case>.json
   traces/<ds>/<case>.json       agent traces the judges fetched
   scores/<ds>/<case>.json
-  results/<ds>.json             each dataset's results in seer's RunResult shape
+  results/<ds>.json             each dataset's results, see schemas/results.schema.json
   summary.json
 ```
 
-To store or upload results, run your own script on the run's directory after the judge phase. Every command that judges, `run` included, prints the run's id to stdout, even when cases fail (`compare` prints one per arm). Judging exits with `1` when a case fails, so run the script whatever eac's exit code is:
+To store or upload results, run your own script on the run's directory after the judge phase. Read only `results/`, whose format [`schemas/results.schema.json`](../schemas/results.schema.json) describes. The other files are eac's own and may change. Every command that judges, `run` included, prints the run's id to stdout, even when cases fail (`compare` prints one per arm). Judging exits with `1` when a case fails, so run the script whatever eac's exit code is:
 
 ```sh
 id=$(eac offline run --dataset chat); ./upload.py ".eac/runs/$id"

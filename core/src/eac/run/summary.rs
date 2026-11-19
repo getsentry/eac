@@ -1,12 +1,10 @@
 //! summary.json: a judged run's totals, and each judge's mean for online runs.
 
-use std::collections::HashMap;
-
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use super::cases::Scored;
+use super::cases::{Scored, Status};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Summary {
@@ -15,6 +13,9 @@ pub struct Summary {
     pub passed: usize,
     pub failed: usize,
     pub errors: usize,
+    /// Cases no judge applied to.
+    #[serde(default)]
+    pub skipped: usize,
     pub duration_seconds: f64,
     pub created_at: DateTime<Utc>,
     /// Online runs report each judge's mean instead of a verdict.
@@ -28,14 +29,22 @@ pub struct Summary {
 }
 
 impl Summary {
+    /// Counts a judged case.
+    pub fn add(&mut self, scored: Scored) {
+        self.total += 1;
+        match scored.status {
+            Status::Passed => self.passed += 1,
+            Status::Failed => self.failed += 1,
+            Status::Error => self.errors += 1,
+            Status::Skipped => self.skipped += 1,
+        }
+        self.results.push(scored);
+    }
+
     /// The mean of every non-null score.
     pub fn mean_score(&self) -> Option<f64> {
-        let scores: Vec<f64> = self
-            .results
-            .iter()
-            .flat_map(|r| &r.scores)
-            .filter_map(|s| s.score)
-            .collect();
+        let scores: Vec<f64> =
+            self.results.iter().flat_map(|r| &r.scores).filter_map(|s| s.score).collect();
         (!scores.is_empty()).then(|| scores.iter().sum::<f64>() / scores.len() as f64)
     }
 }
@@ -47,23 +56,20 @@ pub struct JudgeStat {
     pub count: usize,
 }
 
+/// Each judge's mean non-null score, in the order the judges first appear.
 pub fn aggregate(scored: &[Scored]) -> Vec<JudgeStat> {
     let mut stats: Vec<JudgeStat> = Vec::new();
-    let mut index: HashMap<&str, usize> = HashMap::new();
-    for s in scored {
-        for sc in &s.scores {
-            let Some(score) = sc.score else { continue };
-            let i = *index.entry(&sc.name).or_insert_with(|| {
-                stats.push(JudgeStat {
-                    name: sc.name.clone(),
-                    mean: 0.0,
-                    count: 0,
-                });
+    for sc in scored.iter().flat_map(|s| &s.scores) {
+        let Some(score) = sc.score else { continue };
+        let i = match stats.iter().position(|s| s.name == sc.name) {
+            Some(i) => i,
+            None => {
+                stats.push(JudgeStat { name: sc.name.clone(), mean: 0.0, count: 0 });
                 stats.len() - 1
-            });
-            stats[i].mean += score;
-            stats[i].count += 1;
-        }
+            }
+        };
+        stats[i].mean += score;
+        stats[i].count += 1;
     }
     for stat in &mut stats {
         stat.mean /= stat.count as f64;
@@ -74,15 +80,10 @@ pub fn aggregate(scored: &[Scored]) -> Vec<JudgeStat> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::eac::Status;
     use crate::schema::Score;
 
     fn score(value: Option<f64>) -> Score {
-        Score {
-            name: "j".into(),
-            score: value,
-            ..Default::default()
-        }
+        Score { name: "j".into(), score: value, ..Default::default() }
     }
 
     #[test]

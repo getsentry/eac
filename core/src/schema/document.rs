@@ -1,114 +1,82 @@
-use schemars::generate::SchemaSettings;
 use schemars::{JsonSchema, SchemaGenerator};
 use serde_json::{json, Map, Value};
 
-use super::{
-    ArgsValidateParams, ArgsValidateResult, CaseExecuteParams, CaseExecuteResult,
-    CaseJudgeParams, CaseJudgeResult, CredentialsCheckParams, CredentialsCheckResult,
-    CredentialsLoginParams, CredentialsLoginResult, DiscoverParams, DiscoverResult, Object,
-    OnlineFetchParams, OnlineFetchResult, OnlineJudgeParams, Ready, Request, Response,
-    SeedSetupParams, SeedSetupResult, SeedTeardownParams, VERSION,
-};
+use super::*;
 
 /// The protocol as one JSON Schema document. Every type is under `$defs`,
 /// along with `WorkerMethods`, which gives each method's params and result.
 pub fn document() -> Value {
-    let mut s = Generators {
-        params: SchemaSettings::draft2020_12()
-            .for_serialize()
-            .into_generator(),
-        results: SchemaSettings::draft2020_12()
-            .for_deserialize()
-            .into_generator(),
+    let mut m = Methods {
+        params: schema_settings().for_serialize().into_generator(),
+        results: schema_settings().for_deserialize().into_generator(),
+        methods: Map::new(),
     };
-    s.params.subschema_for::<Request<Object>>();
-    s.results.subschema_for::<Ready>();
-    s.results.subschema_for::<Response>();
+    m.params.subschema_for::<Request<Object>>();
+    m.results.subschema_for::<Ready>();
+    m.results.subschema_for::<Response>();
 
-    let worker = table(
-        "The methods an SDK worker answers.",
-        [
-            (
-                "discover",
-                s.method::<DiscoverParams, DiscoverResult>(
-                    "Imports the dataset's code and describes it, with no side effects beyond the import.",
-                ),
-            ),
-            (
-                "args.validate",
-                s.method::<ArgsValidateParams, ArgsValidateResult>(
-                    "Checks --args and --judge-args before anything is set up. Return an error to reject them.",
-                ),
-            ),
-            (
-                "seed.setup",
-                s.method::<SeedSetupParams, SeedSetupResult>(
-                    "Sets up a seed, or loads a cached one from its own cache. eac sends each seed key once.",
-                ),
-            ),
-            (
-                "seed.teardown",
-                s.method::<SeedTeardownParams, Value>("Tears down a seed that seed.setup returned."),
-            ),
-            (
-                "case.execute",
-                s.method::<CaseExecuteParams, CaseExecuteResult>(
-                    "Runs the system under test on a case and returns its raw output, unscored.",
-                ),
-            ),
-            (
-                "case.judge",
-                s.method::<CaseJudgeParams, CaseJudgeResult>(
-                    "Scores a recorded output with the case's judges, or with the judges in params if any are named. Without a saved trace, the judges may fetch one.",
-                ),
-            ),
-            (
-                "online.fetch",
-                s.method::<OnlineFetchParams, OnlineFetchResult>(
-                    "Returns at most limit production records from the window.",
-                ),
-            ),
-            (
-                "online.judge",
-                s.method::<OnlineJudgeParams, CaseJudgeResult>(
-                    "Scores a production record with the named online judges.",
-                ),
-            ),
-            (
-                "credentials.check",
-                s.method::<CredentialsCheckParams, CredentialsCheckResult>(
-                    "Checks whether each credential is set up and works.",
-                ),
-            ),
-            (
-                "credentials.login",
-                s.method::<CredentialsLoginParams, CredentialsLoginResult>(
-                    "Logs in to a credential. Sent to a worker started on the terminal, so login can prompt.",
-                ),
-            ),
-        ],
+    m.add::<DiscoverParams, DiscoverResult>(
+        "discover",
+        "Imports the dataset's code and describes it, with no side effects beyond the import.",
+    );
+    m.add::<ArgsValidateParams, ArgsValidateResult>(
+        "args.validate",
+        "Returns what the run's runner and judges need, before anything is set up. Return an error to reject the args.",
+    );
+    m.add::<SeedSetupParams, SeedSetupResult>(
+        "seed.setup",
+        "Sets up a seed, or loads a cached one from its own cache. eac sends each seed key once.",
+    );
+    m.add::<SeedTeardownParams, Value>(
+        "seed.teardown",
+        "Tears down a seed that seed.setup returned.",
+    );
+    m.add::<CaseRunParams, CaseRunResult>(
+        "case.run",
+        "Runs the system under test on a case and returns its raw output, unscored.",
+    );
+    m.add::<CaseJudgeParams, CaseJudgeResult>(
+        "case.judge",
+        "Scores a recorded output with the case's judges, or with the judges in params if any are named. \
+         Without a saved trace, the judges may fetch one.",
+    );
+    m.add::<OnlineCollectParams, OnlineCollectResult>(
+        "online.collect",
+        "Returns at most limit production runs from the window, as cases with their outputs.",
+    );
+    m.add::<OnlineJudgeParams, CaseJudgeResult>(
+        "online.judge",
+        "Scores a collected case with the named online judges.",
+    );
+    m.add::<CredentialsCheckParams, CredentialsCheckResult>(
+        "credentials.check",
+        "Checks whether each credential is set up and works.",
+    );
+    m.add::<CredentialsLoginParams, CredentialsLoginResult>(
+        "credentials.login",
+        "Logs in to a credential. Sent to a worker started on the terminal, so login can prompt.",
     );
 
-    let mut defs = s.definitions();
-    defs.insert("WorkerMethods".into(), worker);
     json!({
         "$schema": "https://json-schema.org/draft/2020-12/schema",
         "title": "Worker protocol",
-        "description": format!("Protocol v{VERSION}. core/PROTOCOL.md describes each method."),
-        "$defs": defs,
+        "description": format!("The messages between eac and an SDK worker, protocol version {VERSION}. core/PROTOCOL.md describes each method."),
+        "$defs": m.definitions(),
     })
 }
 
-/// Params are described as eac serializes them and results as it deserializes
-/// them, so the schema says exactly what a worker gets and what it may send.
-struct Generators {
+/// Collects each method's schema. Params are described as eac serializes
+/// them and results as it deserializes them, so the schema says exactly what
+/// a worker gets and what it may send.
+struct Methods {
     params: SchemaGenerator,
     results: SchemaGenerator,
+    methods: Map<String, Value>,
 }
 
-impl Generators {
-    fn method<P: JsonSchema, R: JsonSchema>(&mut self, description: &str) -> Value {
-        json!({
+impl Methods {
+    fn add<P: JsonSchema, R: JsonSchema>(&mut self, name: &str, description: &str) {
+        let method = json!({
             "description": description,
             "type": "object",
             "properties": {
@@ -117,30 +85,26 @@ impl Generators {
             },
             "required": ["params", "result"],
             "additionalProperties": false,
-        })
+        });
+        self.methods.insert(name.to_string(), method);
     }
 
-    /// Types used in both directions, like Case, keep their result schema
-    /// because it's looser and allows the nulls and missing fields eac accepts.
+    /// Every type's schema, plus `WorkerMethods`: an object with a property
+    /// per method. Types used in both directions, like Case, keep their result
+    /// schema because it's looser and allows the nulls and missing fields eac
+    /// accepts.
     fn definitions(mut self) -> Map<String, Value> {
+        let required: Vec<&String> = self.methods.keys().collect();
+        let worker_methods = json!({
+            "description": "The methods an SDK worker answers.",
+            "type": "object",
+            "properties": self.methods,
+            "required": required,
+            "additionalProperties": false,
+        });
         let mut defs = self.params.take_definitions(true);
         defs.extend(self.results.take_definitions(true));
+        defs.insert("WorkerMethods".into(), worker_methods);
         defs
     }
-}
-
-/// An object with a property per method, each holding its params and result.
-fn table<const N: usize>(description: &str, methods: [(&str, Value); N]) -> Value {
-    let properties: Map<String, Value> = methods
-        .into_iter()
-        .map(|(name, method)| (name.to_string(), method))
-        .collect();
-    let required: Vec<&String> = properties.keys().collect();
-    json!({
-        "description": description,
-        "type": "object",
-        "properties": properties,
-        "required": required,
-        "additionalProperties": false,
-    })
 }

@@ -10,8 +10,8 @@ from typing import Any, Literal, NotRequired, TypedDict
 PROTOCOL_VERSION = 1
 
 
-#: What a seed's setup returned. It must be JSON-serializable because it's written to
-#: seeds.json and read back by a later phase.
+#: What a seed's setup returned. Saved to seeds.json for later phases, so it must be
+#: JSON.
 Handle = dict[str, Any]
 
 Mode = Literal["offline", "online"]
@@ -19,12 +19,12 @@ Mode = Literal["offline", "online"]
 #: The methods an SDK worker answers.
 WorkerMethod = Literal[
     "args.validate",
-    "case.execute",
     "case.judge",
+    "case.run",
     "credentials.check",
     "credentials.login",
     "discover",
-    "online.fetch",
+    "online.collect",
     "online.judge",
     "seed.setup",
     "seed.teardown",
@@ -36,98 +36,107 @@ class ArgsValidateParams(TypedDict):
     dataset: DatasetRef
     #: --judge-args, by judge name.
     judge_args: NotRequired[dict[str, Any]]
-    #: Online: the judges picked. Offline: judges that replace every case's own, as in a
-    #: comparison. Empty keeps each case's judges.
+    #: For an online run, the judges picked with --judge. For an offline run, judges
+    #: that replace every case's own, as in a comparison. Empty keeps each case's
+    #: judges.
     judges: NotRequired[list[str]]
     mode: Mode
 
 
 class ArgsValidateResult(TypedDict):
-    #: The args with defaults filled in. Absent keeps them as sent.
-    args: NotRequired[dict[str, Any] | None]
-    #: What each of the run's judges needs, by the name cases and --judge use.
+    #: The credentials each of the run's judges needs, by judge name.
     judge_credentials: NotRequired[dict[str, list[Credential]]]
-    #: What the runner needs with these args.
+    #: The credentials the runner needs.
     runner_credentials: NotRequired[list[Credential]]
 
 
 class Case(TypedDict):
+    """An offline case, or a production run collected for online judging."""
+
+    #: The ID the agent's run was tagged with, for judges to fetch its trace by. Set
+    #: like `output`.
+    conversation_id: NotRequired[str | None]
     #: A disabled case runs only when picked by name or by one of its splits.
     enabled: NotRequired[bool]
     expected_output: NotRequired[dict[str, Any] | None]
     input: NotRequired[dict[str, Any] | None]
-    #: Names, for display only. Judges run inside the worker.
+    #: The judges' names, for display. The worker runs the judges itself.
     judges: NotRequired[list[str]]
+    #: Unique in its dataset. An online case's id.
     name: str
+    #: What the system produced: a collected online case's production output, or the
+    #: runner's output when eac sends the case to be judged. Absent otherwise, including
+    #: when the runner failed.
+    output: NotRequired[dict[str, Any] | None]
     seeds: NotRequired[list[Seed]]
     splits: NotRequired[list[str]]
 
 
-class CaseExecuteParams(TypedDict):
-    args: NotRequired[dict[str, Any]]
-    case: Case
-    #: Tag the agent run with this so its trace can be fetched for judging.
-    conversation_id: str
-    dataset: DatasetRef
-    #: Handles by seed name.
-    seeds: NotRequired[dict[str, Handle]]
-
-
-class CaseExecuteResult(TypedDict):
-    #: Overrides the conversation id eac sent, if the agent used another.
-    conversation_id: NotRequired[str | None]
-    metrics: NotRequired[Metrics | None]
-    #: Must be JSON-serializable, since it's saved for the judge phase.
-    output: NotRequired[dict[str, Any] | None]
-
-
 class CaseJudgeParams(TypedDict):
-    #: The production agent, from dataset.yml.
+    #: The agent named in dataset.yml.
     agent: NotRequired[str | None]
+    #: With the runner's `output` and `conversation_id`.
     case: Case
-    #: The id the agent run was tagged with.
-    conversation_id: NotRequired[str | None]
     dataset: DatasetRef
     ended_at: NotRequired[str | None]
+    #: Why the runner failed, in which case there's no output.
     error: NotRequired[str | None]
     #: --judge-args, by judge name.
     judge_args: NotRequired[dict[str, Any]]
-    #: Judges by name that replace the case's own, as in a comparison. Empty keeps the
-    #: case's own.
+    #: Judges to use instead of the case's own, as in a comparison. Empty keeps the
+    #: case's judges.
     judges: NotRequired[list[str]]
-    output: dict[str, Any] | None
     seeds: NotRequired[dict[str, Handle]]
-    #: When the case ran.
+    #: When the runner started.
     started_at: NotRequired[str | None]
     #: The agent trace an earlier judge phase saved. Without one, the judges may fetch
-    #: it by conversation_id.
+    #: it by the case's conversation_id.
     trace: NotRequired[Any]
 
 
 class CaseJudgeResult(TypedDict):
-    """Also what online.judge returns."""
+    """What case.judge and online.judge return."""
 
     scores: NotRequired[list[Score]]
-    #: The agent trace a judge fetched, if eac didn't send one. eac saves it, so judging
-    #: again doesn't fetch it again.
+    #: The agent trace a judge fetched, if eac didn't send one. eac saves it for later
+    #: judge runs.
     trace: NotRequired[Any]
-    #: The LLM usage the fetched trace records. It replaces what the runner reported.
+    #: The LLM usage recorded in the fetched trace. It replaces what the runner
+    #: reported.
     trace_metrics: NotRequired[Metrics | None]
 
 
+class CaseRunParams(TypedDict):
+    args: NotRequired[dict[str, Any]]
+    case: Case
+    #: Tag the agent's run with this so judges can fetch its trace.
+    conversation_id: str
+    dataset: DatasetRef
+    #: Each seed's handle, by seed name.
+    seeds: NotRequired[dict[str, Handle]]
+
+
+class CaseRunResult(TypedDict):
+    #: The conversation ID the agent used, if it isn't the one eac sent.
+    conversation_id: NotRequired[str | None]
+    metrics: NotRequired[Metrics | None]
+    #: Saved for the judge phase, so it must be JSON.
+    output: NotRequired[dict[str, Any] | None]
+
+
 class Credential(TypedDict):
-    """Credentials a seed, runner or judge needs, such as a token or a CLI login. The
-    SDK rebuilds it from `path` and `fields` to check it or log in, so eac can check
-    each distinct one once, before the phases that need it.
+    """A credential a seed, runner or judge needs, like a token or a CLI login. The SDK
+    rebuilds it from `path` and `fields`, so eac can check each distinct one once.
     """
 
-    #: What its class is built with.
+    #: The arguments its class is built with.
     fields: NotRequired[dict[str, Any]]
-    #: It can only be set up by hand, so eac shows how instead of offering to log in.
+    #: Can only be set up by hand, so eac shows the instructions instead of offering to
+    #: log in.
     manual: NotRequired[bool]
-    #: Shown in status lines and prompts, e.g. "github".
+    #: Shown in status lines and prompts, like "github".
     name: str
-    #: Its class.
+    #: The credential's class, as a code reference.
     path: str
     #: How to set it up by hand, shown when it isn't set up.
     setup_instructions: NotRequired[str]
@@ -147,19 +156,19 @@ class CredentialsLoginParams(TypedDict):
 
 
 class CredentialsLoginResult(TypedDict):
-    #: Environment variables the credential needs. eac gives them to every process it
-    #: starts, and saves them for later commands once the credential checks out.
+    #: Environment variables the credential sets. eac passes them to every process it
+    #: starts and saves them once the credential checks out.
     env: NotRequired[dict[str, str]]
 
 
 class DatasetRef(TypedDict):
-    """Where a dataset's code is, per its dataset.yml. Every worker method that needs
-    the dataset gets this, so a worker can import it in any phase.
+    """Where a dataset's code is, from its dataset.yml. Sent with every method that
+    needs the dataset, so any worker can import it.
     """
 
-    #: Offline: the sequence of Cases.
+    #: The dataset's cases. Offline only.
     cases: NotRequired[str | None]
-    #: Online: the judges `eac online judge --judge` picks from.
+    #: The judges --judge picks from. Online only.
     judges: NotRequired[list[JudgeRef]]
     mode: Mode
     #: The dataset's name, from its dataset.yml.
@@ -173,15 +182,11 @@ class DiscoverParams(TypedDict):
 
 
 class DiscoverResult(TypedDict):
-    """What only the dataset's code knows. Its dataset.yml says the rest."""
+    """What eac learns by importing the dataset's code. Its dataset.yml covers the rest.
+    """
 
-    #: JSON Schema of the runner's --args.
-    args_schema: NotRequired[Any]
-    #: Offline: every case.
+    #: Every case. Offline only.
     cases: NotRequired[list[Case]]
-    #: JSON Schema of each judge's --judge-args, by judge name, for the judges that take
-    #: any.
-    judge_args_schemas: NotRequired[dict[str, Any]]
 
 
 class Error(TypedDict):
@@ -190,16 +195,16 @@ class Error(TypedDict):
 
 
 class JudgeRef(TypedDict):
-    """A judge named in a dataset.yml or in eac.yml's online.judges."""
+    """A judge named in a dataset.yml's online.judges."""
 
-    #: The name --judge and --judge-args use. Its scores keep the judge's own name.
+    #: The name --judge and --judge-args use. Scores still carry the judge's own name.
     name: str
     #: A Judge class, built with no arguments, or a configured instance.
     path: str
 
 
 class Metrics(TypedDict):
-    """LLM usage for one case, reported by the runner or derived from its trace."""
+    """LLM usage: tokens, calls, time and cost."""
 
     cache_read_tokens: NotRequired[float]
     cache_write_tokens: NotRequired[float]
@@ -213,28 +218,31 @@ class Metrics(TypedDict):
     total_tokens: NotRequired[float]
 
 
-class OnlineFetchParams(TypedDict):
+class OnlineCollectParams(TypedDict):
     args: NotRequired[dict[str, Any]]
     dataset: DatasetRef
     limit: int
-    #: RFC 3339. Only records in [since, until) are returned.
+    #: RFC 3339. Return runs from since up to, but not including, until.
     since: str
     until: str
 
 
-class OnlineFetchResult(TypedDict):
-    records: NotRequired[list[Record]]
+class OnlineCollectResult(TypedDict):
+    #: One case per production run, each with its `output` and, if it has one, its
+    #: `conversation_id`.
+    cases: NotRequired[list[Case]]
 
 
 class OnlineJudgeParams(TypedDict):
     agent: NotRequired[str | None]
+    #: A collected case, with its `output` and `conversation_id`.
+    case: Case
     dataset: DatasetRef
     #: --judge-args, by judge name.
     judge_args: NotRequired[dict[str, Any]]
-    #: The judges picked, by the names their YAML gives them.
+    #: The judges picked, by their YAML names.
     judges: list[str]
-    record: Record
-    #: As in case.judge. The record's conversation_id identifies its trace.
+    #: As in case.judge. The case's conversation_id identifies the trace.
     trace: NotRequired[Any]
 
 
@@ -242,16 +250,6 @@ class Ready(TypedDict):
     """The first line a worker sends."""
 
     protocol: Literal[1]
-
-
-class Record(TypedDict):
-    """One thing the system already did, observed in production."""
-
-    #: Identifies the production run's agent trace, for judges to fetch.
-    conversation_id: NotRequired[str | None]
-    id: str
-    input: NotRequired[dict[str, Any] | None]
-    output: NotRequired[dict[str, Any] | None]
 
 
 class Request(TypedDict):
@@ -267,27 +265,29 @@ class Response(TypedDict):
 
 
 class Score(TypedDict):
-    """A score from 0 to 1. A null score is diagnostic and doesn't affect the verdict.
+    """A judge's score from 0 to 1. A null score is recorded but doesn't count toward
+    pass or fail.
     """
 
+    #: Why the judge gave this score.
     explanation: NotRequired[str | None]
-    label: NotRequired[str | None]
-    #: What an LLM judge spent producing this score.
+    #: The judge's own LLM usage.
     llm_judge_metrics: NotRequired[Metrics | None]
+    #: Anything else the judge recorded.
     metadata: NotRequired[dict[str, Any] | None]
+    #: The judge's name.
     name: str
     score: NotRequired[float | None]
 
 
 class Seed(TypedDict):
-    """A fixture. `key` is a content hash, and seeds with the same key are set up once
-    and shared.
+    """A fixture. Seeds with the same `key`, a content hash, are set up once and shared.
     """
 
-    #: Cached seeds are reused across runs while their key matches. Uncached ones are
-    #: torn down after the run, e.g. because the agent mutates them.
+    #: Whether to reuse the seed across runs while its key matches. Turn it off for
+    #: seeds the agent changes, so they're torn down after each run.
     cache: NotRequired[bool]
-    #: What setting it up or tearing it down needs, its children's included.
+    #: The credentials setting it up or tearing it down needs, including its children's.
     credentials: NotRequired[list[Credential]]
     key: str
     name: str
@@ -305,7 +305,7 @@ class SeedSetupResult(TypedDict):
 
 
 class SeedTeardownParams(TypedDict):
-    """A cached seed is also removed from its own cache, before it's torn down."""
+    """A cached seed is also removed from its own cache before it's torn down."""
 
     dataset: DatasetRef
     handle: Handle

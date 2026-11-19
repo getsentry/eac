@@ -32,10 +32,26 @@ jobs:
       - name: Update Rust
         run: |
           rustup update stable --no-self-update && rustup default stable
-          rustup component add clippy
+          rustup component add clippy rustfmt
 
       - name: Lint
         run: make lint
+
+  generate:
+    name: make generate-check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Update Rust
+        run: rustup update stable --no-self-update && rustup default stable
+
+      # Other repos read schemas/, and the SDKs' types come from the protocol's
+      # schema, so both must match the Rust types.
+      # No Python setup: the script needs only the image's python3.
+      - name: Check generated files
+        run: make generate-check
 
   version:
     name: make version-check

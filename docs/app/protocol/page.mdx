@@ -14,7 +14,7 @@ eac starts a worker process for your language and talks to it with JSON, one mes
 - When eac closes fd 3, the worker should exit.
 
 ```json
-{"id": 1, "method": "case.execute", "params": {}}
+{"id": 1, "method": "case.run", "params": {}}
 {"id": 1, "result": {"output": {}}}
 ```
 
@@ -25,13 +25,13 @@ eac starts a worker process for your language and talks to it with JSON, one mes
   widths={[200, 'auto']}
   rows={[
     ['`discover`', "Load a dataset and list its cases."],
-    ['`args.validate`', 'Check args before anything runs.'],
+    ['`args.validate`', 'Report the credentials a run needs, before anything runs.'],
     ['`seed.setup`', 'Set up a fixture.'],
     ['`seed.teardown`', 'Clean up a fixture.'],
-    ['`case.execute`', 'Run one case.'],
+    ['`case.run`', 'Run one case.'],
     ['`case.judge`', "Score one case's output."],
-    ['`online.fetch`', 'Fetch production records.'],
-    ['`online.judge`', 'Score one production record.'],
+    ['`online.collect`', 'Collect production runs as cases.'],
+    ['`online.judge`', 'Score one collected case.'],
     ['`credentials.check`', 'Report which credentials are ready.'],
     ['`credentials.login`', 'Log in to a credential.'],
   ]}

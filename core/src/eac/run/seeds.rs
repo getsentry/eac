@@ -7,7 +7,7 @@ use std::path::Path;
 use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
-use super::dir::{read_json, write_json};
+use super::dir::{read_json_or_default, write_json};
 use crate::schema::{nullable, DatasetRef, Handle, Seed};
 
 /// Keyed by seed_id, so cases needing the same fixture share one entry.
@@ -42,11 +42,7 @@ pub fn seed_id(runtime: &str, seed: &Seed) -> String {
 const SEED_CACHE: &str = "seed-cache.json";
 
 pub fn read_seed_cache(artifacts: &Path) -> Result<Seeds> {
-    let path = artifacts.join(SEED_CACHE);
-    if !path.exists() {
-        return Ok(Seeds::default());
-    }
-    read_json(&path)
+    read_json_or_default(&artifacts.join(SEED_CACHE))
 }
 
 pub fn write_seed_cache(artifacts: &Path, seeds: &Seeds) -> Result<()> {

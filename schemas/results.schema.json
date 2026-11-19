@@ -1,0 +1,326 @@
+{
+  "$defs": {
+    "CaseResult": {
+      "description": "One case: what the runner returned and how the judges scored it.",
+      "properties": {
+        "attributes": {
+          "description": "The output's `attributes` object, plus the case's `splits`.",
+          "type": "object"
+        },
+        "conversation_id": {
+          "description": "The agent conversation, for looking up its trace.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "duration_seconds": {
+          "description": "How long the runner took. 0 for online runs.",
+          "type": "number"
+        },
+        "end_time": {
+          "description": "When the runner finished. Null for online runs.",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "error": {
+          "description": "Why the case errored.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "expected_output": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "input": {
+          "type": "object"
+        },
+        "name": {
+          "type": "string"
+        },
+        "otel_metrics": {
+          "$ref": "#/$defs/Metrics",
+          "description": "The case's LLM usage, taken from its agent trace when a judge fetched one."
+        },
+        "output": {
+          "description": "Null if the runner failed.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "scores": {
+          "items": {
+            "$ref": "#/$defs/Score"
+          },
+          "type": "array"
+        },
+        "start_time": {
+          "description": "When the runner started. Null for online runs.",
+          "format": "date-time",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "status": {
+          "$ref": "#/$defs/Status"
+        }
+      },
+      "required": [
+        "name",
+        "status",
+        "input",
+        "output",
+        "expected_output",
+        "error",
+        "scores",
+        "otel_metrics",
+        "conversation_id",
+        "attributes",
+        "start_time",
+        "end_time",
+        "duration_seconds"
+      ],
+      "type": "object"
+    },
+    "Metrics": {
+      "description": "LLM usage: tokens, calls, time and cost.",
+      "properties": {
+        "cache_read_tokens": {
+          "type": "number"
+        },
+        "cache_write_tokens": {
+          "type": "number"
+        },
+        "cost_usd": {
+          "type": "number"
+        },
+        "input_tokens": {
+          "type": "number"
+        },
+        "llm_calls": {
+          "type": "integer"
+        },
+        "llm_duration_seconds": {
+          "type": "number"
+        },
+        "output_tokens": {
+          "type": "number"
+        },
+        "reasoning_tokens": {
+          "type": "number"
+        },
+        "tool_calls": {
+          "type": "integer"
+        },
+        "total_tokens": {
+          "type": "number"
+        }
+      },
+      "required": [
+        "input_tokens",
+        "output_tokens",
+        "total_tokens",
+        "cache_read_tokens",
+        "cache_write_tokens",
+        "reasoning_tokens",
+        "llm_duration_seconds",
+        "llm_calls",
+        "tool_calls",
+        "cost_usd"
+      ],
+      "type": "object"
+    },
+    "Score": {
+      "description": "A judge's score from 0 to 1. A null score is recorded but doesn't count toward pass or fail.",
+      "properties": {
+        "explanation": {
+          "description": "Why the judge gave this score.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "llm_judge_metrics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Metrics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The judge's own LLM usage."
+        },
+        "metadata": {
+          "description": "Anything else the judge recorded.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "The judge's name.",
+          "type": "string"
+        },
+        "score": {
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "score"
+      ],
+      "type": "object"
+    },
+    "Source": {
+      "description": "The commit, pull request and CI job a run came from.",
+      "properties": {
+        "actor": {
+          "description": "Who started the run.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "base_sha": {
+          "description": "The pull request's base commit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "branch": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "commit_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pr_author": {
+          "description": "The pull request author's GitHub login.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pr_number": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "pr_url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "run_url": {
+          "description": "The GitHub Actions run.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "sha": {
+          "description": "The commit tested. For a pull request, its head commit.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trigger": {
+          "$ref": "#/$defs/Trigger"
+        }
+      },
+      "required": [
+        "trigger"
+      ],
+      "type": "object"
+    },
+    "Status": {
+      "description": "`passed` when every score is 1, `failed` when any is lower, `error` when the runner or a judge failed, and `skipped` when there are no scores. Null scores don't count.",
+      "enum": [
+        "passed",
+        "failed",
+        "error",
+        "skipped"
+      ],
+      "type": "string"
+    },
+    "Trigger": {
+      "description": "What started the run: the workflow's event on GitHub Actions, `ci` on other CI services, and `local` outside CI.",
+      "enum": [
+        "local",
+        "ci",
+        "pull_request",
+        "push",
+        "workflow_dispatch",
+        "schedule"
+      ],
+      "type": "string"
+    }
+  },
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "description": "The results of judging one dataset in one run, saved as results/<dataset>.json in the run's directory.",
+  "properties": {
+    "cases": {
+      "description": "Every case judged, in the dataset's order.",
+      "items": {
+        "$ref": "#/$defs/CaseResult"
+      },
+      "type": "array"
+    },
+    "created_at": {
+      "description": "When the run started.",
+      "format": "date-time",
+      "type": "string"
+    },
+    "dataset_name": {
+      "type": "string"
+    },
+    "duration_seconds": {
+      "description": "How long judging the dataset took.",
+      "type": "number"
+    },
+    "metadata": {
+      "description": "What sets this run apart from others of the same dataset, like the variant, args and --meta values.",
+      "type": "object"
+    },
+    "schema_version": {
+      "const": 2,
+      "description": "The version of this format. Changes that could break a reader bump it."
+    },
+    "source": {
+      "$ref": "#/$defs/Source"
+    }
+  },
+  "required": [
+    "schema_version",
+    "dataset_name",
+    "created_at",
+    "cases",
+    "duration_seconds",
+    "metadata",
+    "source"
+  ],
+  "title": "eac results",
+  "type": "object"
+}

@@ -1,46 +1,37 @@
+//! `eac online`: score what the system already did in production.
+
 use anyhow::{bail, Context, Result};
 use chrono::{DateTime, SecondsFormat, Utc};
 
-use super::runs::{check_judge_args, judge_run, new_manifest, open_run};
-use crate::cli::{
-    Concurrency, JudgeArgs, JudgedRunArgs, Project, RunArgs, RunRef, Scope, WindowArgs,
-};
-use crate::eac::{report, Dataset, Discovered, Engine, Manifest, Phase, Run, Window};
+use super::runs::{check_judge_args, create_run, judge_run, open_run};
+use crate::cli::{OnlineCollectArgs, OnlineJudgeArgs, OnlineRunArgs, RunFlags, Scope, WindowFlags};
+use crate::eac::{Dataset, Engine, Manifest, Phase, Run, Window};
+use crate::report::{self, join_or_none};
 use crate::schema::{Mode, Object};
 
-/// Collects production records from the window into a new run, printing its
+/// Collects production runs from the window into a new run, printing its
 /// id on stdout so CI can pass it to `eac online judge`.
-pub fn online_collect(scope: &Scope, window: &WindowArgs, run_args: &RunArgs) -> Result<()> {
-    let window = parse_window(window)?;
-    let mut engine = scope.project.engine()?;
-    let found = scope.discover_online(&mut engine)?;
-    let mut datasets = online_datasets(&found)?;
-    let args = run_args.args.clone().unwrap_or_default();
-    for d in &mut datasets {
-        engine.validate_args(d, Mode::Online, &args)?;
-    }
+pub fn collect(a: &OnlineCollectArgs) -> Result<()> {
+    let window = parse_window(&a.window)?;
+    let mut engine = a.scope.project.engine()?;
+    let mut datasets = online_datasets(&mut engine, &a.scope)?;
+    validate_args(&mut engine, &mut datasets, &a.run_flags)?;
     engine.check_credentials(&datasets, &[Phase::Collect])?;
-    let (run, _) = collect_run(&mut engine, datasets, window, run_args)?;
+    let (run, _) = collect_run(&mut engine, datasets, window, &a.run_flags)?;
     info!("run {}", run.id);
     println!("{}", run.id);
     Ok(())
 }
 
-/// Scores a collected run's records with the judges picked, or else the ones
+/// Scores a collected run's cases with the judges picked, or else the ones
 /// it was last judged with. Online runs report each judge's mean and never
 /// fail.
-pub fn online_judge(
-    project: &Project,
-    run_ref: &RunRef,
-    judges: &[String],
-    judge_args: &JudgeArgs,
-    concurrency: &Concurrency,
-) -> Result<()> {
-    let mut engine = project.engine()?;
-    engine.set_concurrency(concurrency.concurrency);
-    let (run, mut m) = open_run(&engine, run_ref, Mode::Online, "judge")?;
-    // Every dataset in an online run is judged with the same judges.
-    let (judges, args) = if judges.is_empty() {
+pub fn judge(a: &OnlineJudgeArgs) -> Result<()> {
+    let mut engine = a.project.engine()?;
+    engine.set_concurrency(a.concurrency);
+    let (run, mut m) = open_run(&engine, &a.run, Mode::Online, "judge")?;
+    let (judges, judge_args) = if a.judges.is_empty() {
+        // Every dataset in an online run is judged with the same judges.
         let (last, last_args) = (m.datasets.first())
             .map(|d| (d.judges.clone(), d.judge_args.clone()))
             .unwrap_or_default();
@@ -50,15 +41,14 @@ pub fn online_judge(
                 run.id
             );
         }
-        (last, judge_args.judge_args.clone().unwrap_or(last_args))
+        (last, a.judge_args.clone().unwrap_or(last_args))
     } else {
-        let args = judge_args.judge_args.clone().unwrap_or_default();
-        (judges.to_vec(), args)
+        (a.judges.clone(), a.judge_args.clone().unwrap_or_default())
     };
-    pick_judges(&mut m.datasets, &judges, &args)?;
+    pick_judges(&mut m.datasets, &judges, &judge_args)?;
     for d in &mut m.datasets {
         let args = d.args.clone();
-        engine.validate_args(d, Mode::Online, &args)?;
+        engine.validate_args(d, &args)?;
     }
     // Recorded, so results and a later re-judge use these judges.
     run.write_manifest(&m)?;
@@ -67,44 +57,33 @@ pub fn online_judge(
     Ok(())
 }
 
-/// Collects production records from the window and judges them, checking the
+/// Collects production runs from the window and judges them, checking the
 /// judges before fetching anything.
-pub fn online_run(
-    scope: &Scope,
-    judges: &[String],
-    window: &WindowArgs,
-    run_args: &JudgedRunArgs,
-    concurrency: &Concurrency,
-) -> Result<()> {
-    let window = parse_window(window)?;
-    if judges.is_empty() {
+pub fn run(a: &OnlineRunArgs) -> Result<()> {
+    let window = parse_window(&a.window)?;
+    if a.judges.is_empty() {
         bail!("--judge is required; 'eac list' shows each dataset's online judges");
     }
-    let mut engine = scope.project.engine()?;
-    engine.set_concurrency(concurrency.concurrency);
-    let found = scope.discover_online(&mut engine)?;
-    let mut datasets = online_datasets(&found)?;
-    let judge_args = run_args.judge.judge_args.clone().unwrap_or_default();
-    pick_judges(&mut datasets, judges, &judge_args)?;
-    let args = run_args.run.args.clone().unwrap_or_default();
-    for d in &mut datasets {
-        engine.validate_args(d, Mode::Online, &args)?;
-    }
+    let mut engine = a.scope.project.engine()?;
+    engine.set_concurrency(a.concurrency);
+    let mut datasets = online_datasets(&mut engine, &a.scope)?;
+    pick_judges(&mut datasets, &a.judges, &a.judge_args.clone().unwrap_or_default())?;
+    validate_args(&mut engine, &mut datasets, &a.run_flags)?;
     engine.check_credentials(&datasets, &[Phase::Collect, Phase::Judge])?;
-    let (run, m) = collect_run(&mut engine, datasets, window, &run_args.run)?;
+    let (run, m) = collect_run(&mut engine, datasets, window, &a.run_flags)?;
     judge_run(&mut engine, &run, &m)?;
     Ok(())
 }
 
 /// The window the flags give, ending now unless --window-end says otherwise.
-fn parse_window(window: &WindowArgs) -> Result<Window> {
-    if window.since.is_zero() {
+fn parse_window(flags: &WindowFlags) -> Result<Window> {
+    if flags.since.is_zero() {
         bail!("--since must be positive, e.g. 30m, 1h, 24h");
     }
-    if window.limit < 1 {
-        bail!("--limit must be at least 1, got {}", window.limit);
+    if flags.limit < 1 {
+        bail!("--limit must be at least 1, got {}", flags.limit);
     }
-    let end = match &window.window_end {
+    let end = match &flags.window_end {
         Some(time) => DateTime::parse_from_rfc3339(time)
             .with_context(|| {
                 format!("--window-end {time:?} isn't an RFC 3339 time, e.g. 2026-10-31T12:00:00Z")
@@ -112,32 +91,33 @@ fn parse_window(window: &WindowArgs) -> Result<Window> {
             .with_timezone(&Utc),
         None => Utc::now(),
     };
-    let start = chrono::Duration::from_std(window.since)
-        .ok()
+    let start = (chrono::Duration::from_std(flags.since).ok())
         .and_then(|d| end.checked_sub_signed(d))
         .context("--since is too far back")?;
     let rfc3339 = |t: DateTime<Utc>| t.to_rfc3339_opts(SecondsFormat::Secs, true);
-    Ok(Window {
-        since: rfc3339(start),
-        until: rfc3339(end),
-        limit: window.limit as usize,
-    })
+    Ok(Window { since: rfc3339(start), until: rfc3339(end), limit: flags.limit as usize })
 }
 
-/// The found datasets that run online, as a new run's datasets.
-fn online_datasets(found: &[Discovered]) -> Result<Vec<Dataset>> {
-    let mut datasets = Vec::new();
-    for d in found {
-        if d.online.is_none() {
-            detail!("{} has no online runner, skipping", d.name);
-            continue;
-        }
-        datasets.push(d.to_dataset(Mode::Online, vec![]));
-    }
-    if datasets.is_empty() {
+/// The selected datasets that run online, as a new run's datasets.
+fn online_datasets(engine: &mut Engine, scope: &Scope) -> Result<Vec<Dataset>> {
+    let found = scope.discover(engine, Some(Mode::Online))?;
+    if found.is_empty() {
         bail!("no selected dataset has an online runner");
     }
-    Ok(datasets)
+    Ok(found.iter().map(|d| d.to_dataset(Mode::Online, vec![])).collect())
+}
+
+/// Has each dataset's SDK check --args, filling in their defaults.
+fn validate_args(
+    engine: &mut Engine,
+    datasets: &mut [Dataset],
+    run_flags: &RunFlags,
+) -> Result<()> {
+    let args = run_flags.args.clone().unwrap_or_default();
+    for d in datasets {
+        engine.validate_args(d, &args)?;
+    }
+    Ok(())
 }
 
 /// Sets the judges every dataset scores with, once each, after checking that
@@ -152,16 +132,14 @@ fn pick_judges(datasets: &mut [Dataset], judges: &[String], judge_args: &Object)
     check_judge_args(judge_args, &picked)?;
     for d in datasets {
         let available: Vec<&str> = d.code.judges.iter().map(|j| j.name.as_str()).collect();
-        let unknown: Vec<&str> = (picked.iter())
-            .map(String::as_str)
-            .filter(|j| !available.contains(j))
-            .collect();
+        let unknown: Vec<&str> =
+            picked.iter().map(String::as_str).filter(|j| !available.contains(j)).collect();
         if !unknown.is_empty() {
             bail!(
                 "dataset {} has no online judge {}; available: {}",
                 d.name,
                 unknown.join(", "),
-                available.join(", ")
+                join_or_none(available)
             );
         }
         d.judges = picked.clone();
@@ -170,29 +148,25 @@ fn pick_judges(datasets: &mut [Dataset], judges: &[String], judge_args: &Object)
     Ok(())
 }
 
-/// Fetches each dataset's records in the window into a new run.
+/// Collects each dataset's production runs in the window into a new run.
 fn collect_run(
     engine: &mut Engine,
     mut datasets: Vec<Dataset>,
     window: Window,
-    run_args: &RunArgs,
+    run_flags: &RunFlags,
 ) -> Result<(Run, Manifest)> {
     report::phase("collect");
-    detail!(
-        "{} -> {}, up to {} per dataset",
-        window.since,
-        window.until,
-        window.limit
-    );
-    let outputs = engine.fetch(&mut datasets, &window)?;
-    let run = Run::create(&engine.config().artifacts)?;
+    detail!("{} -> {}, up to {} per dataset", window.since, window.until, window.limit);
+    let outputs = engine.collect_online(&mut datasets, &window)?;
     let m = Manifest {
         online: true,
         window: Some(window),
+        variant: run_flags.variant.clone(),
+        metadata: run_flags.meta.iter().cloned().collect(),
         datasets,
-        ..new_manifest(engine, &run, run_args)
+        ..Default::default()
     };
-    run.write_manifest(&m)?;
+    let (run, m) = create_run(engine, m)?;
     for out in &outputs {
         run.write_output(out)?;
     }

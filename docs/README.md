@@ -13,6 +13,12 @@ pnpm typecheck  # TypeScript
 CI runs `pnpm lint` and `pnpm typecheck` on pull requests that change
 `docs/` (`.github/workflows/docs.yml`).
 
+## Landing page
+
+`/` is a full-width landing page (`app/page.tsx`, `components/landing.tsx`) with
+a short quick start and links into the docs, which start at `/introduction`.
+`components/docsShell.tsx` leaves out the sidebar on it.
+
 ## Adding a page
 
 1. Create `app/<slug>/page.mdx`, starting with `export const metadata = {title: '...'}`.

@@ -40,8 +40,8 @@ pub fn document() -> Value {
         "Scores a recorded output with the case's judges, or with the judges in params if any are named. \
          Without a saved trace, the judges may fetch one.",
     );
-    m.add::<OnlineCollectParams, OnlineCollectResult>(
-        "online.collect",
+    m.add::<OnlineExecuteParams, OnlineExecuteResult>(
+        "online.execute",
         "Returns at most limit production runs from the window, as cases with their outputs.",
     );
     m.add::<OnlineJudgeParams, CaseJudgeResult>(

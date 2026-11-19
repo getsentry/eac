@@ -13,5 +13,5 @@ class Runner(ABC):
     #: per distinct args, before calling it. Checking them is up to you.
     args: dict[str, Any] = {}
 
-    #: What the runner needs. eac checks them before the collect phase.
+    #: What the runner needs. eac checks them before the execute phase.
     credentials: Sequence[Credential] = ()

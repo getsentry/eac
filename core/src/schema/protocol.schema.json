@@ -482,7 +482,7 @@
       ],
       "type": "string"
     },
-    "OnlineCollectParams": {
+    "OnlineExecuteParams": {
       "properties": {
         "args": {
           "type": "object"
@@ -509,7 +509,7 @@
       ],
       "type": "object"
     },
-    "OnlineCollectResult": {
+    "OnlineExecuteResult": {
       "properties": {
         "cases": {
           "description": "One case per production run, each with its `output` and, if it has one, its `conversation_id`.",
@@ -835,15 +835,15 @@
           ],
           "type": "object"
         },
-        "online.collect": {
+        "online.execute": {
           "additionalProperties": false,
           "description": "Returns at most limit production runs from the window, as cases with their outputs.",
           "properties": {
             "params": {
-              "$ref": "#/$defs/OnlineCollectParams"
+              "$ref": "#/$defs/OnlineExecuteParams"
             },
             "result": {
-              "$ref": "#/$defs/OnlineCollectResult"
+              "$ref": "#/$defs/OnlineExecuteResult"
             }
           },
           "required": [
@@ -909,7 +909,7 @@
         "credentials.check",
         "credentials.login",
         "discover",
-        "online.collect",
+        "online.execute",
         "online.judge",
         "seed.setup",
         "seed.teardown"

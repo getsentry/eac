@@ -8,14 +8,14 @@ use super::seed::handles_for;
 use crate::eac::{Dataset, Engine, Manifest, Output, Run, Seeds, Window};
 use crate::report::first_line;
 use crate::schema::{
-    Case, CaseRunParams, CaseRunResult, Handle, OnlineCollectParams, OnlineCollectResult,
+    Case, CaseRunParams, CaseRunResult, Handle, OnlineExecuteParams, OnlineExecuteResult,
 };
 use crate::worker::{each, Interrupted, Worker};
 
 impl Engine {
     /// Runs the system under test on each case and records its raw output,
     /// up to the dataset's concurrency at a time.
-    pub fn collect(&mut self, run: &Run, m: &Manifest, seeds: &Seeds) -> Result<()> {
+    pub fn execute(&mut self, run: &Run, m: &Manifest, seeds: &Seeds) -> Result<()> {
         for d in &m.datasets {
             let n = self.concurrency(d);
             let jobs = d.cases.iter().map(|c| Ok((c, handles_for(seeds, d, c, true)?)));
@@ -28,23 +28,23 @@ impl Engine {
 
     /// Collects each dataset's production runs in window as its cases, and
     /// returns their outputs, so an online run is judged like any other.
-    pub fn collect_online(
+    pub fn execute_online(
         &mut self,
         datasets: &mut [Dataset],
         window: &Window,
     ) -> Result<Vec<Output>> {
         let mut outputs = Vec::new();
         for d in datasets {
-            let params = OnlineCollectParams {
+            let params = OnlineExecuteParams {
                 dataset: &d.code,
                 since: &window.since,
                 until: &window.until,
                 limit: window.limit,
                 args: &d.args,
             };
-            let res: OnlineCollectResult = self
-                .call(&d.runtime, "online.collect", params)
-                .with_context(|| format!("collecting {}", d.name))?;
+            let res: OnlineExecuteResult = self
+                .call(&d.runtime, "online.execute", params)
+                .with_context(|| format!("executing {}", d.name))?;
             info!("{:<24} {} cases", d.name, res.cases.len());
 
             for c in res.cases {

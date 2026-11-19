@@ -201,7 +201,7 @@ fn phases_run_separately() {
     let seeded = p.eac(&["offline", "seed", "--case", "wrong"]);
     seeded.code(0);
     let id = seeded.stdout.trim().to_string();
-    p.eac(&["offline", "collect", "--run", &id]).code(0);
+    p.eac(&["offline", "execute", "--run", &id]).code(0);
     let judged = p.eac(&["offline", "judge"]);
     judged.code(1);
     assert_eq!(judged.stdout.trim(), id, "judge prints the id of the run it judged");
@@ -533,11 +533,11 @@ fn online_run_fetches_the_window_with_judge_args() {
 }
 
 #[test]
-fn online_runs_can_collect_then_judge() {
+fn online_runs_can_execute_then_judge() {
     let p = Project::new(&base());
-    let collected = p.eac(&["online", "collect", "--limit", "5"]);
-    collected.code(0);
-    let id = collected.stdout.trim().to_string();
+    let executed = p.eac(&["online", "execute", "--limit", "5"]);
+    executed.code(0);
+    let id = executed.stdout.trim().to_string();
     assert_eq!(p.events("collect").len(), 1);
     assert!(p.events("online_judge").is_empty());
 
@@ -559,9 +559,9 @@ fn online_runs_can_collect_then_judge() {
     p.eac(&["offline", "judge", "--run", &id])
         .code(2)
         .says("is an online run, and 'eac offline judge' only works on offline runs");
-    p.eac(&["offline", "collect", "--run", &id])
+    p.eac(&["offline", "execute", "--run", &id])
         .code(2)
-        .says("'eac offline collect' only works on offline runs");
+        .says("'eac offline execute' only works on offline runs");
 }
 
 #[test]
@@ -619,15 +619,15 @@ fn credentials_are_checked_before_the_phases_that_need_them() {
     let checks = p.events("credentials_check");
     assert_eq!(checks[0]["names"], json!(["token_a", "token_b"]));
 
-    // Seeding needs only the seeds' credentials, and collecting the runner's.
+    // Seeding needs only the seeds' credentials, and executing the runner's.
     p.write(".env", "TOKEN_A=good\n");
     let seeded = p.eac(&["offline", "seed", "--split", "smoke"]);
     seeded.code(0).says("✓ token_a");
     let id = seeded.stdout.trim().to_string();
-    p.eac(&["offline", "collect", "--run", &id]).code(2).says("token_b: missing or invalid");
+    p.eac(&["offline", "execute", "--run", &id]).code(2).says("token_b: missing or invalid");
     assert!(p.events("run").is_empty());
     p.write(".env", "TOKEN_A=good\nTOKEN_B=good\n");
-    p.eac(&["offline", "collect", "--run", &id]).code(0);
+    p.eac(&["offline", "execute", "--run", &id]).code(0);
 }
 
 #[test]

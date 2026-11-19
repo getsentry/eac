@@ -16,7 +16,7 @@ Workers handle one thing at a time, so you never have to think about thread safe
 
 Every run gets its own folder, and each phase reads the previous phase's output from there. So you can:
 
-- Seed in one CI job and collect in another.
+- Seed in one CI job and execute in another.
 - Re-judge an old run after tweaking a judge.
 - Point your own scripts at the folder to upload results.
 
@@ -25,12 +25,12 @@ An offline run has three phases:
 <PhaseFlow
   phases={[
     {title: 'Seed', command: 'eac offline seed', description: 'Pick the cases and set up their fixtures.', writes: 'seeds.json'},
-    {title: 'Collect', command: 'eac offline collect', description: 'Call your runner on each case.', writes: 'outputs/'},
+    {title: 'Execute', command: 'eac offline execute', description: 'Call your runner on each case.', writes: 'outputs/'},
     {title: 'Judge', command: 'eac offline judge', description: 'Score each output and write a summary.', writes: 'scores/, summary.json'},
   ]}
 />
 
-`eac offline run` does all three in one go. Online runs skip seeding: they **collect** production runs as cases and **judge** them.
+`eac offline run` does all three in one go. Online runs skip seeding: they **execute**, collecting production runs as cases, and **judge** them.
 
 ## Passing and failing
 

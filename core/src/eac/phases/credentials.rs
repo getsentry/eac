@@ -15,11 +15,11 @@ use crate::worker::{check_interrupted, Interrupted, Worker};
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub enum Phase {
     Seed,
-    Collect,
+    Execute,
     Judge,
 }
 
-pub const ALL_PHASES: &[Phase] = &[Phase::Seed, Phase::Collect, Phase::Judge];
+pub const ALL_PHASES: &[Phase] = &[Phase::Seed, Phase::Execute, Phase::Judge];
 
 /// A credential to check, with the runtime whose SDK checks it.
 type Needed = (String, Credential);
@@ -191,7 +191,7 @@ fn needed(datasets: &[Dataset], phases: &[Phase]) -> Vec<Needed> {
             let seeds = d.cases.iter().flat_map(|c| &c.seeds);
             add(&mut needed, &d.runtime, seeds.flat_map(|s| &s.credentials));
         }
-        if phases.contains(&Phase::Collect) {
+        if phases.contains(&Phase::Execute) {
             add(&mut needed, &d.runtime, &d.runner_credentials);
         }
         if phases.contains(&Phase::Judge) {

@@ -5,7 +5,7 @@ use std::slice;
 
 use anyhow::{bail, Context, Result};
 
-use super::runs::{check_judge_args, create_run, seed_collect_judge};
+use super::runs::{check_judge_args, create_run, seed_execute_judge};
 use crate::cli::CompareArgs;
 use crate::eac::{select, ArmRef, Comparison, Dataset, Discovered, Engine, Manifest, ALL_PHASES};
 use crate::report::{self, join_or_none};
@@ -115,7 +115,7 @@ fn compare_dataset(
         let (run, m) = create_run(engine, m)?;
         report::phase(&format!("arm {arm}"));
         info!("run {}", run.id);
-        let summary = seed_collect_judge(engine, &run, &m, a.keep_seeds)?;
+        let summary = seed_execute_judge(engine, &run, &m, a.keep_seeds)?;
         rows.push((arm, run.id, summary));
     }
     report::print_comparison(&format!("compare {label}"), &rows);

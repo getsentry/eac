@@ -56,11 +56,11 @@ pub enum SchemaKind {
 pub enum Offline {
     /// Set up fixtures -> seeds.json, printing the new run's id
     Seed(SeedArgs),
-    /// Collect outputs by running the system under test on a seeded run -> outputs/
-    Collect(PhaseArgs),
+    /// Execute a seeded run by running the system under test on each case -> outputs/
+    Execute(PhaseArgs),
     /// Score recorded outputs -> scores/, results/, summary.json
     Judge(PhaseArgs),
-    /// Seed, collect and judge in one go
+    /// Seed, execute and judge in one go
     Run(RunArgs),
     /// Run a dataset comparison, one run per arm with shared seeds
     Compare(CompareArgs),
@@ -73,10 +73,10 @@ pub enum Offline {
 #[derive(Subcommand)]
 pub enum Online {
     /// Collect production runs from a window as cases -> outputs/, printing the new run's id
-    Collect(OnlineCollectArgs),
+    Execute(OnlineExecuteArgs),
     /// Score a collected run's cases with --judge -> scores/, results/, summary.json
     Judge(OnlineJudgeArgs),
-    /// Collect and judge in one go
+    /// Execute and judge in one go
     Run(OnlineRunArgs),
 }
 
@@ -188,7 +188,7 @@ pub struct PruneArgs {
 }
 
 #[derive(Args)]
-pub struct OnlineCollectArgs {
+pub struct OnlineExecuteArgs {
     #[command(flatten)]
     pub scope: Scope,
     #[command(flatten)]

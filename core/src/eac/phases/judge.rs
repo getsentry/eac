@@ -34,7 +34,7 @@ impl Engine {
             let jobs = d.cases.iter().map(|c| {
                 let out = run.read_output(&d.name, &c.name).map_err(|_| {
                     anyhow!(
-                        "no recorded output for {}/{}: run 'eac offline collect' first",
+                        "no recorded output for {}/{}: run 'eac offline execute' first",
                         d.name,
                         c.name
                     )

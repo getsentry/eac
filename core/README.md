@@ -20,7 +20,7 @@ The CLI drives every run, but your code runs in separate SDK processes. The CLI 
 ┌────────────────────────┐                ┌──────────────────────────────────┐
 │        eac CLI         │ ── requests ─► │ workers   python -m eac.worker   │
 │                        │ ◄─ responses ─ │ your runners, judges and seeds   │
-│ seed → collect → judge │                └──────────────────────────────────┘
+│ seed → execute → judge │                └──────────────────────────────────┘
 └────────────┬───────────┘
              │ each phase's results
              ▼
@@ -65,7 +65,7 @@ Offline evals run evals on cases you wrote, in three phases:
 
 ```
 eac offline seed       pick the cases, create a run, set up its seeds                 -> seeds.json
-eac offline collect    run the system under test on each case & collect results       -> outputs/
+eac offline execute    run the system under test on each case & save its output       -> outputs/
 eac offline judge      score each output                                              -> scores/ traces/ results/ summary.json
 ```
 
@@ -73,7 +73,7 @@ eac offline judge      score each output                                        
 
 Picks the cases, creates the run and sets up each case's seeds (fixtures like a project or a database). Cases that share a seed share one setup, and cached seeds are reused from earlier runs, or loaded from the seed's own cache. The run id is printed to stdout so CI can pass it to the later phases.
 
-**Collect**
+**Execute**
 
 Sends each case to a worker along with its seeds and a conversation id for tagging the agent's run. The worker calls the dataset's runner and eac saves whatever it returns as the case's output.
 
@@ -88,11 +88,11 @@ Runs the case's judges on its output, and saves the scores, results and a summar
 Online evals judge what your system already did in production. There are no seeds, so there are only two phases:
 
 ```
-eac online collect     collect production runs from a time window as cases            -> outputs/
+eac online execute     collect production runs from a time window as cases            -> outputs/
 eac online judge       score each case with the picked judges                         -> scores/ traces/ results/ summary.json
 ```
 
-**Collect**
+**Execute**
 
 Asks each dataset's online runner for the production runs in a time window (`--since`, `--window-end`, `--limit`), as cases with their outputs, and saves each output.
 

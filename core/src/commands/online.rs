@@ -4,20 +4,20 @@ use anyhow::{bail, Context, Result};
 use chrono::{DateTime, SecondsFormat, Utc};
 
 use super::runs::{check_judge_args, create_run, judge_run, open_run};
-use crate::cli::{OnlineCollectArgs, OnlineJudgeArgs, OnlineRunArgs, RunFlags, Scope, WindowFlags};
+use crate::cli::{OnlineExecuteArgs, OnlineJudgeArgs, OnlineRunArgs, RunFlags, Scope, WindowFlags};
 use crate::eac::{Dataset, Engine, Manifest, Phase, Run, Window};
 use crate::report::{self, join_or_none};
 use crate::schema::{Mode, Object};
 
 /// Collects production runs from the window into a new run, printing its
 /// id on stdout so CI can pass it to `eac online judge`.
-pub fn collect(a: &OnlineCollectArgs) -> Result<()> {
+pub fn execute(a: &OnlineExecuteArgs) -> Result<()> {
     let window = parse_window(&a.window)?;
     let mut engine = a.scope.project.engine()?;
     let mut datasets = online_datasets(&mut engine, &a.scope)?;
     validate_args(&mut engine, &mut datasets, &a.run_flags)?;
-    engine.check_credentials(&datasets, &[Phase::Collect])?;
-    let (run, _) = collect_run(&mut engine, datasets, window, &a.run_flags)?;
+    engine.check_credentials(&datasets, &[Phase::Execute])?;
+    let (run, _) = execute_run(&mut engine, datasets, window, &a.run_flags)?;
     info!("run {}", run.id);
     println!("{}", run.id);
     Ok(())
@@ -69,8 +69,8 @@ pub fn run(a: &OnlineRunArgs) -> Result<()> {
     let mut datasets = online_datasets(&mut engine, &a.scope)?;
     pick_judges(&mut datasets, &a.judges, &a.judge_args.clone().unwrap_or_default())?;
     validate_args(&mut engine, &mut datasets, &a.run_flags)?;
-    engine.check_credentials(&datasets, &[Phase::Collect, Phase::Judge])?;
-    let (run, m) = collect_run(&mut engine, datasets, window, &a.run_flags)?;
+    engine.check_credentials(&datasets, &[Phase::Execute, Phase::Judge])?;
+    let (run, m) = execute_run(&mut engine, datasets, window, &a.run_flags)?;
     judge_run(&mut engine, &run, &m)?;
     Ok(())
 }
@@ -149,15 +149,15 @@ fn pick_judges(datasets: &mut [Dataset], judges: &[String], judge_args: &Object)
 }
 
 /// Collects each dataset's production runs in the window into a new run.
-fn collect_run(
+fn execute_run(
     engine: &mut Engine,
     mut datasets: Vec<Dataset>,
     window: Window,
     run_flags: &RunFlags,
 ) -> Result<(Run, Manifest)> {
-    report::phase("collect");
+    report::phase("execute");
     detail!("{} -> {}, up to {} per dataset", window.since, window.until, window.limit);
-    let outputs = engine.collect_online(&mut datasets, &window)?;
+    let outputs = engine.execute_online(&mut datasets, &window)?;
     let m = Manifest {
         online: true,
         window: Some(window),

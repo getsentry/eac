@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use anyhow::Result;
 
 use super::runs::{
-    check_judge_args, create_run, fail_on, judge_run, open_run, seed_collect_judge, seed_run,
+    check_judge_args, create_run, fail_on, judge_run, open_run, seed_execute_judge, seed_run,
     teardown_uncached,
 };
 use crate::cli::{ListArgs, PhaseArgs, PruneArgs, RunArgs, RunFlags, SeedArgs};
@@ -42,16 +42,16 @@ pub fn teardown(a: &SeedArgs) -> Result<()> {
     teardown_uncached(&mut engine, &seeds)
 }
 
-/// Collects a seeded run's outputs by running the system under test on each
-/// case.
-pub fn collect(a: &PhaseArgs) -> Result<()> {
+/// Executes a seeded run: runs the system under test on each case and saves
+/// its output.
+pub fn execute(a: &PhaseArgs) -> Result<()> {
     let mut engine = a.project.engine()?;
     engine.set_concurrency(a.concurrency);
-    let (run, m) = open_run(&engine, &a.run, Mode::Offline, "collect")?;
-    engine.check_credentials(&m.datasets, &[Phase::Collect])?;
+    let (run, m) = open_run(&engine, &a.run, Mode::Offline, "execute")?;
+    engine.check_credentials(&m.datasets, &[Phase::Execute])?;
     let seeds = run.read_seeds()?;
-    report::phase("collect");
-    engine.collect(&run, &m, &seeds)?;
+    report::phase("execute");
+    engine.execute(&run, &m, &seeds)?;
     info!("run {}", run.id);
     Ok(())
 }
@@ -65,7 +65,7 @@ pub fn judge(a: &PhaseArgs) -> Result<()> {
     fail_on(judge_run(&mut engine, &run, &m)?)
 }
 
-/// Seeds, collects and judges, then tears down uncached seeds.
+/// Seeds, executes and judges, then tears down uncached seeds.
 pub fn run(a: &RunArgs) -> Result<()> {
     let mut engine = a.scope.project.engine()?;
     engine.set_concurrency(a.concurrency);
@@ -73,7 +73,7 @@ pub fn run(a: &RunArgs) -> Result<()> {
     let selection = a.select.selection(Some(&a.shard));
     let (run, m) =
         start_run(&mut engine, &found, selection, &a.run_flags, &a.judge_args, ALL_PHASES)?;
-    fail_on(seed_collect_judge(&mut engine, &run, &m, a.keep_seeds)?)
+    fail_on(seed_execute_judge(&mut engine, &run, &m, a.keep_seeds)?)
 }
 
 /// Prints the most shards any selected dataset plans, for CI to fan out.

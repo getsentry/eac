@@ -92,7 +92,7 @@ class Worker:
                 return await dataset.seed_teardown(params["seed"], params.get("handle") or {})
             case "case.run":
                 return await dataset.run_case(params)
-            case "online.collect":
+            case "online.execute":
                 return await dataset.collect_cases(params)
             case "case.judge" | "online.judge":
                 return await dataset.judge(params)
@@ -255,7 +255,7 @@ class LoadedDataset:
         output = await _call(runner.run_case, case, seeds=seeds, conversation_id=params["conversation_id"])
         return {"output": _json_dict(output, f"{type(runner).__name__}.run_case()")}
 
-    async def collect_cases(self, params: wire.OnlineCollectParams) -> wire.OnlineCollectResult:
+    async def collect_cases(self, params: wire.OnlineExecuteParams) -> wire.OnlineExecuteResult:
         since, until = datetime.fromisoformat(params["since"]), datetime.fromisoformat(params["until"])
         window = Window(since=since, until=until, limit=params["limit"])
         runner = self.with_args(self.runner, params.get("args") or {})

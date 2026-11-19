@@ -175,7 +175,7 @@ pub struct CaseJudgeResult {
 }
 
 #[derive(Serialize, JsonSchema)]
-pub struct OnlineCollectParams<'a> {
+pub struct OnlineExecuteParams<'a> {
     pub dataset: &'a DatasetRef,
     /// RFC 3339. Return runs from since up to, but not including, until.
     pub since: &'a str,
@@ -186,7 +186,7 @@ pub struct OnlineCollectParams<'a> {
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
-pub struct OnlineCollectResult {
+pub struct OnlineExecuteResult {
     /// One case per production run, each with its `output` and, if it has
     /// one, its `conversation_id`.
     #[serde(default, deserialize_with = "nullable")]

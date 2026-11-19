@@ -24,7 +24,7 @@ WorkerMethod = Literal[
     "credentials.check",
     "credentials.login",
     "discover",
-    "online.collect",
+    "online.execute",
     "online.judge",
     "seed.setup",
     "seed.teardown",
@@ -218,7 +218,7 @@ class Metrics(TypedDict):
     total_tokens: NotRequired[float]
 
 
-class OnlineCollectParams(TypedDict):
+class OnlineExecuteParams(TypedDict):
     args: NotRequired[dict[str, Any]]
     dataset: DatasetRef
     limit: int
@@ -227,7 +227,7 @@ class OnlineCollectParams(TypedDict):
     until: str
 
 
-class OnlineCollectResult(TypedDict):
+class OnlineExecuteResult(TypedDict):
     #: One case per production run, each with its `output` and, if it has one, its
     #: `conversation_id`.
     cases: NotRequired[list[Case]]

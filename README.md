@@ -65,12 +65,12 @@ The full docs are at [eac.sentry.dev](https://eac.sentry.dev).
 
    ```sh
    eac list                                                   # the datasets and cases eac found
-   eac offline run --dataset chat                             # seed, collect and judge every case in the chat dataset
+   eac offline run --dataset chat                             # seed, execute and judge every case in the chat dataset
 
    # Alternatively, run each step separately
    eac offline seed --dataset chat                            # seed (create fixtures) into a new run
-   eac offline collect                                        # collect (run each case) for the latest run
-   eac offline judge                                          # judge (judge output of collect) for the latest run
+   eac offline execute                                        # execute (run each case) for the latest run
+   eac offline judge                                          # judge (judge output of execute) for the latest run
    ```
 
 [`examples/basic-example-python`](examples/basic-example-python) is a fuller
@@ -114,7 +114,7 @@ Online evals judge what your system already did in production, so nothing is re-
    eac online run --dataset chat --judge greets --since 24h   # collect the last 24h of production runs and judge them
 
    # Alternatively, run each step separately
-   eac online collect --dataset chat --since 24h              # collect production runs as cases into a new run
+   eac online execute --dataset chat --since 24h              # execute (collect production runs as cases) into a new run
    eac online judge --judge greets                            # judge the latest collected run
    ```
 

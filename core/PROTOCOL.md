@@ -52,11 +52,11 @@ Each phase sends its own methods, so a worker only needs to answer the ones for 
 
 ```
 offline seed       discover → args.validate → seed.setup
-offline collect    case.run
+offline execute    case.run
 offline judge      case.judge
 offline run        all three phases, then seed.teardown for uncached seeds (compare does the same for each arm)
 offline prune      discover → seed.teardown
-online collect     discover → args.validate → online.collect
+online execute     discover → args.validate → online.execute
 online judge       args.validate → online.judge
 list, catalog      discover
 auth               discover → args.validate → credentials.check → credentials.login
@@ -71,7 +71,7 @@ These types show up in the params and results of many methods:
 ```jsonc
 // Case: an offline case, or a production run collected for online judging
 {"name": "get_dsn", "input": {}, "expected_output": {},
- "output": {}, "conversation_id": "abc",     // what the system produced: set by online.collect, and by eac when judging
+ "output": {}, "conversation_id": "abc",     // what the system produced: set by online.execute, and by eac when judging
  "splits": ["smoke"], "enabled": true,       // disabled cases run only when picked by name or split
  "seeds": [Seed], "judges": ["regex"]}       // judge names are for display; judges run in the worker
 
@@ -164,7 +164,7 @@ Scores one case's output and returns `{"scores": [Score]}`.
 
 **Agent traces.** Without a `trace`, the judges may fetch the agent run's trace, looking it up by the case's `conversation_id`, the dataset's `agent` and when the case ran (`started_at` and `ended_at`, RFC 3339). Give every judge the same trace, and return it as `"trace"`, with the LLM usage it records as `"trace_metrics"` (a Metrics). eac saves it under `traces/` in the run and sends it back as `trace` when the run is judged again. Its metrics replace the ones `case.run` returned. A failed fetch should only warn, since judges can run without a trace.
 
-### `online.collect`
+### `online.execute`
 
 Params: `{"dataset", "since", "until", "limit", "args"}`.
 

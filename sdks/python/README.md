@@ -318,7 +318,7 @@ class ProdChats(OnlineRunner):
 
 Online judges are named in each `dataset.yml` and picked with
 `--judge <name>`. `eac online run --judge <name>` collects cases and
-judges them in one go, or `eac online collect` saves them in a run for
+judges them in one go, or `eac online execute` saves them in a run for
 `eac online judge --run <id> --judge <name>` to score later. Production runs
 have no `expected_output`, so judges that compare against it should return
 `None`. Online runs report each judge's mean score and never fail.
@@ -368,7 +368,7 @@ Declare credentials on whatever needs them:
 - A seed's `credentials`, e.g. `self.credentials = (GitHub(self.repo),)` in
   `__init__`. eac checks them, and its children's, before seeding and tearing
   down. Include what its shared cache needs.
-- A runner's `credentials`. eac checks them before collecting.
+- A runner's `credentials`. eac checks them before executing.
 - A judge's `credentials`, checked before judging. Include what
   `get_agent_trace()` needs.
 
@@ -393,7 +393,7 @@ takes no arguments.
 
 ```sh
 eac list                        # the datasets and cases eac found
-eac offline run                 # seed, collect outputs and judge them, then print the results
+eac offline run                 # seed, execute and judge, then print the results
 eac offline judge --run latest  # judge the last run again, without re-running it
 eac online run --judge polite --since 24h
 eac --help                      # every command and flag

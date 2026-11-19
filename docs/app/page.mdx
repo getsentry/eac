@@ -15,7 +15,7 @@ eac handles everything else: setting up fixtures, running each case, scoring the
 <PhaseFlow
   phases={[
     {title: 'Seed', command: 'eac offline seed', description: 'Set up the fixtures your cases need.', writes: 'seeds.json'},
-    {title: 'Collect', command: 'eac offline collect', description: 'Run your system on every case.', writes: 'outputs/'},
+    {title: 'Execute', command: 'eac offline execute', description: 'Run your system on every case.', writes: 'outputs/'},
     {title: 'Judge', command: 'eac offline judge', description: 'Score each output.', writes: 'scores/, summary.json'},
   ]}
 />

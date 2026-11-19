@@ -66,7 +66,7 @@ def handle(method, p):
         if "conversation_id" in case:
             run["conversation_id"] = case["conversation_id"]
         return ds.judge(case, case.get("output"), p.get("judges", []), p.get("seeds", {}), p.get("trace"), run)
-    if method == "online.collect":
+    if method == "online.execute":
         return {"cases": ds.collect(p["since"], p["until"], p["limit"], p.get("args", {}))}
     if method == "online.judge":
         return ds.online_judge(p["case"], p["judges"], p.get("judge_args", {}), p.get("trace"), p.get("agent"))

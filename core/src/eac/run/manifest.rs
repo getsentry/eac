@@ -78,7 +78,7 @@ pub struct Dataset {
     /// --judge-args by judge name, kept so a re-judge uses the same ones.
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Object::is_empty")]
     pub judge_args: Object,
-    /// What the runner needs with these args, checked before collecting.
+    /// What the runner needs with these args, checked before executing.
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Vec::is_empty")]
     pub runner_credentials: Vec<Credential>,
     /// What each judge needs, by judge name, checked before judging.

@@ -18,7 +18,7 @@ dataset:
 
 ```sh
 eac list                                  # the datasets eac found, and their cases
-eac offline run                           # seed, collect, judge
+eac offline run                           # seed, execute, judge
 eac offline run --dataset assistant       # only this dataset, once there are more
 eac offline run --case get_dsn
 eac offline run --split smoke

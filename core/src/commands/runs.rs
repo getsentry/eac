@@ -66,17 +66,17 @@ pub fn seed_run(engine: &mut Engine, run: &Run, m: &Manifest) -> Result<Seeds> {
     Ok(seeds)
 }
 
-/// Seeds, collects and judges a new run, then tears down its uncached seeds
+/// Seeds, executes and judges a new run, then tears down its uncached seeds
 /// unless they're kept.
-pub fn seed_collect_judge(
+pub fn seed_execute_judge(
     engine: &mut Engine,
     run: &Run,
     m: &Manifest,
     keep_seeds: bool,
 ) -> Result<Summary> {
     let seeds = seed_run(engine, run, m)?;
-    report::phase("collect");
-    let summary = engine.collect(run, m, &seeds).and_then(|()| judge_run(engine, run, m));
+    report::phase("execute");
+    let summary = engine.execute(run, m, &seeds).and_then(|()| judge_run(engine, run, m));
     if !keep_seeds {
         let _ = teardown_uncached(engine, &seeds);
     }

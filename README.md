@@ -4,6 +4,8 @@ Define evals as code and run them with one CLI. Supports both offline and online
 
 You write the runner that calls your system, the cases, and the judges that score what it returns. eac sets up fixtures, runs every case, scores the outputs and saves each run.
 
+The full docs are at [eac.sentry.dev](https://eac.sentry.dev).
+
 ## Quick start
 
 [Examples](examples/) contains basic examples covering a range of cases.
@@ -126,6 +128,7 @@ Each SDK's README covers cases, runners, judges and seeds, including sharing see
 
 ## More
 
+- [eac.sentry.dev](https://eac.sentry.dev): the full docs.
 - [`core/README.md`](core/README.md): Covers the CLI and core framework details.
 - [`core/PROTOCOL.md`](core/PROTOCOL.md): how the CLI talks to an SDK, for creating a new SDK.
 

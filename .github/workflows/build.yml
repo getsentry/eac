@@ -1,0 +1,102 @@
+name: Build
+
+# Builds the release artifacts on Craft's release branches. Craft publishes the
+# artifact the merge job uploads, which it finds by the commit's SHA.
+on:
+  push:
+    branches:
+      - release/**
+
+permissions:
+  contents: read
+
+jobs:
+  macos:
+    name: CLI eac-Darwin-universal
+    runs-on: macos-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Update Rust
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          rustup target add aarch64-apple-darwin x86_64-apple-darwin
+
+      # One binary for arm64 and Intel.
+      - name: Build
+        run: |
+          for target in aarch64-apple-darwin x86_64-apple-darwin; do
+            cargo build --release --locked --manifest-path core/Cargo.toml --target $target
+          done
+          mkdir dist
+          lipo -create -output dist/eac-Darwin-universal \
+            core/target/aarch64-apple-darwin/release/eac core/target/x86_64-apple-darwin/release/eac
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: artifact-eac-Darwin-universal
+          path: dist/eac-Darwin-universal
+          if-no-files-found: error
+
+  linux:
+    name: CLI ${{ matrix.artifact }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # musl, so the binary doesn't depend on the build machine's glibc.
+          - {os: ubuntu-24.04-arm, target: aarch64-unknown-linux-musl, artifact: eac-Linux-aarch64}
+          - {os: ubuntu-24.04, target: x86_64-unknown-linux-musl, artifact: eac-Linux-x86_64}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Update Rust
+        run: |
+          rustup update stable --no-self-update && rustup default stable
+          rustup target add ${{ matrix.target }}
+
+      - name: Install musl
+        run: sudo apt-get update && sudo apt-get install -y musl-tools
+
+      - name: Build
+        run: |
+          cargo build --release --locked --manifest-path core/Cargo.toml --target ${{ matrix.target }}
+          mkdir dist && cp core/target/${{ matrix.target }}/release/eac dist/${{ matrix.artifact }}
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: artifact-${{ matrix.artifact }}
+          path: dist/${{ matrix.artifact }}
+          if-no-files-found: error
+
+  sdk:
+    name: Python SDK
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      - name: Build
+        run: uv build --out-dir dist sdks/python
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: artifact-sdk
+          path: dist/eac_sdk-*
+          if-no-files-found: error
+
+  merge:
+    name: Release artifact
+    needs: [macos, linux, sdk]
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/upload-artifact/merge@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: ${{ github.sha }}
+          pattern: artifact-*
+          delete-merged: true

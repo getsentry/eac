@@ -1,0 +1,22 @@
+# Releases eac with Craft (https://craft.sentry.dev). `craft prepare` makes a
+# release branch, .github/workflows/build.yml builds the artifacts on it, and
+# `craft publish` ships them to the targets below. CONTRIBUTING.md has the steps.
+minVersion: 3.13.0
+changelog:
+  policy: auto
+# The version comes from VERSION, bumped by hand with `make version` before a
+# release (see CONTRIBUTING.md), so Craft leaves the version files alone.
+preReleaseCommand: ""
+
+targets:
+  # The CLI binaries and the SDK's wheel and sdist.
+  - name: github
+
+  - name: pypi
+
+requireNames:
+  - /^eac-Darwin-universal$/
+  - /^eac-Linux-aarch64$/
+  - /^eac-Linux-x86_64$/
+  - /^eac_sdk-.*\.whl$/
+  - /^eac_sdk-.*\.tar\.gz$/

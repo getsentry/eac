@@ -1,5 +1,3 @@
-//! Runtimes and the commands that start their SDK workers.
-
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -7,7 +5,7 @@ use std::process::Command;
 use anyhow::{bail, Result};
 use serde::Deserialize;
 
-use super::project::Config;
+use super::Config;
 
 pub const RUNTIMES: &[&str] = &["python"];
 
@@ -24,20 +22,22 @@ pub struct Runtime {
 }
 
 impl Config {
-    /// The interpreter comes from EAC_PYTHON, then eac.yml's runtimes, then
+    /// The command that starts a worker for runtime, in the project root. The
+    /// interpreter comes from EAC_PYTHON, then eac.yml's runtimes, then
     /// `python_command`.
     pub fn worker_command(&self, runtime: &str) -> Result<Command> {
+        if runtime != "python" {
+            bail!("no worker for runtime {runtime:?}");
+        }
         let configured = self.runtimes.get(runtime).cloned().unwrap_or_default();
-        let configured_command = Some(configured.command).filter(|c| !c.is_empty());
-        let interpreter = match runtime {
-            "python" => env_command("EAC_PYTHON")
-                .or(configured_command)
-                .unwrap_or_else(|| python_command(&self.root)),
-            _ => bail!("no worker for runtime {runtime:?}"),
-        };
+        let interpreter =
+            (std::env::var("EAC_PYTHON").ok().filter(|v| !v.is_empty()).map(|v| vec![v]))
+                .or(Some(configured.command).filter(|c| !c.is_empty()))
+                .unwrap_or_else(|| python_command(&self.root));
+
         let mut cmd = Command::new(&interpreter[0]);
         // -u so user prints reach us unbuffered.
-        cmd.args(&interpreter[1..]).args(["-u", "-m", "eac.worker"]);
+        cmd.args(&interpreter[1..]).args(["-u", "-m", "eac.worker"]).current_dir(&self.root);
         for (key, value) in &self.env_file {
             if std::env::var_os(key).is_none() {
                 cmd.env(key, value);
@@ -58,30 +58,9 @@ pub fn check_runtime(runtime: &str) -> Result<()> {
     Ok(())
 }
 
-/// An entry's own runtime, falling back to its dataset's.
-pub fn entry_runtime(own: Option<String>, dataset: Option<&str>) -> Result<String> {
-    let runtime = match (own, dataset) {
-        (Some(own), _) => own,
-        (None, Some(dataset)) => dataset.to_string(),
-        (None, None) => bail!(
-            "runtime is required here, e.g. runtime: {}",
-            RUNTIMES[0]
-        ),
-    };
-    check_runtime(&runtime)?;
-    Ok(runtime)
-}
-
-fn env_command(key: &str) -> Option<Vec<String>> {
-    std::env::var(key)
-        .ok()
-        .filter(|v| !v.is_empty())
-        .map(|v| vec![v])
-}
-
 /// The default Python for workers. Tries the active virtualenv, the
 /// project's .venv, `uv run` in a uv project, then python3.
-pub fn python_command(root: &Path) -> Vec<String> {
+fn python_command(root: &Path) -> Vec<String> {
     if let Some(venv) = std::env::var_os("VIRTUAL_ENV") {
         let python = PathBuf::from(venv).join("bin/python");
         if python.is_file() {
@@ -93,11 +72,7 @@ pub fn python_command(root: &Path) -> Vec<String> {
 
 fn project_python(root: &Path, has_uv: bool) -> Vec<String> {
     let dirs = project_dirs(root);
-    if let Some(python) = dirs
-        .iter()
-        .map(|d| d.join(".venv/bin/python"))
-        .find(|p| p.is_file())
-    {
+    if let Some(python) = dirs.iter().map(|d| d.join(".venv/bin/python")).find(|p| p.is_file()) {
         return vec![python.to_string_lossy().into_owned()];
     }
     if has_uv && dirs.iter().any(|d| d.join("uv.lock").is_file()) {

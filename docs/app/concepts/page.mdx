@@ -4,7 +4,7 @@ export const metadata = {title: 'How eac works'};
 
 ## Projects and datasets
 
-A **project** is any folder with an `eac.yml` in it. A **dataset** is a `dataset.yml` and the code next to it. eac finds every dataset under the project root on its own, so adding one never means editing shared config.
+A **project** is your repo, or the folder with an `eac.yml` in it if you need shared settings. A **dataset** is a `dataset.yml` and the code next to it. eac finds every dataset under the project root on its own, so adding one never means editing shared config.
 
 ## Workers
 
@@ -30,8 +30,8 @@ An offline run has three phases:
   ]}
 />
 
-`eac offline run` does all three in one go. Online runs skip seeding: they **collect** records from production and **judge** them.
+`eac offline run` does all three in one go. Online runs skip seeding: they **collect** production runs as cases and **judge** them.
 
 ## Passing and failing
 
-A case passes when every judge gives it a 1. Anything lower is a failure, and if your runner throws, the case errors. Online runs just report average scores, so they never fail.
+A case passes when every judge gives it a 1. Anything lower is a failure, and if your runner throws, the case errors. A case no judge scored is skipped, which counts as neither. Online runs just report average scores, so they never fail.

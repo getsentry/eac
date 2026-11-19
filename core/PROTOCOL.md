@@ -8,7 +8,7 @@ The protocol is defined by the Rust types in [`src/schema/`](src/schema). `make 
 
 Workers (`python -m eac.worker`) import the user's datasets and do the real work: setting up seeds, running cases and judging outputs. Connections to outside services, like a seed cache shared between machines or a source of agent traces, are methods on the user's seeds and judges, so the worker calls them too.
 
-eac starts each worker the first time it's needed, in the project root next to `eac.yml`, and reuses it for the rest of the command.
+eac starts each worker the first time it's needed, in the project root, and reuses it for the rest of the command.
 
 **One request at a time.** 
 
@@ -44,7 +44,7 @@ eac sets these variables for the workers it starts:
 | `EAC_WORKER=1` | Tells the worker the CLI started it |
 | `EAC_ROOT` | The project root |
 
-Workers also get the variables in the `.env` next to `eac.yml`, unless the real environment, saved credentials or the runtime's `env` in `eac.yml` already set them.
+Workers also get the variables in the `.env` in the project root, unless the real environment, saved credentials or the runtime's `env` in `eac.yml` already set them.
 
 ## What each command sends
 
@@ -52,11 +52,11 @@ Each phase sends its own methods, so a worker only needs to answer the ones for 
 
 ```
 offline seed       discover → args.validate → seed.setup
-offline collect    case.execute
+offline collect    case.run
 offline judge      case.judge
 offline run        all three phases, then seed.teardown for uncached seeds (compare does the same for each arm)
 offline prune      discover → seed.teardown
-online collect     discover → args.validate → online.fetch
+online collect     discover → args.validate → online.collect
 online judge       args.validate → online.judge
 list, catalog      discover
 auth               discover → args.validate → credentials.check → credentials.login
@@ -69,8 +69,9 @@ Before each phase, eac also sends `credentials.check` for what the phase needs, 
 These types show up in the params and results of many methods:
 
 ```jsonc
-// Case
+// Case: an offline case, or a production run collected for online judging
 {"name": "get_dsn", "input": {}, "expected_output": {},
+ "output": {}, "conversation_id": "abc",     // what the system produced: set by online.collect, and by eac when judging
  "splits": ["smoke"], "enabled": true,       // disabled cases run only when picked by name or split
  "seeds": [Seed], "judges": ["regex"]}       // judge names are for display; judges run in the worker
 
@@ -96,7 +97,7 @@ These types show up in the params and results of many methods:
  "judges": [{"name": "polite", "path": "evals.chat.judges:Polite"}]}   // online: named judges
 
 // Score: 0..1; null is a diagnostic that doesn't gate pass/fail
-{"name": "regex", "score": 1.0, "label": null, "explanation": null, "metadata": {},
+{"name": "regex", "score": 1.0, "explanation": null, "metadata": {},
  "llm_judge_metrics": Metrics}               // optional: what an LLM judge spent on this score
 
 // Metrics: every field optional, default 0
@@ -104,8 +105,6 @@ These types show up in the params and results of many methods:
  "cache_write_tokens": 0, "reasoning_tokens": 0, "llm_duration_seconds": 0,
  "llm_calls": 0, "tool_calls": 0, "cost_usd": 0}
 
-// Record: a production run, for online judging
-{"id": "run-123", "conversation_id": "abc", "input": {}, "output": {}}
 ```
 
 ## Worker methods
@@ -119,21 +118,17 @@ Params: `{"dataset"}`.
 Imports the dataset's code and returns what only the code knows. It shouldn't have side effects beyond the import. Everything else, like the name, agent, comparisons, shard config and online judges, comes from the `dataset.yml`.
 
 ```jsonc
-{"cases": [Case],                          // offline: every case
- "args_schema": {},                        // optional: JSON Schema of the runner's args, for `eac catalog`
- "judge_args_schemas": {"llm_judge": {}}}  // JSON Schema of each judge's args, for judges that take any
+{"cases": [Case]}                          // offline: every case; online: nothing
 ```
 
 ### `args.validate`
 
 Params: `{"dataset", "mode": "offline"|"online", "args", "judges"?, "judge_args"?}`.
 
-eac calls this with `--args` and `--judge-args` before setting anything up, so bad args fail early. `judges` is an online run's chosen judges, or the judges a comparison scores every case with. Check that those can be built.
+eac calls this before setting anything up. `judges` is an online run's chosen judges, or the judges a comparison scores every case with. Check that those can be built.
 
-- `judge_args` is keyed by judge name, e.g. `{"llm_judge": {"rubric_file": "r.md"}}`. Check the entries for this dataset's judges and ignore the rest. One run's `--judge-args` cover all its datasets, and eac itself rejects names that no dataset uses.
-- Return an error to reject the args.
-- Return `{"args": {...}}` with defaults filled in. Those are the args eac records and sends to the runner.
-- Also return `"runner_credentials": [Credential]`, what the runner needs with these args, and `"judge_credentials": {name: [Credential]}`, what each of the run's judges needs. eac records both so later phases can check them.
+- Return `"runner_credentials": [Credential]`, what the runner needs, and `"judge_credentials": {name: [Credential]}`, what each of the run's judges needs. eac records both so later phases can check them.
+- `args` is `--args` and `judge_args` is `--judge-args`, keyed by judge name, e.g. `{"llm_judge": {"rubric_file": "r.md"}}`. eac records them as given and sends them on to the runner and judges, and rejects judge names that no dataset uses. An SDK may return an error to reject them, but doesn't have to check them.
 
 ### `seed.setup` / `seed.teardown`
 
@@ -147,7 +142,7 @@ eac keeps cached seeds (`cache: true`) in `<artifacts>/seed-cache.json` and only
 
 `eac offline prune` tears down the seeds in eac's local seed cache that no case uses. Seeds in a seed's own cache that no machine has locally are the seed's to clean up.
 
-### `case.execute`
+### `case.run`
 
 Params: `{"dataset", "case", "seeds": {name: handle}, "args", "conversation_id"}`.
 
@@ -158,27 +153,28 @@ Runs the system under test on one case.
 
 ### `case.judge`
 
-Params: `{"dataset", "case", "judges"?, "output", "error"?, "seeds": {name: handle}, "judge_args"?, "trace"?, "conversation_id"?, "agent"?, "started_at"?, "ended_at"?}`.
+Params: `{"dataset", "case", "judges"?, "error"?, "seeds": {name: handle}, "judge_args"?, "trace"?, "agent"?, "started_at"?, "ended_at"?}`.
 
 Scores one case's output and returns `{"scores": [Score]}`.
 
+- `case` carries the runner's `output` and `conversation_id`. If the runner failed, it has no `output`, `error` says why, and there's nothing to score.
 - `judges`, when given, names judges to score with instead of the case's own, as in a comparison. Build each one from the class of the case's judge with that name.
 - `judge_args` is `--judge-args`, keyed by judge name.
 - `trace` is the case's agent trace, if an earlier judge phase saved one.
 
-**Agent traces.** Without a `trace`, the judges may fetch the agent run's trace, looking it up by `conversation_id`, the dataset's `agent` and when the case ran (`started_at` and `ended_at`, RFC 3339). Give every judge the same trace, and return it as `"trace"`, with the LLM usage it records as `"trace_metrics"` (a Metrics). eac saves it under `traces/` in the run and sends it back as `trace` when the run is judged again. Its metrics replace the ones `case.execute` returned. A failed fetch should only warn, since judges can run without a trace.
+**Agent traces.** Without a `trace`, the judges may fetch the agent run's trace, looking it up by the case's `conversation_id`, the dataset's `agent` and when the case ran (`started_at` and `ended_at`, RFC 3339). Give every judge the same trace, and return it as `"trace"`, with the LLM usage it records as `"trace_metrics"` (a Metrics). eac saves it under `traces/` in the run and sends it back as `trace` when the run is judged again. Its metrics replace the ones `case.run` returned. A failed fetch should only warn, since judges can run without a trace.
 
-### `online.fetch`
+### `online.collect`
 
 Params: `{"dataset", "since", "until", "limit", "args"}`.
 
-Returns `{"records": [Record]}`, the production records from the window between `since` and `until` (both RFC 3339 times), at most `limit` of them.
+Returns `{"cases": [Case]}`, the production runs from the window between `since` and `until` (both RFC 3339 times), at most `limit` of them. Each case has its `output`, and its `conversation_id` if it has one.
 
 ### `online.judge`
 
-Params: `{"dataset", "record", "judges", "judge_args"?, "trace"?, "agent"?}`.
+Params: `{"dataset", "case", "judges", "judge_args"?, "trace"?, "agent"?}`.
 
-Scores the record with the named online judges and returns `{"scores": [Score]}`. The names are the ones in the DatasetRef, and `judge_args` is keyed by them. Agent traces work as in `case.judge`, looked up by the record's `conversation_id`, and records have no run times.
+Scores a collected case, with its `output` and `conversation_id`, with the named online judges and returns `{"scores": [Score]}`. The names are the ones in the DatasetRef, and `judge_args` is keyed by them. Agent traces work as in `case.judge`, and collected cases have no run times.
 
 ### `credentials.check` / `credentials.login`
 

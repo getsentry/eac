@@ -8,20 +8,19 @@ use crate::schema::{Mode, Object};
 /// asked with their default args.
 pub fn auth(scope: &Scope) -> Result<()> {
     let mut engine = scope.project.engine()?;
-    let found = scope.discover_all(&mut engine)?;
     let mut datasets = Vec::new();
-    for f in &found {
-        if let Some(o) = &f.offline {
-            let mut d = f.to_dataset(Mode::Offline, o.cases.clone());
-            engine.validate_args(&mut d, Mode::Offline, &Object::new())?;
-            datasets.push(d);
+    for d in scope.discover(&mut engine, None)? {
+        if d.config.offline.is_some() {
+            datasets.push(d.to_dataset(Mode::Offline, d.cases.clone()));
         }
-        if let Some(o) = &f.online {
-            let mut d = f.to_dataset(Mode::Online, vec![]);
-            d.judges = o.judges.clone();
-            engine.validate_args(&mut d, Mode::Online, &Object::new())?;
-            datasets.push(d);
+        if let Some(o) = &d.config.online {
+            let mut online = d.to_dataset(Mode::Online, vec![]);
+            online.judges = o.judges.iter().map(|j| j.name.clone()).collect();
+            datasets.push(online);
         }
+    }
+    for d in &mut datasets {
+        engine.validate_args(d, &Object::new())?;
     }
     engine.set_up_credentials(&datasets)
 }

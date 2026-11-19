@@ -1,15 +1,13 @@
-//! Run steps shared by the commands, and how a run's outcome maps to the exit code.
+//! Steps that several commands share: creating, opening, seeding and judging
+//! runs.
 
-use std::collections::HashSet;
+use std::collections::BTreeSet;
 
 use anyhow::{bail, Result};
 use chrono::Utc;
 
-use crate::cli::{JudgedRunArgs, RunArgs, RunRef};
-use crate::eac::{
-    detect_source, report, select, Discovered, Engine, Manifest, Phase, Run, Seeds, Selection,
-    Summary,
-};
+use crate::eac::{detect_source, Engine, Manifest, Run, Seeds, Summary};
+use crate::report::{self, join_or_none};
 use crate::schema::{Mode, Object};
 
 /// The evals ran but did not all pass.
@@ -27,66 +25,38 @@ impl std::fmt::Display for FailedRun {
 
 impl std::error::Error for FailedRun {}
 
-/// Has each dataset's SDK validate --args, and checks the credentials the
-/// run's phases need, before the run is created, so neither leaves anything
-/// behind.
-pub fn start_run(
-    engine: &mut Engine,
-    found: &[Discovered],
-    selection: Selection,
-    run_args: &JudgedRunArgs,
-    phases: &[Phase],
-) -> Result<(Run, Manifest)> {
-    let mut datasets = select(found, &selection)?;
-    for f in found {
-        let Some(offline) = &f.offline else {
-            detail!("{} has no offline runner, skipping", f.name);
-            continue;
-        };
-        let kept = datasets
-            .iter()
-            .find(|d| d.name == f.name)
-            .map_or(0, |d| d.cases.len());
-        info!(
-            "{:<24} {kept}/{} cases  {}",
-            f.name,
-            offline.cases.len(),
-            f.file
-        );
+/// Offline runs fail on any failure or error. Online runs never fail.
+pub fn fail_on(summary: Summary) -> Result<()> {
+    if !summary.online && (summary.failed > 0 || summary.errors > 0) {
+        return Err(FailedRun { failed: summary.failed, errors: summary.errors }.into());
     }
-    let args = run_args.run.args.clone().unwrap_or_default();
-    let judge_args = run_args.judge.judge_args.clone().unwrap_or_default();
-    check_judge_args(
-        &judge_args,
-        datasets
-            .iter()
-            .flat_map(|d| d.cases.iter().flat_map(|c| &c.judges)),
-    )?;
-    for d in &mut datasets {
-        d.judge_args = judge_args.clone();
-        engine.validate_args(d, Mode::Offline, &args)?;
-    }
-    engine.check_credentials(&datasets, phases)?;
+    Ok(())
+}
 
+/// Creates a run from m, filling in its id, time and source, and writes its
+/// manifest.
+pub fn create_run(engine: &Engine, mut m: Manifest) -> Result<(Run, Manifest)> {
     let run = Run::create(&engine.config().artifacts)?;
-    let m = Manifest {
-        shard: selection.shard,
-        datasets,
-        ..new_manifest(engine, &run, &run_args.run)
-    };
+    m.id = run.id.clone();
+    m.created_at = Utc::now();
+    m.source = detect_source(&engine.config().root);
     run.write_manifest(&m)?;
     Ok((run, m))
 }
 
-pub fn new_manifest(engine: &Engine, run: &Run, run_args: &RunArgs) -> Manifest {
-    Manifest {
-        id: run.id.clone(),
-        created_at: Utc::now(),
-        variant: run_args.variant.clone(),
-        metadata: run_args.meta.iter().cloned().collect(),
-        source: detect_source(&engine.config().root),
-        ..Default::default()
+/// Opens an existing run for a command of mode, which only works on runs of
+/// that mode.
+pub fn open_run(engine: &Engine, id: &str, mode: Mode, command: &str) -> Result<(Run, Manifest)> {
+    let run = Run::open(&engine.config().artifacts, id)?;
+    let m = run.read_manifest()?;
+    if m.mode() != mode {
+        let (theirs, ours) = (m.mode().as_str(), mode.as_str());
+        bail!(
+            "run {} is an {theirs} run, and 'eac {ours} {command}' only works on {ours} runs",
+            run.id
+        );
     }
+    Ok((run, m))
 }
 
 pub fn seed_run(engine: &mut Engine, run: &Run, m: &Manifest) -> Result<Seeds> {
@@ -94,6 +64,23 @@ pub fn seed_run(engine: &mut Engine, run: &Run, m: &Manifest) -> Result<Seeds> {
     let seeds = engine.seed(m)?;
     run.write_seeds(&seeds)?;
     Ok(seeds)
+}
+
+/// Seeds, collects and judges a new run, then tears down its uncached seeds
+/// unless they're kept.
+pub fn seed_collect_judge(
+    engine: &mut Engine,
+    run: &Run,
+    m: &Manifest,
+    keep_seeds: bool,
+) -> Result<Summary> {
+    let seeds = seed_run(engine, run, m)?;
+    report::phase("collect");
+    let summary = engine.collect(run, m, &seeds).and_then(|()| judge_run(engine, run, m));
+    if !keep_seeds {
+        let _ = teardown_uncached(engine, &seeds);
+    }
+    summary
 }
 
 /// Quiet when every seed is cached.
@@ -124,72 +111,15 @@ pub fn check_judge_args<'a>(
     judge_args: &Object,
     judges: impl IntoIterator<Item = &'a String>,
 ) -> Result<()> {
-    let used: HashSet<&str> = judges.into_iter().map(String::as_str).collect();
-    let unknown: Vec<&str> = judge_args
-        .keys()
-        .map(String::as_str)
-        .filter(|name| !used.contains(name))
-        .collect();
+    let used: BTreeSet<&str> = judges.into_iter().map(String::as_str).collect();
+    let unknown: Vec<&str> =
+        judge_args.keys().map(String::as_str).filter(|name| !used.contains(name)).collect();
     if !unknown.is_empty() {
-        let mut used: Vec<&str> = used.into_iter().collect();
-        used.sort_unstable();
-        let used = if used.is_empty() {
-            "(none)".to_string()
-        } else {
-            used.join(", ")
-        };
         bail!(
-            "--judge-args names {}, but no judge in this run is called that; its judges: {used}",
-            unknown.join(", ")
+            "--judge-args names {}, but no judge in this run is called that; its judges: {}",
+            unknown.join(", "),
+            join_or_none(used)
         );
-    }
-    Ok(())
-}
-
-/// Opens an existing run for a command of mode, which only works on runs of
-/// that mode.
-pub fn open_run(
-    engine: &Engine,
-    run_ref: &RunRef,
-    mode: Mode,
-    command: &str,
-) -> Result<(Run, Manifest)> {
-    let (run, m) = run_ref.open(engine)?;
-    if mode_of(&m) != mode {
-        bail!(
-            "run {} is an {} run, and 'eac {} {command}' only works on {} runs",
-            run.id,
-            mode_name(mode_of(&m)),
-            mode_name(mode),
-            mode_name(mode)
-        );
-    }
-    Ok((run, m))
-}
-
-pub fn mode_name(mode: Mode) -> &'static str {
-    match mode {
-        Mode::Offline => "offline",
-        Mode::Online => "online",
-    }
-}
-
-pub fn mode_of(m: &Manifest) -> Mode {
-    if m.online {
-        Mode::Online
-    } else {
-        Mode::Offline
-    }
-}
-
-/// Offline runs fail on any failure or error. Online runs never fail.
-pub fn fail_on(summary: Summary) -> Result<()> {
-    if !summary.online && (summary.failed > 0 || summary.errors > 0) {
-        return Err(FailedRun {
-            failed: summary.failed,
-            errors: summary.errors,
-        }
-        .into());
     }
     Ok(())
 }

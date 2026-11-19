@@ -1,5 +1,5 @@
-#[macro_use]
-pub mod report;
+//! The framework: config, the phases a run goes through, and the run
+//! directory they share.
 
 mod config;
 mod engine;

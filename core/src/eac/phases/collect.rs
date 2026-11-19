@@ -1,108 +1,112 @@
-//! Collects each case's output by running the system under test offline, or
-//! by fetching production records online.
-
+use std::collections::BTreeMap;
 use std::time::Instant;
 
 use anyhow::{Context, Result};
 use chrono::Utc;
 
 use super::seed::handles_for;
-use crate::eac::report::first_line;
 use crate::eac::{Dataset, Engine, Manifest, Output, Run, Seeds, Window};
-use crate::schema::{Case, CaseExecuteParams, CaseExecuteResult, OnlineFetchParams, OnlineFetchResult};
-use crate::worker::{each, Interrupted};
+use crate::report::first_line;
+use crate::schema::{
+    Case, CaseRunParams, CaseRunResult, Handle, OnlineCollectParams, OnlineCollectResult,
+};
+use crate::worker::{each, Interrupted, Worker};
 
 impl Engine {
     /// Runs the system under test on each case and records its raw output,
     /// up to the dataset's concurrency at a time.
     pub fn collect(&mut self, run: &Run, m: &Manifest, seeds: &Seeds) -> Result<()> {
-        let cancel = self.cancel;
         for d in &m.datasets {
             let n = self.concurrency(d);
-            let workers = self.workers.first(&d.runtime, n)?;
-            let jobs = d.cases.iter().map(|c| handles_for(seeds, d, c, true).map(|h| (c, h)));
-            each(workers, cancel, jobs, |worker, (c, handles)| {
-                let conversation_id = new_conversation_id();
-
-                let started_at = Utc::now();
-                let start = Instant::now();
-                let params = CaseExecuteParams {
-                    dataset: &d.code,
-                    case: c,
-                    seeds: handles,
-                    args: &d.args,
-                    conversation_id: &conversation_id,
-                };
-                let res: Result<CaseExecuteResult> = worker.call(cancel, "case.execute", params);
-                let mut out = Output {
-                    dataset: d.name.clone(),
-                    case: c.name.clone(),
-                    input: c.input.clone(),
-                    conversation_id: Some(conversation_id),
-                    started_at: Some(started_at),
-                    ended_at: Some(Utc::now()),
-                    duration_seconds: start.elapsed().as_secs_f64(),
-                    ..Default::default()
-                };
-                match res {
-                    Ok(res) => {
-                        out.output = res.output;
-                        out.metrics = res.metrics;
-                        if res.conversation_id.is_some() {
-                            out.conversation_id = res.conversation_id;
-                        }
-                        detail!("{}/{} ran in {:.2}s", d.name, c.name, out.duration_seconds);
-                    }
-                    Err(e) if e.is::<Interrupted>() => return Err(e),
-                    Err(e) => {
-                        // Recorded as an error output so one bad case doesn't
-                        // stop the run.
-                        out.error = format!("{e:#}");
-                        warning!("{}/{} errored: {}", d.name, c.name, first_line(&out.error));
-                    }
-                }
-                run.write_output(&out)
+            let jobs = d.cases.iter().map(|c| Ok((c, handles_for(seeds, d, c, true)?)));
+            each(self.workers(&d.runtime, n)?, jobs, |worker, (c, handles)| {
+                run.write_output(&run_case(worker, d, c, handles)?)
             })?;
         }
         Ok(())
     }
 
-    /// Pulls each dataset's production records in window and returns them as
-    /// outputs, so an online run is judged like any other.
-    pub fn fetch(&mut self, datasets: &mut [Dataset], window: &Window) -> Result<Vec<Output>> {
+    /// Collects each dataset's production runs in window as its cases, and
+    /// returns their outputs, so an online run is judged like any other.
+    pub fn collect_online(
+        &mut self,
+        datasets: &mut [Dataset],
+        window: &Window,
+    ) -> Result<Vec<Output>> {
         let mut outputs = Vec::new();
-        for d in datasets.iter_mut() {
-            let params = OnlineFetchParams {
+        for d in datasets {
+            let params = OnlineCollectParams {
                 dataset: &d.code,
                 since: &window.since,
                 until: &window.until,
                 limit: window.limit,
                 args: &d.args,
             };
-            let res: OnlineFetchResult = self
-                .call(&d.runtime, "online.fetch", params)
-                .with_context(|| format!("fetching {}", d.name))?;
-            info!("{:<24} {} records", d.name, res.records.len());
+            let res: OnlineCollectResult = self
+                .call(&d.runtime, "online.collect", params)
+                .with_context(|| format!("collecting {}", d.name))?;
+            info!("{:<24} {} cases", d.name, res.cases.len());
 
-            d.cases = res
-                .records
-                .iter()
-                .map(|r| Case::named(r.id.clone(), r.input.clone()))
-                .collect();
-            outputs.extend(res.records.into_iter().map(|r| Output {
-                dataset: d.name.clone(),
-                case: r.id,
-                input: r.input,
-                output: r.output,
-                conversation_id: r.conversation_id,
-                ..Default::default()
-            }));
+            for c in res.cases {
+                outputs.push(Output {
+                    dataset: d.name.clone(),
+                    case: c.name.clone(),
+                    input: c.input.clone(),
+                    output: c.output.clone(),
+                    conversation_id: c.conversation_id.clone(),
+                    ..Default::default()
+                });
+                // Outputs are saved on their own, so the manifest's cases leave them out.
+                d.cases.push(Case { output: None, conversation_id: None, ..c });
+            }
         }
         Ok(outputs)
     }
 }
 
-/// Tags the agent run so its trace can be found later.
-fn new_conversation_id() -> String {
-    format!("eval-{}", &uuid::Uuid::new_v4().simple().to_string()[..12])
+/// Runs one case. Its failure is recorded in the output rather than
+/// returned, so one bad case doesn't stop the run.
+fn run_case(
+    worker: &mut Worker,
+    d: &Dataset,
+    c: &Case,
+    seeds: BTreeMap<&str, &Handle>,
+) -> Result<Output> {
+    // Tags the agent run so its trace can be found later.
+    let conversation_id = format!("eval-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
+    let started_at = Utc::now();
+    let start = Instant::now();
+    let params = CaseRunParams {
+        dataset: &d.code,
+        case: c,
+        seeds,
+        args: &d.args,
+        conversation_id: &conversation_id,
+    };
+    let res = worker.call::<CaseRunResult>("case.run", params);
+
+    let mut out = Output {
+        dataset: d.name.clone(),
+        case: c.name.clone(),
+        input: c.input.clone(),
+        conversation_id: Some(conversation_id),
+        started_at: Some(started_at),
+        ended_at: Some(Utc::now()),
+        duration_seconds: start.elapsed().as_secs_f64(),
+        ..Default::default()
+    };
+    match res {
+        Ok(res) => {
+            out.output = res.output;
+            out.metrics = res.metrics;
+            out.conversation_id = res.conversation_id.or(out.conversation_id);
+            detail!("{}/{} ran in {:.2}s", d.name, c.name, out.duration_seconds);
+        }
+        Err(e) if e.is::<Interrupted>() => return Err(e),
+        Err(e) => {
+            out.error = format!("{e:#}");
+            warning!("{}/{} errored: {}", d.name, c.name, first_line(&out.error));
+        }
+    }
+    Ok(out)
 }

@@ -4,7 +4,7 @@ A complete eval with no network calls and no API keys, laid out as an eac
 project: one dataset, in its own folder.
 
 ```
-eac.yml                    the project: settings every dataset shares
+eac.yml                    the project root, and settings every dataset shares
 evals/assistant/
   dataset.yml              the dataset: its name, and the code it runs offline and online
   dataset.py               that code: runners, cases, a seed and judges
@@ -22,35 +22,35 @@ eac offline run                           # seed, collect, judge
 eac offline run --dataset assistant       # only this dataset, once there are more
 eac offline run --case get_dsn
 eac offline run --split smoke
-eac online run --judge contains           # collect and score "production" records
+eac online run --judge replied            # collect and score "production" runs
 eac offline prune                         # tear down the cached seed
 ```
 
 Its `eac.yml` points `PYTHONPATH` at `sdks/python` because the SDK isn't
-installed inside this repo. In your own project, `pip install` the SDK and drop
-that `runtimes` block.
+installed inside this repo. In your own project, `pip install` the SDK and you
+won't need an `eac.yml` at all.
 
 It shows:
 
 - A `dataset.yml` that points at its code in `dataset.py`. Offline, that's the
   runner and `CASES`. Online, it's the runner and the judge it names
-  `contains`.
+  `replied`.
 - An offline runner that calls the system under test and returns raw output.
   It doesn't score or decide pass/fail.
-- An online runner, `ProdChats`, and the online judge that
-  `eac online run --judge contains` picks.
+- An online runner, `ProdChats`, that collects production runs as cases, and
+  the online judge that `eac online run --judge replied` picks.
 - A seed, `FakeProject`, with a `key()`. All three cases ask for the same
   fixture, so setup runs once and is shared. The seed phase prints
   "creating project demo" only once. The seed is cached, so later runs reuse it
   until `eac offline prune`.
-- The built-in `Regex` and `Contains` judges, and a custom one, `CalledTool`,
-  for anything product-specific.
+- Judges, which are your own code: `Mentions` checks the reply's words and
+  `CalledTool` checks which tools ran.
 
 ## Add a dataset of your own
 
 Make a folder next to `evals/assistant/` with a runner, its cases, and a
 `dataset.yml` that points at them with paths relative to itself. eac finds it
-without any change to `eac.yml`.
+on its own.
 
 ```yaml
 # evals/my_feature/dataset.yml

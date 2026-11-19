@@ -4,7 +4,7 @@ export const metadata = {title: 'Configuration'};
 
 ## eac.yml
 
-This file marks your project's root. Every key is optional, so an empty file works fine.
+You probably don't need one. Without it, your project's root is the root of your git repo (or the current folder, outside one). Add an `eac.yml` to make its folder the root instead, or to change any of these settings. Every key is optional.
 
 ```yaml
 artifacts: .eac             # where runs are saved
@@ -14,13 +14,9 @@ runtimes:
   python:
     command: [uv, run, python]
     env: {PYTHONPATH: src}
-
-online:
-  judges:                   # judges every online dataset can use
-    - {name: polite, path: "evals.judges:Polite"}
 ```
 
-If you don't set a Python command, eac uses your active virtualenv, then the nearest `.venv`, then `uv run python` if there's a `uv.lock`, then `python3`. It also loads a `.env` file next to `eac.yml`.
+If you don't set a Python command, eac uses `$EAC_PYTHON`, then your active virtualenv, then the nearest `.venv`, then `uv run python` if there's a `uv.lock`, then `python3`. It also loads a `.env` file from the project root.
 
 ## dataset.yml
 
@@ -40,4 +36,4 @@ online:
     - {name: polite, path: ./judges.py:Polite}
 ```
 
-A dataset needs `offline`, `online`, or both. Code can be referenced as `./file.py:name` (relative to the YAML file) or `module.path:name`.
+A dataset needs `offline`, `online`, or both. Code can be referenced as `./file.py:name` (relative to the YAML file) or `module.path:name`. A runner or judge reference can be a class, which eac builds with no arguments, or an instance you've configured.

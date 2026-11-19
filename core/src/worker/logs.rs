@@ -5,37 +5,23 @@ use std::io::{BufRead, BufReader, Read};
 use std::process::Child;
 use std::thread::{self, JoinHandle};
 
-/// Receives one line of the worker's stdout ("info") or stderr ("warn").
-pub type LogFn = fn(level: &str, line: &str);
+use crate::report;
 
-/// Forwards the child's stdout as "info" lines and its stderr as "warn"
-/// lines, each on its own thread, until they close.
-pub fn forward_output(child: &mut Child, on_log: LogFn) -> Vec<JoinHandle<()>> {
-    vec![
-        forward(
-            child.stdout.take().expect("stdout is piped"),
-            "info",
-            on_log,
-        ),
-        forward(
-            child.stderr.take().expect("stderr is piped"),
-            "warn",
-            on_log,
-        ),
-    ]
+/// Forwards whichever of the child's stdout ("info") and stderr ("warn") are
+/// piped, each on its own thread, until they close.
+pub fn forward_output(child: &mut Child) -> Vec<JoinHandle<()>> {
+    let stdout = child.stdout.take().map(|s| forward(s, "info"));
+    let stderr = child.stderr.take().map(|s| forward(s, "warn"));
+    stdout.into_iter().chain(stderr).collect()
 }
 
-fn forward(
-    stream: impl Read + Send + 'static,
-    level: &'static str,
-    on_log: LogFn,
-) -> JoinHandle<()> {
+fn forward(stream: impl Read + Send + 'static, level: &'static str) -> JoinHandle<()> {
     thread::spawn(move || {
         let mut reader = BufReader::new(stream);
         let mut buf = Vec::new();
         while matches!(reader.read_until(b'\n', &mut buf), Ok(n) if n > 0) {
             let line = String::from_utf8_lossy(&buf);
-            on_log(level, line.trim_end_matches(&['\n', '\r'][..]));
+            report::worker_log(level, line.trim_end_matches(['\n', '\r']));
             buf.clear();
         }
     })

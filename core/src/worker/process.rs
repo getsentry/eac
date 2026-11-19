@@ -1,19 +1,15 @@
 use std::io::{self, PipeWriter, Write};
 use std::os::fd::AsFd;
-use std::path::Path;
 use std::process::{Child, Command, Stdio};
-use std::sync::atomic::AtomicBool;
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
-use anyhow::{anyhow, bail, Context, Result};
+use anyhow::{bail, Context, Result};
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
-use super::interrupted::Interrupted;
-use super::logs::{self, LogFn};
-use super::pipes;
 use super::responses::Responses;
+use super::{logs, pipes, Interrupted};
 use crate::schema::{Ready, Request, Response, VERSION};
 
 /// How long a closing worker gets to exit before it is killed.
@@ -31,92 +27,54 @@ pub struct Worker {
     logs: Vec<JoinHandle<()>>,
 }
 
-/// What a worker's stdin, stdout and stderr are connected to.
-#[derive(Clone, Copy)]
-enum Output {
-    /// No stdin, and each line of output goes to the LogFn.
-    Logs(LogFn),
-    /// eac's terminal, so the process can prompt.
-    Terminal,
-}
-
 impl Worker {
-    /// Starts cmd in dir and waits for its ready line.
-    pub fn spawn(
-        label: &str,
-        cmd: Command,
-        dir: &Path,
-        on_log: LogFn,
-        cancel: &AtomicBool,
-    ) -> Result<Worker> {
-        Worker::start(label, cmd, dir, Output::Logs(on_log), cancel)
+    /// Starts cmd and waits for its ready line. Its stdout and stderr are
+    /// forwarded as logs.
+    pub fn spawn(label: &str, mut cmd: Command) -> Result<Worker> {
+        cmd.stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped());
+        Worker::start(label, cmd)
     }
 
     /// Like spawn, but on eac's terminal so the process can prompt, e.g. to
     /// log in. Its stdout goes to eac's stderr, which keeps eac's stdout for
     /// output meant to be piped.
-    pub fn spawn_attached(
-        label: &str,
-        cmd: Command,
-        dir: &Path,
-        cancel: &AtomicBool,
-    ) -> Result<Worker> {
-        Worker::start(label, cmd, dir, Output::Terminal, cancel)
+    pub fn spawn_attached(label: &str, mut cmd: Command) -> Result<Worker> {
+        let stdout = io::stderr().as_fd().try_clone_to_owned()?;
+        cmd.stdin(Stdio::inherit()).stdout(stdout).stderr(Stdio::inherit());
+        Worker::start(label, cmd)
     }
 
-    fn start(
-        label: &str,
-        mut cmd: Command,
-        dir: &Path,
-        output: Output,
-        cancel: &AtomicBool,
-    ) -> Result<Worker> {
+    fn start(label: &str, mut cmd: Command) -> Result<Worker> {
         let program = cmd.get_program().to_string_lossy().into_owned();
-        cmd.current_dir(dir);
-        match output {
-            Output::Logs(_) => cmd
-                .stdin(Stdio::null())
-                .stdout(Stdio::piped())
-                .stderr(Stdio::piped()),
-            Output::Terminal => cmd
-                .stdin(Stdio::inherit())
-                .stdout(io::stderr().as_fd().try_clone_to_owned()?)
-                .stderr(Stdio::inherit()),
-        };
         let (mut child, requests, responses) =
             pipes::spawn(&mut cmd).with_context(|| format!("starting {label} ({program})"))?;
-        let logs = match output {
-            Output::Logs(on_log) => logs::forward_output(&mut child, on_log),
-            Output::Terminal => vec![],
-        };
-
         // From here on, an early return closes the worker via Drop.
         let worker = Worker {
             label: label.to_string(),
+            logs: logs::forward_output(&mut child),
             child,
             requests: Some(requests),
             responses: Responses::read(responses),
             next_id: 0,
-            logs,
         };
-        worker.ready(cancel)?;
+        worker.ready()?;
         Ok(worker)
     }
 
     /// Waits for the ready line and checks its protocol version.
-    fn ready(&self, cancel: &AtomicBool) -> Result<()> {
-        let label = &self.label;
-        let ready = match self.responses.next_line(cancel) {
+    fn ready(&self) -> Result<()> {
+        let ready = match self.responses.next_line() {
             Ok(line) => line.and_then(|l| serde_json::from_str::<Ready>(&l).ok()),
             Err(e) if e.is::<Interrupted>() => return Err(e),
             Err(_) => None,
         };
         let Some(ready) = ready else {
-            bail!("{label} exited before it was ready; see its output above");
+            bail!("{} exited before it was ready; see its output above", self.label);
         };
         if ready.protocol != VERSION {
             bail!(
-                "{label} speaks protocol v{}, CLI speaks v{VERSION}: upgrade it",
+                "{} speaks protocol v{}, CLI speaks v{VERSION}: upgrade it",
+                self.label,
                 ready.protocol
             );
         }
@@ -129,25 +87,20 @@ impl Worker {
 
     /// Sends one request and decodes its result. A missing or null result
     /// decodes as T's default.
-    pub fn call<T, P>(&mut self, cancel: &AtomicBool, method: &str, params: P) -> Result<T>
-    where
-        T: DeserializeOwned + Default,
-        P: Serialize,
-    {
+    pub fn call<T: DeserializeOwned + Default>(
+        &mut self,
+        method: &str,
+        params: impl Serialize,
+    ) -> Result<T> {
         self.next_id += 1;
         let id = self.next_id;
         let mut line = serde_json::to_vec(&Request { id, method, params })?;
         line.push(b'\n');
-        let requests = self
-            .requests
-            .as_mut()
-            .ok_or_else(|| anyhow!("worker is closed"))?;
-        requests
-            .write_all(&line)
-            .with_context(|| format!("sending {method} to {}", self.label))?;
+        let requests = self.requests.as_mut().expect("open until dropped");
+        requests.write_all(&line).with_context(|| format!("sending {method} to {}", self.label))?;
 
         loop {
-            let line = match self.responses.next_line(cancel) {
+            let line = match self.responses.next_line() {
                 Ok(Some(line)) => line,
                 Ok(None) => bail!("{} exited during {method}", self.label),
                 Err(e) if e.is::<Interrupted>() => return Err(e),

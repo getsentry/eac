@@ -7,11 +7,9 @@ at the runners, the cases and the online judge below.
 
 from __future__ import annotations
 
-from datetime import datetime
 from typing import Any
 
-from eac import Case, Context, OfflineRunner, OnlineRunner, Record, Seed, judges, stable_hash
-from eac.common.judges.regex_judge import Regex
+from eac import Case, Handle, Judge, OfflineRunner, OnlineRunner, Score, Seed, Window, stable_hash
 
 
 class FakeProject(Seed):
@@ -20,6 +18,7 @@ class FakeProject(Seed):
     name = "fake_project"
 
     def __init__(self, slug: str = "demo"):
+        super().__init__()
         self.slug = slug
 
     def key(self) -> str:
@@ -39,31 +38,41 @@ class FakeProject(Seed):
 
 
 class AssistantRunner(OfflineRunner):
-    async def execute(self, case: Case, ctx: Context) -> dict[str, Any]:
-        project = ctx.seed("fake_project")
-        reply, tools = assistant(case.input["query"], project)
+    async def run_case(self, case: Case, *, seeds: dict[str, Handle], conversation_id: str) -> dict[str, Any]:
+        reply, tools = assistant(case.input["query"], seeds["fake_project"])
         return {"response": reply, "tool_calls": tools}
 
 
-class CalledTool(judges.Judge):
-    """A custom judge. Passes if the assistant called the given tool."""
+class Mentions(Judge):
+    """The fraction of the given words the reply mentions."""
+
+    name = "mentions"
+
+    def __init__(self, *words: str):
+        self.words = words
+
+    def judge(self, case: Case, *, seeds: dict[str, Handle], agent_trace: Any = None) -> Score:
+        reply = (case.output.get("response") or "").lower()
+        missing = [word for word in self.words if word.lower() not in reply]
+        return Score(
+            name=self.name,
+            score=1 - len(missing) / len(self.words),
+            explanation=f"missing: {', '.join(missing)}" if missing else None,
+        )
+
+
+class CalledTool(Judge):
+    """Passes if the assistant called the given tool."""
 
     name = "called_tool"
 
     def __init__(self, tool: str):
         self.tool = tool
 
-    def judge(
-        self,
-        *,
-        case_output: dict[str, Any],
-        case: Case,
-        seed_results: dict[str, dict[str, Any]],
-        agent_trace: Any = None,
-    ) -> judges.Score:
-        called = case_output.get("tool_calls") or []
+    def judge(self, case: Case, *, seeds: dict[str, Handle], agent_trace: Any = None) -> Score:
+        called = case.output.get("tool_calls") or []
         ok = self.tool in called
-        return judges.Score(
+        return Score(
             name=self.name,
             score=1.0 if ok else 0.0,
             explanation=None if ok else f"{self.tool} was not called; called {called}",
@@ -71,25 +80,32 @@ class CalledTool(judges.Judge):
         )
 
 
+class Replied(Judge):
+    """The online judge. Production runs have no expected output, so it checks
+    the reply alone."""
+
+    name = "replied"
+
+    def judge(self, case: Case, *, seeds: dict[str, Handle], agent_trace: Any = None) -> Score:
+        ok = bool(case.output.get("response"))
+        return Score(name=self.name, score=1.0 if ok else 0.0, explanation=None if ok else "empty reply")
+
+
 class ProdChats(OnlineRunner):
     """A real online runner would query your production traces. This one
-    returns fixed records so the example runs offline."""
+    returns fixed runs so the example works offline."""
 
-    def fetch(self, since: datetime, until: datetime, limit: int) -> list[Record]:
-        print(f"fetching chats from {since:%Y-%m-%d %H:%M} to {until:%H:%M}")
+    def collect_cases(self, window: Window) -> list[Case]:
+        print(f"collecting chats from {window.since:%Y-%m-%d %H:%M} to {window.until:%H:%M}")
         replies = [
             "Your DSN is https://abc123@o0.ingest.sentry.io/demo",
             "You're in the demo project.",
             "",  # a bad one, to show up in the aggregate
         ]
         return [
-            Record(id=f"trace-{i}", input={"query": "..."}, output={"response": reply})
-            for i, reply in enumerate(replies[:limit])
+            Case(name=f"trace-{i}", input={"query": "..."}, output={"response": reply})
+            for i, reply in enumerate(replies[: window.limit])
         ]
-
-
-def response(output: dict[str, Any] | None) -> str:
-    return (output or {}).get("response") or ""
 
 
 CASES = [
@@ -97,30 +113,23 @@ CASES = [
         name="get_dsn",
         input={"query": "What's my DSN?"},
         seeds=[FakeProject()],
-        judges=[
-            CalledTool("get_dsn"),
-            Regex([r"(?i)dsn", r"https://[^\s]+@[^\s]+/[^\s]+"], output_lambda=response),
-        ],
+        judges=[CalledTool("get_dsn"), Mentions("DSN", "ingest.sentry.io")],
         splits=["smoke"],
     ),
     Case(
         name="project_slug",
         input={"query": "Which project am I in?"},
         seeds=[FakeProject()],
-        judges=[judges.Contains(["demo"])],
+        judges=[Mentions("demo")],
         splits=["smoke"],
     ),
     Case(
         name="refuses_unknown",
         input={"query": "What is the airspeed velocity of an unladen swallow?"},
         seeds=[FakeProject()],
-        judges=[judges.Contains(["don't know"])],
+        judges=[Mentions("don't know")],
     ),
 ]
-
-# The online judge. Production records have no expected output, so it checks
-# the reply alone.
-ENDS_A_SENTENCE = judges.Contains(["."])
 
 
 def assistant(query: str, project: dict[str, Any]) -> tuple[str, list[str]]:

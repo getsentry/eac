@@ -8,5 +8,5 @@ offline:
 online:
   runner: ./dataset.py:ProdChats
   judges:
-    - name: contains
-      path: ./dataset.py:ENDS_A_SENTENCE
+    - name: replied
+      path: ./dataset.py:Replied

@@ -56,8 +56,8 @@ def discover(dataset):
         for seed in (seed for case in cases for seed in case.get("seeds", [])):
             if credentials := needs("seed"):
                 seed["credentials"] = credentials
-        return {"cases": cases, "args_schema": {"type": "object", "properties": {"model": {"type": "string"}}}}
-    return {"args_schema": {"type": "object"}}
+        return {"cases": cases}
+    return {}
 
 
 def needs(part):
@@ -121,9 +121,6 @@ def validate_args(mode, args, judges, judge_args):
     if any(set(values) - {"strict"} for values in judge_args.values()):
         raise ValueError("unknown judge args")
     log("validate", mode=mode, args=args, judges=judges, judge_args=judge_args)
-    if mode == "offline":
-        return {"model": "small", **args}
-    return {"region": "us", **args}
 
 
 def seed_setup(seed):
@@ -154,14 +151,14 @@ def fetch_trace(conversation_id):
     }
 
 
-def execute(case, seeds, args, conversation_id):
+def run_case(case, seeds, args, conversation_id):
     log(
-        "execute",
+        "run",
         case=case["name"],
         seeds=sorted(seeds),
         args=args,
         conversation_id=conversation_id,
-        together=together("execute", case["name"]),
+        together=together("run", case["name"]),
     )
     output = {"reply": case["input"]["reply"], "model": args.get("model"), "attributes": {"turns": 1}}
     return {"output": output, "metrics": {"total_tokens": 10, "cost_usd": 0.001, "llm_calls": 1}}
@@ -195,25 +192,25 @@ def judge(case, output, judges, seeds, trace, run):
     return {"scores": scores, **(fetched or {})}
 
 
-def fetch(since, until, limit, args):
-    log("fetch", since=since, until=until, limit=limit, args=args)
-    records = [
-        {"id": "trace_0", "conversation_id": "conv-0", "input": {"q": "hi"}, "output": {"reply": "thanks!"}},
-        {"id": "trace_1", "conversation_id": "conv-1", "input": {"q": "hey"}, "output": {"reply": ""}},
+def collect(since, until, limit, args):
+    log("collect", since=since, until=until, limit=limit, args=args)
+    cases = [
+        {"name": "trace_0", "conversation_id": "conv-0", "input": {"q": "hi"}, "output": {"reply": "thanks!"}},
+        {"name": "trace_1", "conversation_id": "conv-1", "input": {"q": "hey"}, "output": {"reply": ""}},
     ]
-    return records[:limit]
+    return cases[:limit]
 
 
-def online_judge(record, judges, judge_args, trace, agent):
-    fetched = fetch_trace(record.get("conversation_id")) if trace is None else None
+def online_judge(case, judges, judge_args, trace, agent):
+    fetched = fetch_trace(case.get("conversation_id")) if trace is None else None
     log(
         "online_judge",
-        record=record["id"],
+        case=case["name"],
         judges=judges,
         judge_args=judge_args,
         agent=agent,
-        together=together("online_judge", record["id"]),
+        together=together("online_judge", case["name"]),
     )
-    reply = (record.get("output") or {}).get("reply", "")
+    reply = (case.get("output") or {}).get("reply", "")
     checks = {"nonempty": bool(reply), "polite": "thanks" in reply}
     return {"scores": [{"name": j, "score": 1.0 if checks[j] else 0.0} for j in judges], **(fetched or {})}

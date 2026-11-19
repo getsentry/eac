@@ -11,12 +11,13 @@ Every run is saved to its own folder:
   outputs/          what your runner returned, per case
   traces/           agent traces the judges fetched
   scores/           each judge's scores, per case
+  results/          each dataset's results, for your own scripts
   summary.json      the overall results
 ```
 
 ## Uploading results
 
-eac never sends results anywhere. If you want them in a dashboard, point a script at the run folder. Commands that judge print the run id, so you can chain them:
+eac never sends results anywhere. If you want them in a dashboard, point a script at the run's `results/` folder. It's the one format meant for other tools: [`schemas/results.schema.json`](https://github.com/getsentry/eve/blob/main/schemas/results.schema.json) describes it, and its `schema_version` goes up whenever a change could break a reader. Commands that judge print the run id, so you can chain them:
 
 ```sh
 id=$(eac offline run); ./upload.py ".eac/runs/$id"

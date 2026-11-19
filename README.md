@@ -17,22 +17,12 @@ You write the runner that calls your system, the cases, and the judges that scor
    pip install -e sdks/python   # into the environment your evals run in
    ```
 
-2. Add a project. An empty `eac.yml` marks its root, and each dataset gets a folder with a `dataset.yml` and its code:
+2. Add a dataset: a folder anywhere in your repo with a `dataset.yml` and its code. eac finds every `dataset.yml` under the repo's root, or under the nearest folder with an [`eac.yml`](core/README.md#eacyml) if you need shared settings.
 
    ```
-   eac.yml
    evals/chat/
      dataset.yml
      dataset.py
-   ```
-
-   ```yaml
-   # eac.yml
-   runtimes:
-      python:
-         # TODO
-         env: {PYTHONPATH: ../../sdks/python}
-
    ```
 
    ```yaml
@@ -46,8 +36,7 @@ You write the runner that calls your system, the cases, and the judges that scor
 
    ```python
    # evals/chat/dataset.py
-   from eac import Case, OfflineRunner
-   from eac.judges import Contains
+   from eac import Case, Judge, OfflineRunner, Score
 
 
    def reply(query: str) -> str:
@@ -55,20 +44,22 @@ You write the runner that calls your system, the cases, and the judges that scor
 
 
    class ChatRunner(OfflineRunner):
-       def execute(self, case, ctx):
+       def run_case(self, case, *, seeds, conversation_id):
            return {"response": reply(case.input["query"])}
 
 
-   CASES = [
-      Case(
-        name="greets",
-        input={"query": "hi"},
-        judges=[Contains(["hello"])]
-      )
-   ]
+   class Greets(Judge):
+       name = "greets"
+
+       def judge(self, case, *, seeds, agent_trace=None):
+           ok = "hello" in case.output.get("response", "")
+           return Score(name=self.name, score=1.0 if ok else 0.0)
+
+
+   CASES = [Case(name="greets", input={"query": "hi"}, judges=[Greets()])]
    ```
 
-3. Run it from the project's root:
+3. Run it from the repo's root:
 
    ```sh
    eac list                                                   # the datasets and cases eac found
@@ -76,7 +67,7 @@ You write the runner that calls your system, the cases, and the judges that scor
 
    # Alternatively, run each step separately
    eac offline seed --dataset chat                            # seed (create fixtures) into a new run
-   eac offline collect                                        # collect (execute cases) for the latest run
+   eac offline collect                                        # collect (run each case) for the latest run
    eac offline judge                                          # judge (judge output of collect) for the latest run
    ```
 
@@ -85,7 +76,7 @@ project to start from.
 
 ### Online evals
 
-Online evals judge what your system already did in production, so there are no cases or seeds. You write the runner that collects production records and the judges that score them.
+Online evals judge what your system already did in production, so nothing is re-run and there are no seeds. You write the runner that collects production runs as cases, and the judges that score them.
 
 1. Install the `eac` CLI and SDK as in step 1 above.
 
@@ -98,34 +89,30 @@ Online evals judge what your system already did in production, so there are no c
    online:
      runner: ./dataset.py:ProdChats
      judges:
-       - {name: greets, path: ./dataset.py:GREETS}
+       - {name: greets, path: ./dataset.py:Greets}
    ```
 
    ```python
-   # evals/chat/dataset.py
-   from eac import OnlineRunner, Record
-   from eac.judges import Contains
+   # evals/chat/dataset.py, next to the Greets judge above
+   from eac import Case, OnlineRunner
 
 
    class ProdChats(OnlineRunner):
-       def fetch(self, since, until, limit):
+       def collect_cases(self, window):
            rows = [{"id": "trace-1", "query": "hi", "reply": "hello there"}]  # query production here
            return [
-               Record(id=row["id"], input={"query": row["query"]}, output={"response": row["reply"]})
-               for row in rows[:limit]
+               Case(name=row["id"], input={"query": row["query"]}, output={"response": row["reply"]})
+               for row in rows[: window.limit]
            ]
-
-
-   GREETS = Contains(["hello"])
    ```
 
-3. Run it from the project's root:
+3. Run it from the repo's root:
 
    ```sh
-   eac online run --dataset chat --judge greets --since 24h   # fetch the last 24h of records and judge them
+   eac online run --dataset chat --judge greets --since 24h   # collect the last 24h of production runs and judge them
 
    # Alternatively, run each step separately
-   eac online collect --dataset chat --since 24h              # collect (fetch records) into a new run
+   eac online collect --dataset chat --since 24h              # collect production runs as cases into a new run
    eac online judge --judge greets                            # judge the latest collected run
    ```
 

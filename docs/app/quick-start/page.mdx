@@ -26,16 +26,15 @@ pip install -e sdks/python   # needs Python 3.11+
 
 </LanguageCode>
 
-## Create a project
+## Add a dataset
 
-An `eac.yml` marks the root of your project. It can be empty. Each dataset gets its own folder:
+Each dataset gets its own folder, anywhere in your repo. eac finds it on its own, so there's no project config to write:
 
 <LanguageCode>
 
 <ForLanguage lang="python">
 
 ```text
-eac.yml
 evals/chat/
   dataset.yml
   dataset.py
@@ -63,15 +62,14 @@ offline:
 
 </LanguageCode>
 
-Then write the runner and cases:
+Then write the runner, a judge and the cases:
 
 <LanguageCode>
 
 <CodeFile filename="evals/chat/dataset.py">
 
 ```python
-from eac import Case, OfflineRunner
-from eac.judges import Contains
+from eac import Case, Judge, OfflineRunner, Score
 
 
 def reply(query: str) -> str:
@@ -79,13 +77,19 @@ def reply(query: str) -> str:
 
 
 class ChatRunner(OfflineRunner):
-    def execute(self, case, ctx):
+    def run_case(self, case, *, seeds, conversation_id):
         return {"response": reply(case.input["query"])}
 
 
-CASES = [
-    Case(name="greets", input={"query": "hi"}, judges=[Contains(["hello"])]),
-]
+class Greets(Judge):
+    name = "greets"
+
+    def judge(self, case, *, seeds, agent_trace=None):
+        ok = "hello" in case.output.get("response", "")
+        return Score(name=self.name, score=1.0 if ok else 0.0)
+
+
+CASES = [Case(name="greets", input={"query": "hi"}, judges=[Greets()])]
 ```
 
 </CodeFile>
@@ -93,6 +97,8 @@ CASES = [
 </LanguageCode>
 
 ## Run it
+
+From the root of your repo:
 
 ```sh
 eac list          # see what eac found

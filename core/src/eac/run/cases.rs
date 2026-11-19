@@ -1,19 +1,22 @@
 //! The output, agent trace, scores and status a run records for each case.
 
+use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use chrono::{DateTime, Utc};
-
 use crate::schema::{is_empty, nullable, Metrics, Object, Score};
 
+/// `passed` when every score is 1, `failed` when any is lower, `error` when
+/// the runner or a judge failed, and `skipped` when there are no scores. Null
+/// scores don't count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
     Passed,
     Failed,
     Error,
+    Skipped,
 }
 
 impl Status {
@@ -22,6 +25,7 @@ impl Status {
             Status::Passed => "passed",
             Status::Failed => "failed",
             Status::Error => "error",
+            Status::Skipped => "skipped",
         }
     }
 }
@@ -34,17 +38,13 @@ pub struct Output {
     pub input: Option<Object>,
     #[serde(default)]
     pub output: Option<Object>,
-    #[serde(
-        default,
-        deserialize_with = "nullable",
-        skip_serializing_if = "String::is_empty"
-    )]
+    #[serde(default, deserialize_with = "nullable", skip_serializing_if = "String::is_empty")]
     pub error: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation_id: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metrics: Option<Metrics>,
-    /// Absent for fetched production records.
+    /// Absent for collected production runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at: Option<DateTime<Utc>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -69,33 +69,25 @@ pub struct Scored {
     pub status: Status,
     #[serde(default, deserialize_with = "nullable")]
     pub scores: Vec<Score>,
-    #[serde(
-        default,
-        deserialize_with = "nullable",
-        skip_serializing_if = "String::is_empty"
-    )]
+    #[serde(default, deserialize_with = "nullable", skip_serializing_if = "String::is_empty")]
     pub error: String,
     #[serde(default)]
     pub duration_seconds: f64,
 }
 
-/// An error always wins, otherwise there must be at least one non-null score
-/// and all of them must be 1.0.
+/// An error always wins. A case with no non-null score is skipped, otherwise
+/// every non-null score must be 1.0 to pass.
 pub fn status_for(scores: &[Score], exec_err: &str) -> Status {
+    let scores: Vec<f64> = scores.iter().filter_map(|s| s.score).collect();
     if !exec_err.is_empty() {
-        return Status::Error;
+        Status::Error
+    } else if scores.is_empty() {
+        Status::Skipped
+    } else if scores.iter().all(|&s| s == 1.0) {
+        Status::Passed
+    } else {
+        Status::Failed
     }
-    let mut scored = 0;
-    for score in scores.iter().filter_map(|s| s.score) {
-        scored += 1;
-        if score != 1.0 {
-            return Status::Failed;
-        }
-    }
-    if scored == 0 {
-        return Status::Failed;
-    }
-    Status::Passed
 }
 
 #[cfg(test)]
@@ -103,23 +95,17 @@ mod tests {
     use super::*;
 
     fn score(value: Option<f64>) -> Score {
-        Score {
-            name: "j".into(),
-            score: value,
-            ..Default::default()
-        }
+        Score { name: "j".into(), score: value, ..Default::default() }
     }
 
     #[test]
     fn status() {
         assert_eq!(status_for(&[score(Some(1.0))], ""), Status::Passed);
-        assert_eq!(
-            status_for(&[score(Some(1.0)), score(None)], ""),
-            Status::Passed
-        );
+        assert_eq!(status_for(&[score(Some(1.0)), score(None)], ""), Status::Passed);
         assert_eq!(status_for(&[score(Some(0.5))], ""), Status::Failed);
-        assert_eq!(status_for(&[score(None)], ""), Status::Failed);
-        assert_eq!(status_for(&[], ""), Status::Failed);
+        assert_eq!(status_for(&[score(None)], ""), Status::Skipped);
+        assert_eq!(status_for(&[], ""), Status::Skipped);
+        assert_eq!(status_for(&[], "boom"), Status::Error);
         assert_eq!(status_for(&[score(Some(1.0))], "boom"), Status::Error);
     }
 }

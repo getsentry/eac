@@ -2,7 +2,7 @@ export const metadata = {title: 'Online evals'};
 
 # Online evals
 
-Online evals score what your system already did in production. There are no cases or fixtures. You fetch recent records and judge them.
+Online evals score what your system already did in production. Nothing is re-run and there are no fixtures. You collect recent production runs as cases and judge them.
 
 ## Set it up
 
@@ -18,33 +18,43 @@ runtime: python
 online:
   runner: ./dataset.py:ProdChats
   judges:
-    - {name: greets, path: ./dataset.py:GREETS}
+    - {name: greets, path: ./dataset.py:Greets}
 ```
 
 </CodeFile>
 
 </LanguageCode>
 
-The runner's `fetch` returns records from a time window:
+The runner's `collect_cases` returns what happened in a time window, as cases with their `output` already filled in:
 
 <LanguageCode>
 
 <CodeFile filename="evals/chat/dataset.py">
 
 ```python
-from eac import OnlineRunner, Record
-from eac.judges import Contains
+from eac import Case, Judge, OnlineRunner, Score
 
 
 class ProdChats(OnlineRunner):
-    def fetch(self, since, until, limit):
+    def collect_cases(self, window):
+        rows = query_production(window.since, window.until, window.limit)
         return [
-            Record(id=row.id, input={"query": row.query}, output={"response": row.reply})
-            for row in query_production(since, until, limit)
+            Case(
+                name=row.id,
+                input={"query": row.query},
+                output={"response": row.reply},
+                conversation_id=row.trace_id,  # lets judges fetch the agent trace
+            )
+            for row in rows
         ]
 
 
-GREETS = Contains(["hello"])
+class Greets(Judge):
+    name = "greets"
+
+    def judge(self, case, *, seeds, agent_trace=None):
+        ok = "hello" in case.output.get("response", "")
+        return Score(name=self.name, score=1.0 if ok else 0.0)
 ```
 
 </CodeFile>
@@ -58,7 +68,7 @@ eac online run --judge greets --since 24h
 ```
 
 <Callout type="note">
-  Production records don't have an expected output, so judges like `Equals` won't work here. Online runs report average scores and never fail.
+  Production runs don't have an expected output, so judges that compare against one should return `None`. Online runs report average scores and never fail.
 </Callout>
 
-Judges you want in every dataset can go under `online.judges` in `eac.yml`.
+`--args` reach the runner as `self.args`, like offline. To use a judge in several datasets, point each `dataset.yml` at the same code.

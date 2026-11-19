@@ -24,7 +24,8 @@ pub fn parse_count(s: &str) -> Result<usize, String> {
 
 /// Parses a duration such as "30m", "1h30m", "1.5h" or "1d".
 pub fn parse_duration(s: &str) -> Result<Duration, String> {
-    humantime::parse_duration(s).map_err(|e| format!("invalid duration {s:?} ({e}), e.g. 30m, 1h, 24h"))
+    humantime::parse_duration(s)
+        .map_err(|e| format!("invalid duration {s:?} ({e}), e.g. 30m, 1h, 24h"))
 }
 
 #[cfg(test)]
@@ -46,10 +47,7 @@ mod tests {
 
     #[test]
     fn meta_and_args() {
-        assert_eq!(
-            parse_meta("team=evals=x"),
-            Ok(("team".into(), "evals=x".into()))
-        );
+        assert_eq!(parse_meta("team=evals=x"), Ok(("team".into(), "evals=x".into())));
         assert!(parse_meta("=x").is_err());
         assert!(parse_meta("nope").is_err());
         assert!(parse_object(r#"{"model": "big"}"#).is_ok());

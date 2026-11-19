@@ -1,92 +1,74 @@
-//! Finding and checking dataset.yml files.
-
 use std::collections::HashSet;
-use std::fs;
-use std::path::{Path, PathBuf};
+use std::path::Path;
 
 use anyhow::{bail, Context, Result};
 use serde::{Deserialize, Serialize};
 
-use super::paths::resolve_ref;
-use super::runtime::{check_runtime, entry_runtime};
-use super::loader::{read_yaml, Loader};
-use super::project::DATASET_FILE;
+use super::paths::{relative, resolve_ref};
+use super::runtime::check_runtime;
+use super::{read_yaml, DATASET_FILE};
 use crate::schema::{nullable, DatasetRef, JudgeRef, Mode, Object};
 
-/// Never searched for dataset files. Hidden directories are skipped too.
-const SKIP_DIRS: &[&str] = &[
-    "node_modules",
-    "__pycache__",
-    "site-packages",
-    "venv",
-    "target",
-    "dist",
-    "build",
-];
-
-/// A dataset.yml's `offline` section, plus the file's top-level fields.
-#[derive(Clone, Debug)]
-pub struct OfflineDataset {
+/// A dataset.yml: a dataset's code and how it runs offline, online or both.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct DatasetConfig {
     pub name: String,
     /// The dataset.yml, relative to root.
+    #[serde(skip)]
     pub file: String,
     /// The production agent it exercises, for trace attribution.
+    #[serde(default)]
     pub agent: Option<String>,
     /// The SDK worker that runs it, one of RUNTIMES.
     pub runtime: String,
-    /// The OfflineRunner reference, module:attr or ./file.py:attr relative
-    /// to root.
+    #[serde(default)]
+    pub offline: Option<OfflineConfig>,
+    #[serde(default)]
+    pub online: Option<OnlineConfig>,
+}
+
+/// A dataset.yml's `offline` section.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OfflineConfig {
+    /// The OfflineRunner, as a code reference. Code references are
+    /// module:attr or ./file.py:attr, made relative to root when loaded.
     pub runner: String,
-    /// The sequence of Cases, as a reference.
+    /// The sequence of Cases, as a code reference.
     pub cases: String,
+    #[serde(default)]
     pub shard_config: Sharding,
     /// How many cases run at once, each on its own worker.
+    #[serde(default = "default_concurrency")]
     pub concurrency: usize,
+    #[serde(default)]
     pub comparisons: Vec<Comparison>,
 }
 
 /// A dataset.yml's `online` section.
-#[derive(Clone, Debug)]
-pub struct OnlineDataset {
-    pub name: String,
-    pub file: String,
-    pub agent: Option<String>,
-    pub runtime: String,
-    /// The OnlineRunner, as a reference.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct OnlineConfig {
+    /// The OnlineRunner, as a code reference.
     pub runner: String,
-    /// What `--judge` picks from. The dataset's own judges come first, then
-    /// eac.yml's online.judges that none of them shadow by name.
-    pub judges: Vec<JudgeRef>,
+    /// What `--judge` picks from.
+    #[serde(default)]
+    pub judges: Vec<JudgeEntry>,
     /// How many records are judged at once, each on its own worker.
+    #[serde(default = "default_concurrency")]
     pub concurrency: usize,
 }
 
-impl OfflineDataset {
-    /// What workers import the dataset from.
-    pub fn code(&self) -> DatasetRef {
-        DatasetRef {
-            name: self.name.clone(),
-            mode: Mode::Offline,
-            runner: self.runner.clone(),
-            cases: Some(self.cases.clone()),
-            judges: vec![],
-        }
-    }
+/// An online judge. It runs in the dataset's worker.
+#[derive(Clone, Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct JudgeEntry {
+    /// What --judge and --judge-args name it by.
+    pub name: String,
+    pub path: String,
 }
 
-impl OnlineDataset {
-    pub fn code(&self) -> DatasetRef {
-        DatasetRef {
-            name: self.name.clone(),
-            mode: Mode::Online,
-            runner: self.runner.clone(),
-            cases: None,
-            judges: self.judges.clone(),
-        }
-    }
-}
-
-/// Runs a dataset's cases once per arm, each with different args.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Comparison {
@@ -99,20 +81,14 @@ pub struct Comparison {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub judges: Vec<String>,
     #[serde(default, deserialize_with = "nullable")]
-    pub arms: Vec<Arm>,
+    pub arms: Vec<ComparisonArm>,
 }
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
-pub struct Arm {
+pub struct ComparisonArm {
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub sha: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "nullable",
-        skip_serializing_if = "Object::is_empty"
-    )]
+    #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Object::is_empty")]
     pub args: Object,
 }
 
@@ -127,211 +103,108 @@ pub struct Sharding {
 
 impl Default for Sharding {
     fn default() -> Self {
-        Sharding {
-            cases_per_shard: 20,
-            max_shards: 8,
-        }
+        Sharding { cases_per_shard: 20, max_shards: 8 }
     }
 }
 
 impl Sharding {
     pub fn shard_count(&self, cases: usize) -> usize {
-        cases
-            .div_ceil(self.cases_per_shard.max(1))
-            .clamp(1, self.max_shards.max(1))
+        cases.div_ceil(self.cases_per_shard.max(1)).clamp(1, self.max_shards.max(1))
     }
 }
 
-/// A dataset.yml as written.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DatasetFile {
-    name: String,
-    #[serde(default)]
-    agent: Option<String>,
-    runtime: String,
-    #[serde(default)]
-    offline: Option<DatasetOfflineFile>,
-    #[serde(default)]
-    online: Option<DatasetOnlineFile>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DatasetOfflineFile {
-    runner: String,
-    cases: String,
-    #[serde(default)]
-    shard_config: Sharding,
-    #[serde(default)]
-    concurrency: Option<usize>,
-    #[serde(default)]
-    comparisons: Vec<Comparison>,
-}
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-struct DatasetOnlineFile {
-    runner: String,
-    #[serde(default)]
-    judges: Vec<JudgeFile>,
-    #[serde(default)]
-    concurrency: Option<usize>,
-}
-
-/// An online judge entry, in a dataset.yml or eac.yml's online.judges.
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct JudgeFile {
-    /// What --judge and --judge-args name it by.
-    name: String,
-    path: String,
-    /// Required in eac.yml. In a dataset.yml it defaults to the dataset's runtime.
-    #[serde(default)]
-    runtime: Option<String>,
-}
-
-impl Loader<'_> {
-    /// Checks a dataset.yml into its offline and online datasets. `rel` is its
-    /// path relative to root, and ./file references are relative to its folder.
-    pub fn dataset(
-        &self,
-        path: &Path,
-        rel: &str,
-        shared_judges: &[(JudgeRef, String)],
-    ) -> Result<(Option<OfflineDataset>, Option<OnlineDataset>)> {
-        let Some(d) = read_yaml::<DatasetFile>(path)? else {
+impl DatasetConfig {
+    /// Reads and checks the dataset.yml at path. Its ./file references are
+    /// relative to its folder, and are made relative to root, where workers
+    /// run.
+    pub fn load(root: &Path, path: &Path) -> Result<DatasetConfig> {
+        let Some(mut d) = read_yaml::<DatasetConfig>(path)? else {
             bail!("{DATASET_FILE} is empty; it needs a name, a runtime and an offline or online section");
         };
-        let dir = path.parent().expect("a dataset file has a folder");
+        d.file = relative(root, path);
         check_name(&d.name)?;
         check_runtime(&d.runtime).context("runtime")?;
         if d.offline.is_none() && d.online.is_none() {
             bail!("dataset {} needs an offline or online section", d.name);
         }
 
-        let offline = match d.offline {
-            None => None,
-            Some(o) => {
-                let mut comparisons = HashSet::new();
-                for c in &o.comparisons {
-                    if !comparisons.insert(&c.name) {
-                        bail!("offline: more than one comparison is named {:?}", c.name);
-                    }
-                }
-                Some(OfflineDataset {
-                    name: d.name.clone(),
-                    file: rel.to_string(),
-                    agent: d.agent.clone(),
-                    runtime: d.runtime.clone(),
-                    runner: resolve_ref(self.root, dir, &o.runner).context("offline.runner")?,
-                    cases: resolve_ref(self.root, dir, &o.cases).context("offline.cases")?,
-                    shard_config: o.shard_config,
-                    concurrency: concurrency(o.concurrency).context("offline.concurrency")?,
-                    comparisons: o.comparisons,
-                })
-            }
+        let dir = path.parent().expect("a dataset file has a folder");
+        let resolve = |reference: &mut String, what: &str| -> Result<()> {
+            *reference = resolve_ref(root, dir, reference).context(what.to_string())?;
+            Ok(())
         };
-
-        let online = match d.online {
-            None => None,
-            Some(o) => {
-                let own = self
-                    .judges(o.judges, dir, Some(&d.runtime))
-                    .context("online.judges")?;
-                // A dataset's own judges come first and replace shared ones of
-                // the same name.
-                let mut judges: Vec<JudgeRef> = own.iter().map(|(j, _)| j.clone()).collect();
-                for (judge, runtime) in shared_judges {
-                    if own.iter().any(|(j, _)| j.name == judge.name) {
-                        continue;
-                    }
-                    if *runtime != d.runtime {
-                        bail!(
-                            "eac.yml's online.judges {} runs in {runtime}, but judges run in their dataset's worker, which is {}",
-                            judge.name,
-                            d.runtime
-                        );
-                    }
-                    judges.push(judge.clone());
-                }
-                if judges.is_empty() {
-                    bail!("online: no judges; give it judges, or add online.judges to eac.yml");
-                }
-                Some(OnlineDataset {
-                    name: d.name.clone(),
-                    file: rel.to_string(),
-                    agent: d.agent.clone(),
-                    runtime: d.runtime.clone(),
-                    runner: resolve_ref(self.root, dir, &o.runner).context("online.runner")?,
-                    judges,
-                    concurrency: concurrency(o.concurrency).context("online.concurrency")?,
-                })
+        if let Some(o) = &mut d.offline {
+            resolve(&mut o.runner, "offline.runner")?;
+            resolve(&mut o.cases, "offline.cases")?;
+            if o.concurrency == 0 {
+                bail!("offline.concurrency: must be at least 1");
             }
-        };
-        Ok((offline, online))
+            if let Some(name) = first_duplicate(o.comparisons.iter().map(|c| &c.name)) {
+                bail!("offline: more than one comparison is named {name:?}");
+            }
+        }
+        if let Some(o) = &mut d.online {
+            resolve(&mut o.runner, "online.runner")?;
+            if let Some(name) = first_duplicate(o.judges.iter().map(|j| &j.name)) {
+                bail!("online.judges: more than one judge is named {name:?}");
+            }
+            for j in &mut o.judges {
+                resolve(&mut j.path, &format!("online.judges: judge {}", j.name))?;
+            }
+            if o.judges.is_empty() {
+                bail!("online: no judges; give it at least one under online.judges");
+            }
+            if o.concurrency == 0 {
+                bail!("online.concurrency: must be at least 1");
+            }
+        }
+        Ok(d)
     }
 
-    /// Checks judge entries, pairing each with its runtime. `dir` is the base
-    /// for ./file references.
-    pub fn judges(
-        &self,
-        entries: Vec<JudgeFile>,
-        dir: &Path,
-        dataset_runtime: Option<&str>,
-    ) -> Result<Vec<(JudgeRef, String)>> {
-        let mut names = HashSet::new();
-        let mut out = Vec::new();
-        for j in entries {
-            if !names.insert(j.name.clone()) {
-                bail!("more than one judge is named {:?}", j.name);
-            }
-            let runtime = entry_runtime(j.runtime, dataset_runtime)
-                .with_context(|| format!("judge {}", j.name))?;
-            let path =
-                resolve_ref(self.root, dir, &j.path).with_context(|| format!("judge {}", j.name))?;
-            out.push((JudgeRef { name: j.name, path }, runtime));
+    /// A copy with only mode's section, or None if it doesn't have one. A
+    /// mode of None keeps both.
+    pub fn only(&self, mode: Option<Mode>) -> Option<DatasetConfig> {
+        let mut d = self.clone();
+        match mode {
+            Some(Mode::Offline) => d.online = None,
+            Some(Mode::Online) => d.offline = None,
+            None => {}
         }
-        Ok(out)
+        (d.offline.is_some() || d.online.is_some()).then_some(d)
+    }
+
+    /// Where workers import the dataset's code from for mode. Panics if it
+    /// has no section for mode.
+    pub fn code(&self, mode: Mode) -> DatasetRef {
+        let (runner, cases, judges) = match mode {
+            Mode::Offline => {
+                let o = self.offline.as_ref().expect("an offline dataset");
+                (o.runner.clone(), Some(o.cases.clone()), vec![])
+            }
+            Mode::Online => {
+                let o = self.online.as_ref().expect("an online dataset");
+                let judges = o
+                    .judges
+                    .iter()
+                    .map(|j| JudgeRef { name: j.name.clone(), path: j.path.clone() });
+                (o.runner.clone(), None, judges.collect())
+            }
+        };
+        DatasetRef { name: self.name.clone(), mode, runner, cases, judges }
+    }
+
+    /// The configured concurrency for mode, if it has a section for it.
+    pub fn concurrency(&self, mode: Mode) -> Option<usize> {
+        match mode {
+            Mode::Offline => self.offline.as_ref().map(|o| o.concurrency),
+            Mode::Online => self.online.as_ref().map(|o| o.concurrency),
+        }
     }
 }
 
-/// Every dataset.yml under root, sorted. Skips hidden directories, SKIP_DIRS
-/// and the `skip` paths.
-pub fn find_dataset_files(root: &Path, skip: &[PathBuf]) -> Result<Vec<PathBuf>> {
-    let mut found = Vec::new();
-    let mut dirs = vec![root.to_path_buf()];
-    while let Some(dir) = dirs.pop() {
-        let entries = fs::read_dir(&dir).with_context(|| format!("searching {}", dir.display()))?;
-        for entry in entries {
-            let entry = entry?;
-            let path = entry.path();
-            if skip.contains(&path) {
-                continue;
-            }
-            let name = entry.file_name();
-            let name = name.to_string_lossy();
-            // Symlinks aren't followed, so the search can't loop.
-            let kind = entry.file_type()?;
-            if kind.is_dir() {
-                if !name.starts_with('.') && !SKIP_DIRS.contains(&name.as_ref()) {
-                    dirs.push(path);
-                }
-            } else if kind.is_file() && name == DATASET_FILE {
-                found.push(path);
-            }
-        }
-    }
-    found.sort();
-    Ok(found)
-}
-
-/// A section's concurrency, defaulting to 1.
-fn concurrency(n: Option<usize>) -> Result<usize> {
-    match n {
-        Some(0) => bail!("must be at least 1"),
-        n => Ok(n.unwrap_or(1)),
-    }
+/// A section that doesn't say runs one case at a time.
+fn default_concurrency() -> usize {
+    1
 }
 
 /// Dataset names key run files, so they stay plain.
@@ -341,4 +214,9 @@ fn check_name(name: &str) -> Result<()> {
         bail!("dataset name {name:?}: names are lowercase letters, digits and _");
     }
     Ok(())
+}
+
+fn first_duplicate<'a>(names: impl IntoIterator<Item = &'a String>) -> Option<&'a String> {
+    let mut seen = HashSet::new();
+    names.into_iter().find(|name| !seen.insert(*name))
 }

@@ -51,22 +51,25 @@ def handle(method, p):
     if method == "discover":
         return ds.discover(p["dataset"])
     if method == "args.validate":
-        args = ds.validate_args(p["mode"], p.get("args", {}), p.get("judges", []), p.get("judge_args", {}))
-        return {"args": args, **ds.credentials(p["mode"], p.get("judges", []))}
+        ds.validate_args(p["mode"], p.get("args", {}), p.get("judges", []), p.get("judge_args", {}))
+        return ds.credentials(p["mode"], p.get("judges", []))
     if method == "seed.setup":
         return ds.seed_setup(p["seed"])
     if method == "seed.teardown":
         ds.seed_teardown(p["seed"], p.get("handle", {}))
         return {}
-    if method == "case.execute":
-        return ds.execute(p["case"], p.get("seeds", {}), p.get("args", {}), p["conversation_id"])
+    if method == "case.run":
+        return ds.run_case(p["case"], p.get("seeds", {}), p.get("args", {}), p["conversation_id"])
     if method == "case.judge":
-        run = {k: p[k] for k in ("conversation_id", "agent", "started_at", "ended_at") if k in p}
-        return ds.judge(p["case"], p.get("output"), p.get("judges", []), p.get("seeds", {}), p.get("trace"), run)
-    if method == "online.fetch":
-        return {"records": ds.fetch(p["since"], p["until"], p["limit"], p.get("args", {}))}
+        case = p["case"]
+        run = {k: p[k] for k in ("agent", "started_at", "ended_at") if k in p}
+        if "conversation_id" in case:
+            run["conversation_id"] = case["conversation_id"]
+        return ds.judge(case, case.get("output"), p.get("judges", []), p.get("seeds", {}), p.get("trace"), run)
+    if method == "online.collect":
+        return {"cases": ds.collect(p["since"], p["until"], p["limit"], p.get("args", {}))}
     if method == "online.judge":
-        return ds.online_judge(p["record"], p["judges"], p.get("judge_args", {}), p.get("trace"), p.get("agent"))
+        return ds.online_judge(p["case"], p["judges"], p.get("judge_args", {}), p.get("trace"), p.get("agent"))
     raise ValueError(f"unknown method {method!r}")
 
 

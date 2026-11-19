@@ -2,14 +2,13 @@
 //! notice an interrupt.
 
 use std::io::{self, BufRead, BufReader, PipeReader};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::Duration;
 
 use anyhow::Result;
 
-use super::interrupted::Interrupted;
+use super::{interrupted, Interrupted};
 
 /// How often a blocked call checks whether the user interrupted.
 const POLL: Duration = Duration::from_millis(100);
@@ -24,17 +23,10 @@ impl Responses {
     pub fn read(pipe: PipeReader) -> Responses {
         let (tx, lines) = mpsc::channel();
         thread::spawn(move || {
-            let mut reader = BufReader::new(pipe);
-            loop {
-                let mut line = String::new();
-                match reader.read_line(&mut line) {
-                    Ok(0) => return,
-                    Ok(_) if tx.send(Ok(line)).is_ok() => {}
-                    Ok(_) => return,
-                    Err(e) => {
-                        let _ = tx.send(Err(e));
-                        return;
-                    }
+            for line in BufReader::new(pipe).lines() {
+                let failed = line.is_err();
+                if tx.send(line).is_err() || failed {
+                    return;
                 }
             }
         });
@@ -42,15 +34,12 @@ impl Responses {
     }
 
     /// Waits for the next response line. None means the worker closed fd 4.
-    pub fn next_line(&self, cancel: &AtomicBool) -> Result<Option<String>> {
+    pub fn next_line(&self) -> Result<Option<String>> {
         loop {
             match self.lines.recv_timeout(POLL) {
-                Ok(Ok(line)) => return Ok(Some(line)),
-                Ok(Err(e)) => return Err(e.into()),
+                Ok(line) => return Ok(Some(line?)),
                 Err(RecvTimeoutError::Disconnected) => return Ok(None),
-                Err(RecvTimeoutError::Timeout) if cancel.load(Ordering::Relaxed) => {
-                    return Err(Interrupted.into())
-                }
+                Err(RecvTimeoutError::Timeout) if interrupted() => return Err(Interrupted.into()),
                 Err(RecvTimeoutError::Timeout) => {}
             }
         }

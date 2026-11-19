@@ -1,10 +1,14 @@
 [project]
 name = "eac-sdk"
 dynamic = ["version"]
-description = "Define evals in code; run them with the eac CLI."
+description = "Evals as code"
+readme = "README.md"
 requires-python = ">=3.11"
 license = "Apache-2.0"
 dependencies = []
+
+[project.urls]
+Homepage = "https://github.com/getsentry/eac"
 
 [build-system]
 requires = ["hatchling"]

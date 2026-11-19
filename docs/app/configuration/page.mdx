@@ -1,0 +1,43 @@
+export const metadata = {title: 'Configuration'};
+
+# Configuration
+
+## eac.yml
+
+This file marks your project's root. Every key is optional, so an empty file works fine.
+
+```yaml
+artifacts: .eac             # where runs are saved
+exclude: [legacy_evals]     # folders to skip when looking for datasets
+
+runtimes:
+  python:
+    command: [uv, run, python]
+    env: {PYTHONPATH: src}
+
+online:
+  judges:                   # judges every online dataset can use
+    - {name: polite, path: "evals.judges:Polite"}
+```
+
+If you don't set a Python command, eac uses your active virtualenv, then the nearest `.venv`, then `uv run python` if there's a `uv.lock`, then `python3`. It also loads a `.env` file next to `eac.yml`.
+
+## dataset.yml
+
+```yaml
+name: chat                  # lowercase, digits and underscores
+runtime: python
+agent: chat_agent           # optional, used to look up traces
+
+offline:
+  runner: ./dataset.py:ChatRunner
+  cases: ./dataset.py:CASES
+  concurrency: 4            # optional, defaults to 1
+
+online:
+  runner: ./dataset.py:ProdChats
+  judges:
+    - {name: polite, path: ./judges.py:Polite}
+```
+
+A dataset needs `offline`, `online`, or both. Code can be referenced as `./file.py:name` (relative to the YAML file) or `module.path:name`.

@@ -1,5 +1,4 @@
-"""eac - define evals in code, run them with the eac CLI."""
-
+from eac._version import __version__
 from eac.credential import Credential
 from eac.judge.judge import Judge
 from eac.models import (
@@ -19,6 +18,7 @@ from eac.protocol import PROTOCOL_VERSION
 from eac.seed.seed import Seed, current_week_salt
 
 __all__ = [
+    "__version__",
     "AgentRun",
     "AgentTrace",
     "Case",

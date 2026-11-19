@@ -1,0 +1,62 @@
+export const metadata = {title: 'Seeds'};
+
+# Seeds
+
+Seeds set up the fixtures your cases need, like a test project or user, and clean them up afterwards.
+
+<LanguageCode>
+
+```python
+from eac import Seed, stable_hash
+
+class Project(Seed):
+    name = "project"
+
+    def __init__(self, slug: str = "demo"):
+        super().__init__()
+        self.slug = slug
+
+    def key(self) -> str:
+        return stable_hash({"seed": self.name, "slug": self.slug})
+
+    def setup(self) -> dict:
+        project = create_project(self.slug)
+        return {"id": project.id, "slug": self.slug}
+
+    def cleanup(self, handle: dict) -> None:
+        delete_project(handle["id"])
+```
+
+</LanguageCode>
+
+Attach it with `Case(seeds=[Project()])`, then read it in your runner with `ctx.seed("project")`.
+
+## Caching
+
+Setting up fixtures can be slow, so eac caches them between runs:
+
+- Seeds with the same `key()` are set up once and shared.
+- By default, the key changes when you edit the seed's code.
+- `eac offline prune` cleans up seeds nothing uses anymore.
+
+If a case changes its fixtures, use `Case(cache=False)` to get a fresh one each run. If a seed can never be reused, set `cacheable = False` on it.
+
+## Sharing across machines
+
+The cache lives on your machine by default. To share fixtures across CI jobs, store them somewhere shared by implementing `load_cached`, `save_cached` and `delete_cached`:
+
+<LanguageCode>
+
+```python
+class SharedSeed(Seed):
+    def load_cached(self, key):
+        return bucket.get(f"seeds/{self.name}/{key}")
+
+    def save_cached(self, key, handle):
+        bucket.put(f"seeds/{self.name}/{key}", handle)
+
+    def delete_cached(self, key):
+        bucket.delete(f"seeds/{self.name}/{key}")
+```
+
+</LanguageCode>

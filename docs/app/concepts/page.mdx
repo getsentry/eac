@@ -1,0 +1,37 @@
+export const metadata = {title: 'How eac works'};
+
+# How eac works
+
+## Projects and datasets
+
+A **project** is any folder with an `eac.yml` in it. A **dataset** is a `dataset.yml` and the code next to it. eac finds every dataset under the project root on its own, so adding one never means editing shared config.
+
+## Workers
+
+The CLI doesn't run your code itself. Instead, it starts a **worker** process for your language and sends it work over a small JSON protocol. That's what lets eac support more than one language.
+
+Workers handle one thing at a time, so you never have to think about thread safety. To run cases in parallel, set `concurrency` and eac starts more workers.
+
+## Runs
+
+Every run gets its own folder, and each phase reads the previous phase's output from there. So you can:
+
+- Seed in one CI job and collect in another.
+- Re-judge an old run after tweaking a judge.
+- Point your own scripts at the folder to upload results.
+
+An offline run has three phases:
+
+<PhaseFlow
+  phases={[
+    {title: 'Seed', command: 'eac offline seed', description: 'Pick the cases and set up their fixtures.', writes: 'seeds.json'},
+    {title: 'Collect', command: 'eac offline collect', description: 'Call your runner on each case.', writes: 'outputs/'},
+    {title: 'Judge', command: 'eac offline judge', description: 'Score each output and write a summary.', writes: 'scores/, summary.json'},
+  ]}
+/>
+
+`eac offline run` does all three in one go. Online runs skip seeding: they **collect** records from production and **judge** them.
+
+## Passing and failing
+
+A case passes when every judge gives it a 1. Anything lower is a failure, and if your runner throws, the case errors. Online runs just report average scores, so they never fail.

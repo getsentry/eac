@@ -3,7 +3,7 @@ PYTHON ?= python3
 MANIFEST := core/Cargo.toml
 
 .DEFAULT_GOAL := help
-.PHONY: help build install test lint generate generate-check
+.PHONY: help build install test lint generate generate-check version version-check
 
 help: ## list the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "  %-15s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -25,3 +25,9 @@ generate: ## regenerate protocol.schema.json and the Python SDK's protocol.py
 
 generate-check: ## fail if a generated file is out of date
 	$(PYTHON) scripts/generate.py --check
+
+version: ## copy the version in VERSION into the CLI and SDKs
+	$(PYTHON) scripts/version.py
+
+version-check: ## fail if the CLI or an SDK doesn't match VERSION
+	$(PYTHON) scripts/version.py --check

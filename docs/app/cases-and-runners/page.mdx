@@ -1,0 +1,79 @@
+export const metadata = {title: 'Cases and runners'};
+
+# Cases and runners
+
+A **case** is one input to test. A **runner** takes a case, calls your system, and returns whatever it got back.
+
+## Cases
+
+<LanguageCode>
+
+```python
+from eac import Case
+from eac.judges import Contains, Equals
+
+CASES = [
+    Case(
+        name="greets",
+        input={"query": "hi"},
+        expected_output={"response": "hello"},
+        judges=[Contains(["hello"]), Equals()],
+        splits=["smoke"],
+    ),
+]
+```
+
+</LanguageCode>
+
+A few other options you might want:
+
+- `seeds=[...]` for fixtures the case needs. See [Seeds](/seeds).
+- `enabled=False` to skip a case unless you ask for it by name.
+- `splits` to group cases, then run a group with `--split smoke`.
+
+<ForLanguage lang="python">
+
+Prefer keeping cases in data files? `from_jsonl("cases/*.jsonl", judges=[...])` loads one case per line.
+
+</ForLanguage>
+
+## Runners
+
+<LanguageCode>
+
+```python
+from eac import OfflineRunner
+
+class ChatRunner(OfflineRunner):
+    def execute(self, case, ctx):
+        reply = my_chatbot(case.input["query"], tag=ctx.conversation_id)
+        return {"response": reply}
+```
+
+</LanguageCode>
+
+Return plain JSON and leave the scoring to your judges. The `ctx` gives you:
+
+- `ctx.seed("name")` to get a fixture.
+- `ctx.args` for anything passed with `--args`.
+- `ctx.conversation_id` to tag your agent's run, so judges can find its trace later.
+
+<Callout type="tip">
+  Runners, judges and seeds can be sync or async. Use whichever fits your code.
+</Callout>
+
+## Comparing variants
+
+Want to compare two models or agents on the same cases? Add a comparison to `dataset.yml`:
+
+```yaml
+offline:
+  comparisons:
+    - name: models
+      arms:
+        - name: small
+        - name: big
+          args: {model: big}
+```
+
+Then run `eac offline compare models`. Each arm gets its own run, and they share fixtures.

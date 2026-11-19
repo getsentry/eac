@@ -1,0 +1,108 @@
+export const metadata = {title: 'Quick start'};
+
+# Quick start
+
+Let's set up a project and run a first eval. It takes about five minutes.
+
+## Install
+
+eac doesn't have packaged releases yet, so build the CLI from the repo. You'll need Rust 1.87+.
+
+```sh
+make install   # puts eac on your PATH
+```
+
+Then install the SDK into the environment your evals run in:
+
+<LanguageCode>
+
+<ForLanguage lang="python">
+
+```sh
+pip install -e sdks/python   # needs Python 3.11+
+```
+
+</ForLanguage>
+
+</LanguageCode>
+
+## Create a project
+
+An `eac.yml` marks the root of your project. It can be empty. Each dataset gets its own folder:
+
+<LanguageCode>
+
+<ForLanguage lang="python">
+
+```text
+eac.yml
+evals/chat/
+  dataset.yml
+  dataset.py
+```
+
+</ForLanguage>
+
+</LanguageCode>
+
+The `dataset.yml` tells eac where your code is:
+
+<LanguageCode>
+
+<CodeFile filename="evals/chat/dataset.yml" lang="python">
+
+```yaml
+name: chat
+runtime: python
+offline:
+  runner: ./dataset.py:ChatRunner
+  cases: ./dataset.py:CASES
+```
+
+</CodeFile>
+
+</LanguageCode>
+
+Then write the runner and cases:
+
+<LanguageCode>
+
+<CodeFile filename="evals/chat/dataset.py">
+
+```python
+from eac import Case, OfflineRunner
+from eac.judges import Contains
+
+
+def reply(query: str) -> str:
+    return "hello there"  # call your system here
+
+
+class ChatRunner(OfflineRunner):
+    def execute(self, case, ctx):
+        return {"response": reply(case.input["query"])}
+
+
+CASES = [
+    Case(name="greets", input={"query": "hi"}, judges=[Contains(["hello"])]),
+]
+```
+
+</CodeFile>
+
+</LanguageCode>
+
+## Run it
+
+```sh
+eac list          # see what eac found
+eac offline run   # seed, collect and judge
+```
+
+That's it. The results are saved in `.eac/runs/<id>/`.
+
+<Callout type="tip">
+  Changed a judge? Run `eac offline judge` to re-score the last run without running your system again.
+</Callout>
+
+For a bigger example with seeds and online evals, see [`examples/basic-example-python`](https://github.com/getsentry/eve/tree/main/examples/basic-example-python).

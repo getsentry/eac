@@ -1,0 +1,22 @@
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html {
+  -webkit-font-smoothing: antialiased;
+  scroll-padding-top: 72px;
+}
+
+body {
+  margin: 0;
+  font-family: var(--font-rubik), 'Avenir Next', sans-serif;
+  font-size: 14px;
+}
+
+pre,
+code,
+kbd {
+  font-family: var(--font-roboto-mono), Monaco, Consolas, monospace;
+}

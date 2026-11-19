@@ -1,0 +1,40 @@
+export const metadata = {title: 'Worker protocol'};
+
+# Worker protocol
+
+You only need this page if you're adding support for a new language. If you just want to write evals, head to [Cases and runners](/cases-and-runners).
+
+## The short version
+
+eac starts a worker process for your language and talks to it with JSON, one message per line:
+
+- Requests come in on **fd 3** and responses go out on **fd 4**, so stdout and stderr stay free for logs.
+- The worker's first line says which protocol it speaks: `{"protocol": 1}`.
+- eac sends one request at a time and waits for the answer.
+- When eac closes fd 3, the worker should exit.
+
+```json
+{"id": 1, "method": "case.execute", "params": {}}
+{"id": 1, "result": {"output": {}}}
+```
+
+## Methods
+
+<Table
+  columns={['Method', 'What it does']}
+  widths={[200, 'auto']}
+  rows={[
+    ['`discover`', "Load a dataset and list its cases."],
+    ['`args.validate`', 'Check args before anything runs.'],
+    ['`seed.setup`', 'Set up a fixture.'],
+    ['`seed.teardown`', 'Clean up a fixture.'],
+    ['`case.execute`', 'Run one case.'],
+    ['`case.judge`', "Score one case's output."],
+    ['`online.fetch`', 'Fetch production records.'],
+    ['`online.judge`', 'Score one production record.'],
+    ['`credentials.check`', 'Report which credentials are ready.'],
+    ['`credentials.login`', 'Log in to a credential.'],
+  ]}
+/>
+
+The full spec, with every param and result, is in [`core/PROTOCOL.md`](https://github.com/getsentry/eve/blob/main/core/PROTOCOL.md).

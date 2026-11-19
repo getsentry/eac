@@ -1,0 +1,51 @@
+export const metadata = {title: 'CLI'};
+
+# CLI
+
+Run `eac --help` any time for the full list.
+
+## Commands
+
+<Table
+  columns={['Command', 'What it does']}
+  widths={[240, 'auto']}
+  rows={[
+    ['`eac list`', 'Show the datasets and cases eac found.'],
+    ['`eac offline run`', 'Seed, collect and judge in one go.'],
+    ['`eac offline seed`', 'Set up fixtures and start a new run.'],
+    ['`eac offline collect`', 'Run your system on each case.'],
+    ['`eac offline judge`', 'Score the outputs.'],
+    ['`eac offline compare NAME`', 'Run a comparison, one run per arm.'],
+    ['`eac offline prune`', "Clean up cached fixtures nothing uses."],
+    ['`eac online run`', 'Fetch production records and judge them.'],
+    ['`eac online collect`', 'Fetch production records into a new run.'],
+    ['`eac online judge`', 'Judge a collected run.'],
+    ['`eac auth`', 'Log in to every credential your datasets need.'],
+    ['`eac catalog`', 'Print every dataset, case and split as JSON.'],
+  ]}
+/>
+
+## Common flags
+
+<Table
+  columns={['Flag', 'What it does']}
+  widths={[240, 'auto']}
+  rows={[
+    ['`--dataset NAME`', 'Only run this dataset.'],
+    ['`--case NAME`', 'Only run this case.'],
+    ['`--split NAME`', 'Only run cases in this split.'],
+    ['`--args JSON`', 'Pass args to your runner.'],
+    ['`--judge-args JSON`', 'Pass args to your judges, keyed by judge name.'],
+    ['`--run ID`', 'Which run to use. Defaults to `latest`.'],
+    ['`--concurrency N`', 'How many cases to run at once.'],
+    ['`--judge NAME`', 'Online: which judge to score with.'],
+    ['`--since 24h`', 'Online: how far back to fetch. Defaults to 1h.'],
+    ['`-C DIR`', 'Run as if from another directory.'],
+  ]}
+/>
+
+`--dataset`, `--case`, `--split` and `--judge` can be repeated.
+
+## Exit codes
+
+`0` means everything passed, `1` means a case failed, and `2` means eac itself hit a problem.

@@ -1,0 +1,37 @@
+export const metadata = {title: 'Introduction'};
+
+# eac: evals as code
+
+eac lets you write evals as plain code and run them with a single CLI.
+
+You bring three things:
+
+- A **runner** that calls your system.
+- Some **cases** to run it on.
+- **Judges** that score what comes back.
+
+eac handles everything else: setting up fixtures, running each case, scoring the results and saving the run so you can look at it later.
+
+<PhaseFlow
+  phases={[
+    {title: 'Seed', command: 'eac offline seed', description: 'Set up the fixtures your cases need.', writes: 'seeds.json'},
+    {title: 'Collect', command: 'eac offline collect', description: 'Run your system on every case.', writes: 'outputs/'},
+    {title: 'Judge', command: 'eac offline judge', description: 'Score each output.', writes: 'scores/, summary.json'},
+  ]}
+/>
+
+## Offline and online
+
+**Offline evals** run your system on cases you wrote. Use them in development and CI to catch regressions.
+
+**Online evals** score what your system already did in production. Nothing gets re-run. eac just pulls recent records and judges them.
+
+## Why eac?
+
+- **Evals live with your code.** A dataset is a `dataset.yml` plus some code, anywhere in your repo.
+- **Phases are separate commands.** Seed in one CI job and judge in another, or re-judge an old run without running it again.
+- **Your results stay yours.** Each run is just a folder of JSON. eac never uploads anything.
+
+## Next steps
+
+Start with the [Quick start](/quick-start), or read [how eac works](/concepts) first.

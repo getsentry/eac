@@ -1,0 +1,69 @@
+export const metadata = {title: 'Judges'};
+
+# Judges
+
+A judge looks at one output and gives it a score between 0 and 1.
+
+## Built-in judges
+
+<LanguageCode>
+
+```python
+from eac.judges import Contains, Equals
+from eac.common.judges.regex_judge import Regex
+
+Contains(["hello", "world"])   # how many of these appear in the response
+Equals()                       # response matches expected_output exactly
+Regex([r"https://\S+"], output_lambda=lambda out: out.get("response", ""))
+```
+
+</LanguageCode>
+
+## Writing your own
+
+Subclass `Judge` and return a `Score`:
+
+<LanguageCode>
+
+```python
+from eac import Judge, Score
+
+class CalledTool(Judge):
+    name = "called_tool"
+
+    def __init__(self, tool: str):
+        self.tool = tool
+
+    def judge(self, *, case_output, case, seed_results, agent_trace=None):
+        ok = self.tool in case_output.get("tool_calls", [])
+        return Score(
+            name=self.name,
+            score=1.0 if ok else 0.0,
+            explanation=None if ok else f"{self.tool} wasn't called",
+        )
+```
+
+</LanguageCode>
+
+If the judge doesn't apply to a case, return `None`. A score of `None` is saved but doesn't count toward pass or fail.
+
+Need settings that change per run, like a rubric? Give the judge an `args_model` (a pydantic model) and pass values with `--judge-args`.
+
+## Reading agent traces
+
+Some judges need more than the final output, like the agent's full conversation or the tools it called. Implement `get_agent_trace()` to fetch it:
+
+<LanguageCode>
+
+```python
+from eac import AgentTrace, Judge
+
+class TraceJudge(Judge):
+    def get_agent_trace(self, run):
+        trace = fetch_trace(run.conversation_id)
+        return AgentTrace(trace=trace.spans) if trace else None
+```
+
+</LanguageCode>
+
+eac fetches the trace once per case and hands it to every judge as `agent_trace`. It's saved with the run, so re-judging doesn't fetch it again.

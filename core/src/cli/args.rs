@@ -14,6 +14,7 @@ use crate::schema::Object;
 #[derive(Parser)]
 #[command(
     name = "eac",
+    version,
     about = "Run evals defined in code",
     after_help = "exit codes: 0 all passed, 1 failures or errors, 2 eac itself failed"
 )]

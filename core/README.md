@@ -123,6 +123,8 @@ make test              # unit and end-to-end tests
 make lint              # clippy, failing on any warning
 make generate          # regenerate the files derived from src/schema/
 make generate-check    # fail if a generated file is out of date
+make version           # copy the version in VERSION into the CLI and SDKs
+make version-check     # fail if the CLI or an SDK doesn't match VERSION
 ```
 
 `cargo run` builds and runs the CLI in one step, and the example project makes a handy target:
@@ -139,6 +141,7 @@ Unit tests sit next to the code they test. The end-to-end tests in `tests/cli.rs
 
 - **New flag or command** - define it in `src/cli/args.rs` (shared flags go in `flags.rs`), route it in `dispatch.rs` and implement it in `src/commands/`.
 - **New config key** - add it to `eac_yml.rs` or `dataset_yml.rs` in `src/eac/config/` and check it in that module's `impl Loader`, so mistakes fail before anything runs. Then document it below.
+- **New version** - change `VERSION` at the repo root and run `make version`, which updates `Cargo.toml`, `Cargo.lock` and each SDK's version. CI's `make version-check` fails if they drift. `eac --version` prints it.
 - **Protocol change** - edit the types in `src/schema/` and run `make generate` (needs Python 3.9+), which rewrites `protocol.schema.json` and the Python SDK's `protocol.py`. Then update [PROTOCOL.md](PROTOCOL.md), the Python SDK and the stand-in worker in `tests/fixtures/project`.
 
 ## Reference

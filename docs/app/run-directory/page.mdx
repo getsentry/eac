@@ -1,0 +1,27 @@
+export const metadata = {title: 'Run directory'};
+
+# Run directory
+
+Every run is saved to its own folder:
+
+```text
+.eac/runs/<id>/
+  manifest.json     what ran, with which args, at which commit
+  seeds.json        the fixtures it used
+  outputs/          what your runner returned, per case
+  traces/           agent traces the judges fetched
+  scores/           each judge's scores, per case
+  summary.json      the overall results
+```
+
+## Uploading results
+
+eac never sends results anywhere. If you want them in a dashboard, point a script at the run folder. Commands that judge print the run id, so you can chain them:
+
+```sh
+id=$(eac offline run); ./upload.py ".eac/runs/$id"
+```
+
+<Callout type="note">
+  eac exits with `1` when a case fails, so make sure your script runs either way.
+</Callout>

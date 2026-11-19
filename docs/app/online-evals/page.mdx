@@ -1,0 +1,64 @@
+export const metadata = {title: 'Online evals'};
+
+# Online evals
+
+Online evals score what your system already did in production. There are no cases or fixtures. You fetch recent records and judge them.
+
+## Set it up
+
+Add an `online` section to your dataset, with a runner and the judges you want to use:
+
+<LanguageCode>
+
+<CodeFile filename="evals/chat/dataset.yml" lang="python">
+
+```yaml
+name: chat
+runtime: python
+online:
+  runner: ./dataset.py:ProdChats
+  judges:
+    - {name: greets, path: ./dataset.py:GREETS}
+```
+
+</CodeFile>
+
+</LanguageCode>
+
+The runner's `fetch` returns records from a time window:
+
+<LanguageCode>
+
+<CodeFile filename="evals/chat/dataset.py">
+
+```python
+from eac import OnlineRunner, Record
+from eac.judges import Contains
+
+
+class ProdChats(OnlineRunner):
+    def fetch(self, since, until, limit):
+        return [
+            Record(id=row.id, input={"query": row.query}, output={"response": row.reply})
+            for row in query_production(since, until, limit)
+        ]
+
+
+GREETS = Contains(["hello"])
+```
+
+</CodeFile>
+
+</LanguageCode>
+
+## Run it
+
+```sh
+eac online run --judge greets --since 24h
+```
+
+<Callout type="note">
+  Production records don't have an expected output, so judges like `Equals` won't work here. Online runs report average scores and never fail.
+</Callout>
+
+Judges you want in every dataset can go under `online.judges` in `eac.yml`.

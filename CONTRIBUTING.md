@@ -9,8 +9,8 @@ protocol version:
 
 - `eac` - the CLI, as binaries on the repo's
   [GitHub releases](https://github.com/getsentry/eac/releases)
-- `eac-sdk` - the Python SDK, on PyPI (`uv add eac-sdk`) and attached to each
-  GitHub release
+- `eac-sdk` - the Python SDK, on PyPI (`uv add eac-sdk`), Sentry's internal
+  index, and attached to each GitHub release
 
 Releases run through [Craft](https://craft.sentry.dev), configured in
 [`.craft.yml`](.craft.yml).

@@ -3,6 +3,7 @@ name = "eac-sdk"
 dynamic = ["version"]
 description = "Define evals in code; run them with the eac CLI."
 requires-python = ">=3.11"
+license = "Apache-2.0"
 dependencies = []
 
 [build-system]

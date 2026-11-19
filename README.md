@@ -128,3 +128,7 @@ Each SDK's README covers cases, runners, judges and seeds, including sharing see
 
 - [`core/README.md`](core/README.md): Covers the CLI and core framework details.
 - [`core/PROTOCOL.md`](core/PROTOCOL.md): how the CLI talks to an SDK, for creating a new SDK.
+
+## License
+
+[Apache-2.0](LICENSE)

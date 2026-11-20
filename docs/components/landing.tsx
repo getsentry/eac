@@ -80,7 +80,7 @@ export function Landing() {
           </HeroTitle>
           <Stack gap="md" align="center">
             <Text as="p" size="2xl" align="center">
-              Test your AI agents like the rest of your code.
+              EAC is a command line tool with SDKs to write evals that test AI systems. It handles fixtures, running and judging your AI system, all configurable through code.
             </Text>
           </Stack>
           <Flex gap="md" wrap="wrap" justify="center">

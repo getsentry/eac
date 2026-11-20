@@ -12,7 +12,7 @@ export const NAV: NavSection[] = [
   {
     title: 'Getting started',
     items: [
-      {title: 'Introduction', href: '/'},
+      {title: 'Introduction', href: '/introduction'},
       {title: 'Quick start', href: '/quick-start'},
       {title: 'How eac works', href: '/concepts'},
     ],

@@ -5,8 +5,8 @@ import {usePathname} from 'next/navigation';
 import {IconGithub} from '@sentry/icons/github';
 import {IconMoon} from '@sentry/icons/moon';
 import {IconSun} from '@sentry/icons/sun';
+import {Badge} from '@sentry/scraps/badge';
 import {Button, LinkButton} from '@sentry/scraps/button';
-import {InlineCode} from '@sentry/scraps/code';
 import {Flex, Stack} from '@sentry/scraps/layout';
 import {Link} from '@sentry/scraps/link';
 import {Prose, Text} from '@sentry/scraps/text';
@@ -23,34 +23,19 @@ export function DocsShell({children}: {children: React.ReactNode}) {
   const prev = index > 0 ? PAGES[index - 1] : undefined;
   const next = index >= 0 && index < PAGES.length - 1 ? PAGES[index + 1] : undefined;
 
+  // The landing page is full width, without the sidebar or pager.
+  if (pathname === '/') {
+    return (
+      <Page>
+        <SiteHeader />
+        {children}
+      </Page>
+    );
+  }
+
   return (
     <Page>
-      <Header>
-        <Flex align="center" gap="md">
-          <Link to="/">
-            <Text size="xl" bold>
-              eac
-            </Text>
-          </Link>
-          <Text variant="muted" size="sm">
-            evals-as-code
-          </Text>
-          <InlineCode aria-label={`Latest version ${process.env.EAC_VERSION}`}>
-            v{process.env.EAC_VERSION}
-          </InlineCode>
-        </Flex>
-        <Flex align="center" gap="xs">
-          <ThemeToggle />
-          <LinkButton
-            href="https://github.com/getsentry/eve"
-            external
-            size="sm"
-            variant="transparent"
-            icon={<IconGithub />}
-            aria-label="GitHub repository"
-          />
-        </Flex>
-      </Header>
+      <SiteHeader />
       <Body>
         <Sidebar aria-label="Docs">
           <Stack gap="xl">
@@ -108,6 +93,42 @@ export function DocsShell({children}: {children: React.ReactNode}) {
         </Main>
       </Body>
     </Page>
+  );
+}
+
+function SiteHeader() {
+  return (
+    <Header>
+      <Flex align="center" gap="md">
+        <Link to="/" aria-label="eac home">
+          <Stack gap="2xs">
+            <Text size="xl" bold density="compressed">
+              eac
+            </Text>
+            <Text size="xs" variant="muted" density="compressed">
+              evals as code
+            </Text>
+          </Stack>
+        </Link>
+        <Badge variant="muted" aria-label={`Latest version ${process.env.EAC_VERSION}`}>
+          v{process.env.EAC_VERSION}
+        </Badge>
+      </Flex>
+      <Flex align="center" gap="xs">
+        <LinkButton to="/introduction" size="sm" variant="transparent">
+          Docs
+        </LinkButton>
+        <LinkButton
+          href="https://github.com/getsentry/eac"
+          external
+          size="sm"
+          variant="transparent"
+          icon={<IconGithub />}
+          aria-label="GitHub repository"
+        />
+        <ThemeToggle />
+      </Flex>
+    </Header>
   );
 }
 

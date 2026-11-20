@@ -17,7 +17,8 @@ function RouterLink({
   ...props
 }: LinkProps) {
   const href = typeof to === 'string' ? to : (to.pathname ?? '') + (to.hash ?? '');
-  return <NextLink href={href} replace={replace} {...props} />;
+  // Spread first: Scraps' <LinkButton> passes `href: undefined` alongside `to`.
+  return <NextLink {...props} href={href} replace={replace} />;
 }
 
 const linkBehavior = {

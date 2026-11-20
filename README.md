@@ -1,136 +1,99 @@
 # eac (evals-as-code)
 
-Define evals as code and run them with one CLI. Supports both offline and online evals.
+EAC is a command line tool & SDKs to write evals for AI systems. It handles fixtures, running and judging your AI system, all configurable through code.
 
-You write the runner that calls your system, the cases, and the judges that score what it returns. eac sets up fixtures, runs every case, scores the outputs and saves each run.
+📚 [Full Documentation](https://eac.sentry.dev)
 
-The full docs are at [eac.sentry.dev](https://eac.sentry.dev).
+## Get started
 
-## Quick start
+### 1. Install
 
-[Examples](examples/) contains basic examples covering a range of cases.
+```sh
+git clone https://github.com/getsentry/eac.git && cd eac
+make install                 # needs Rust 1.87+
+pip install -e sdks/python   # needs Python 3.11+
+```
 
-### Offline evals
+### 2. Write an eval
 
-1. Install the `eac` CLI and the SDK for your language. There are no packaged releases yet, so build the CLI from this repo. [`core/README.md`](core/README.md#build) lists what that needs.
+Add a `dataset.yml` and the code it points to, anywhere in your repo.
 
-   ```sh
-   make install                 # puts eac on your PATH
-   pip install -e sdks/python   # into the environment your evals run in
-   ```
+```yaml
+# evals/chat/dataset.yml
+name: chat
+runtime: python
+offline:
+  runner: ./dataset.py:ChatRunner
+  cases: ./dataset.py:CASES
+```
 
-2. Add a dataset: a folder anywhere in your repo with a `dataset.yml` and its code. eac finds every `dataset.yml` under the repo's root, or under the nearest folder with an [`eac.yml`](core/README.md#eacyml) if you need shared settings.
-
-   ```
-   evals/chat/
-     dataset.yml
-     dataset.py
-   ```
-
-   ```yaml
-   # evals/chat/dataset.yml
-   name: chat
-   runtime: python
-   offline:
-     runner: ./dataset.py:ChatRunner
-     cases: ./dataset.py:CASES
-   ```
-
-   ```python
-   # evals/chat/dataset.py
-   from eac import Case, Judge, OfflineRunner, Score
+```python
+# evals/chat/dataset.py
+from eac import Case, Judge, OfflineRunner, Score
 
 
-   def reply(query: str) -> str:
-       return "hello there"  # call your system here
+def reply(query: str) -> str:
+    return "hello there" if query == "hi" else "see you later"  # call your AI agent here
 
 
-   class ChatRunner(OfflineRunner):
-       def run_case(self, case, *, seeds, conversation_id):
-           return {"response": reply(case.input["query"])}
+class ChatRunner(OfflineRunner):
+    def run_case(self, case, *, seeds, conversation_id):
+        return {"response": reply(case.input["query"])}
 
 
-   class Greets(Judge):
-       name = "greets"
+class Greets(Judge):
+    name = "greets_judge"
 
-       def judge(self, case, *, seeds, agent_trace=None):
-           ok = "hello" in case.output.get("response", "")
-           return Score(name=self.name, score=1.0 if ok else 0.0)
+    def judge(self, case, *, seeds, agent_trace=None):
+        response = case.output.get("response", "")
+        if "hello" in response:
+            return Score(name=self.name, score=1.0)
 
-
-   CASES = [Case(name="greets", input={"query": "hi"}, judges=[Greets()])]
-   ```
-
-3. Run it from the repo's root:
-
-   ```sh
-   eac list                                                   # the datasets and cases eac found
-   eac offline run --dataset chat                             # seed, execute and judge every case in the chat dataset
-
-   # Alternatively, run each step separately
-   eac offline seed --dataset chat                            # seed (create fixtures) into a new run
-   eac offline execute                                        # execute (run each case) for the latest run
-   eac offline judge                                          # judge (judge output of execute) for the latest run
-   ```
-
-[`examples/basic-example-python`](examples/basic-example-python) is a fuller
-project to start from.
-
-### Online evals
-
-Online evals judge what your system already did in production, so nothing is re-run and there are no seeds. You write the runner that collects production runs as cases, and the judges that score them.
-
-1. Install the `eac` CLI and SDK as in step 1 above.
-
-2. Add an `online` section to a dataset, with its runner and the judges `--judge` can pick from. A dataset can have both an `offline` and an `online` section:
-
-   ```yaml
-   # evals/chat/dataset.yml
-   name: chat
-   runtime: python
-   online:
-     runner: ./dataset.py:ProdChats
-     judges:
-       - {name: greets, path: ./dataset.py:Greets}
-   ```
-
-   ```python
-   # evals/chat/dataset.py, next to the Greets judge above
-   from eac import Case, OnlineRunner
+        return Score(
+            name=self.name,
+            score=0.0,
+            explanation=f"no greeting in {response!r}",
+        )
 
 
-   class ProdChats(OnlineRunner):
-       def collect_cases(self, window):
-           rows = [{"id": "trace-1", "query": "hi", "reply": "hello there"}]  # query production here
-           return [
-               Case(name=row["id"], input={"query": row["query"]}, output={"response": row["reply"]})
-               for row in rows[: window.limit]
-           ]
-   ```
+CASES = [
+    Case(name="greeting", input={"query": "hi"}, judges=[Greets()]),
+    Case(name="goodbye", input={"query": "bye"}, judges=[Greets()]),
+]
+```
 
-3. Run it from the repo's root:
+### 3. Run it
 
-   ```sh
-   eac online run --dataset chat --judge greets --since 24h   # collect the last 24h of production runs and judge them
+eac seeds fixtures, runs each case, judges the output and prints the results.
 
-   # Alternatively, run each step separately
-   eac online execute --dataset chat --since 24h              # execute (collect production runs as cases) into a new run
-   eac online judge --judge greets                            # judge the latest collected run
-   ```
+```sh
+eac offline run --dataset chat
+```
 
-The `assistant` dataset in [`examples/basic-example-python`](examples/basic-example-python) has an online section too.
+```text
+RESULTS
+  +------------------+----------------+----------+
+  | Case             | Status / score | Duration |
+  +==================+================+==========+
+  | chat/greeting    | PASSED         | 0.00s    |
+  |   └ greets_judge | 1              |          |
+  | chat/goodbye     | FAILED         | 0.00s    |
+  |   └ greets_judge | 0              |          |
+  +------------------+----------------+----------+
 
-## SDKs
+  Below 1
+    chat/goodbye › greets_judge: no greeting in 'see you later'
 
-Each SDK's README covers cases, runners, judges and seeds, including sharing seeds between machines and fetching agent traces.
+  2 cases  1 passed  1 failed  0 errored
+```
 
-- Python: [`sdks/python`](sdks/python/README.md)
+`greeting` passes, `goodbye` fails.
 
-## More
+## Learn more
 
-- [eac.sentry.dev](https://eac.sentry.dev): the full docs.
-- [`core/README.md`](core/README.md): Covers the CLI and core framework details.
-- [`core/PROTOCOL.md`](core/PROTOCOL.md): how the CLI talks to an SDK, for creating a new SDK.
+The [docs](https://eac.sentry.dev) cover judges, seeds, [online evals](https://eac.sentry.dev/online-evals) and the full CLI reference. [`examples/`](examples/) has complete projects to start from.
+
+For contributors: [`core/README.md`](core/README.md) covers the CLI, [`core/PROTOCOL.md`](core/PROTOCOL.md) how it talks to an SDK, and [`CONTRIBUTING.md`](CONTRIBUTING.md) releasing.
 
 ## License
 

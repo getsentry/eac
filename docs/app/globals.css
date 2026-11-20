@@ -1,3 +1,17 @@
+/*
+ * Roboto Mono has no box-drawing characters (│ └ ─ ...). next/font puts its
+ * generated "Roboto Mono Fallback" (a resized Arial) right after it, so that
+ * would draw them, too wide for the grid. This face covers only that range,
+ * from a system monospace font at the same width, and goes first in the mono
+ * stack. Everything else falls through to Roboto Mono.
+ */
+@font-face {
+  font-family: 'Mono Box Drawing';
+  src: local('Menlo Regular'), local('Menlo-Regular'), local('Menlo'), local('Monaco'),
+    local('DejaVu Sans Mono'), local('Consolas');
+  unicode-range: U+2500-257F;
+}
+
 *,
 *::before,
 *::after {
@@ -18,5 +32,5 @@ body {
 pre,
 code,
 kbd {
-  font-family: var(--font-roboto-mono), Monaco, Consolas, monospace;
+  font-family: 'Mono Box Drawing', var(--font-roboto-mono), Monaco, Consolas, monospace;
 }

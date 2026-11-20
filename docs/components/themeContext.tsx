@@ -16,9 +16,9 @@ function withFonts(theme: typeof lightTheme): typeof lightTheme {
       ...theme.font,
       family: {
         sans: `var(--font-rubik), ${theme.font.family.sans}`,
-        // Menlo first among the fallbacks: it has the box-drawing glyphs
-        // Roboto Mono lacks, at the same width, so diagrams line up.
-        mono: `var(--font-roboto-mono), Menlo, ${theme.font.family.mono}`,
+        // 'Mono Box Drawing' (app/globals.css) supplies the box-drawing
+        // glyphs Roboto Mono lacks, at the same width, so diagrams line up.
+        mono: `'Mono Box Drawing', var(--font-roboto-mono), Menlo, ${theme.font.family.mono}`,
       },
     },
   } as unknown as typeof lightTheme;

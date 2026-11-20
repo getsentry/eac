@@ -25,7 +25,7 @@ const DATASET_PY = `from eac import Case, Judge, OfflineRunner, Score
 
 
 def reply(query: str) -> str:
-    return "hello there"  # call your AI agent here
+    return "hello there" if query == "hi" else "see you later"  # call your AI agent here
 
 
 class ChatRunner(OfflineRunner):
@@ -34,23 +34,41 @@ class ChatRunner(OfflineRunner):
 
 
 class Greets(Judge):
-    name = "greets"
+    name = "greets_judge"
 
     def judge(self, case, *, seeds, agent_trace=None):
-        has_greeting = "hello" in case.output.get("response", "")
+        response = case.output.get("response", "")
+        if "hello" in response:
+            return Score(name=self.name, score=1.0)
+        
         return Score(
-            name=self.name,
-            score=1.0 if has_greeting else 0.0,
-            feedback=f"Expected 'hello' in response, got '{case.output.get('response', '')}'" if not has_greeting else None,
+          name=self.name,
+          score=0.0,
+          explanation=f"no greeting in {response!r}"
         )
 
 
 CASES = [
-  Case(name="greets", input={"query": "hi"}, judges=[Greets()]),
-  Case(name="greets", input={"query": "bye"}, judges=[Greets()]),
+    Case(name="greeting", input={"query": "hi"}, judges=[Greets()]),
+    Case(name="goodbye", input={"query": "bye"}, judges=[Greets()]),
 ]`;
 
 const RUN = 'eac offline run --dataset chat';
+
+const RUN_OUTPUT = `RESULTS
+  +------------------+----------------+----------+
+  | Case             | Status / score | Duration |
+  +==================+================+==========+
+  | chat/greets      | PASSED         | 0.00s    |
+  |   └ greets_judge | 1              |          |
+  | chat/goodbye     | FAILED         | 0.00s    |
+  |   └ greets_judge | 0              |          |
+  +------------------+----------------+----------+
+
+  Below 1
+    chat/goodbye › greets_judge: no greeting in 'see you later'
+
+  2 cases  1 passed  1 failed  0 errored`;
 
 export function Landing() {
   return (
@@ -109,13 +127,17 @@ export function Landing() {
           <Step
             number={3}
             title="Run it"
-            description={
-              <>
-                Results are saved to <InlineCode>.eac/runs/</InlineCode>.
-              </>
-            }
+            description="eac seeds fixtures, runs each case, judges the output and prints the results."
           >
-            <CodeBlock language="bash">{RUN}</CodeBlock>
+            <Stack gap="md">
+              <CodeBlock language="bash">{RUN}</CodeBlock>
+              <CodeBlock filename="Output" hideCopyButton>
+                {RUN_OUTPUT}
+              </CodeBlock>
+            </Stack>
+            <Text variant="muted" size="md" density="comfortable">
+              <InlineCode>greeting</InlineCode> passes, <InlineCode>goodbye</InlineCode> fails.
+            </Text>
           </Step>
         </Steps>
       </Section>

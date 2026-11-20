@@ -118,7 +118,6 @@ function SiteHeader() {
         <LinkButton to="/introduction" size="sm" variant="transparent">
           Docs
         </LinkButton>
-        <ThemeToggle />
         <LinkButton
           href="https://github.com/getsentry/eac"
           external
@@ -127,6 +126,7 @@ function SiteHeader() {
           icon={<IconGithub />}
           aria-label="GitHub repository"
         />
+        <ThemeToggle />
       </Flex>
     </Header>
   );

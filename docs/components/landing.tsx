@@ -40,11 +40,11 @@ class Greets(Judge):
         response = case.output.get("response", "")
         if "hello" in response:
             return Score(name=self.name, score=1.0)
-        
+
         return Score(
-          name=self.name,
-          score=0.0,
-          explanation=f"no greeting in {response!r}"
+            name=self.name,
+            score=0.0,
+            explanation=f"no greeting in {response!r}",
         )
 
 
@@ -59,7 +59,7 @@ const RUN_OUTPUT = `RESULTS
   +------------------+----------------+----------+
   | Case             | Status / score | Duration |
   +==================+================+==========+
-  | chat/greets      | PASSED         | 0.00s    |
+  | chat/greeting    | PASSED         | 0.00s    |
   |   └ greets_judge | 1              |          |
   | chat/goodbye     | FAILED         | 0.00s    |
   |   └ greets_judge | 0              |          |
@@ -78,9 +78,11 @@ export function Landing() {
           <HeroTitle as="h1" size="4xl">
             Evals-as-Code (eac)
           </HeroTitle>
-          <Text as="p" size="lg" align="center">
-            Write evals just like the code they test. Run them with one command.
-          </Text>
+          <Stack gap="md" align="center">
+            <Text as="p" size="2xl" align="center">
+              Test your AI agents like the rest of your code.
+            </Text>
+          </Stack>
           <Flex gap="md" wrap="wrap" justify="center">
             <LinkButton
               to="/introduction"
@@ -110,8 +112,7 @@ export function Landing() {
             title="Write an eval"
             description={
               <>
-                Add a <InlineCode>dataset.yml</InlineCode> and the code it points to, anywhere
-                in your repo.
+                Add a <InlineCode>dataset.yml</InlineCode> anywhere in your repo.
               </>
             }
           >

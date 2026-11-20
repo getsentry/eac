@@ -79,8 +79,11 @@ export function Landing() {
             Evals-as-Code (eac)
           </HeroTitle>
           <Stack gap="md" align="center">
-            <Text as="p" size="2xl" align="center">
-              EAC is a command line tool with SDKs to write evals that test AI systems. It handles fixtures, running and judging your AI system, all configurable through code.
+            <Text as="p" size="xl" align="center">
+              EAC is a command line tool & SDKs to write evals for AI systems.
+            </Text>
+            <Text as="p" size="lg" align="center">
+              It handles fixtures, running and judging your AI system, all configurable through code.
             </Text>
           </Stack>
           <Flex gap="md" wrap="wrap" justify="center">

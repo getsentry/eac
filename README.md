@@ -1,6 +1,6 @@
 # eac (evals-as-code)
 
-EAC is a command line tool with SDKs to write evals that test AI systems. It handles fixtures, running and judging your AI system, all configurable through code.
+EAC is a command line tool & SDKs to write evals for AI systems. It handles fixtures, running and judging your AI system, all configurable through code.
 
 📚 [Full Documentation](https://eac.sentry.dev)
 

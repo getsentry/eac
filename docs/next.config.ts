@@ -13,6 +13,10 @@ const nextConfig: NextConfig = {
   pageExtensions: ['ts', 'tsx', 'mdx'],
   // Scraps ships untranspiled ESM that imports Emotion's JSX runtime.
   transpilePackages: ['@sentry/scraps'],
+  // The quick start is now a section of the introduction.
+  redirects: async () => [
+    {source: '/quick-start', destination: '/introduction#quick-start', permanent: true},
+  ],
 };
 
 const withMDX = createMDX();

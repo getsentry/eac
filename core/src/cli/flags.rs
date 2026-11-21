@@ -6,17 +6,19 @@ use std::time::Duration;
 use anyhow::Result;
 use clap::Args;
 
-use super::parse::{parse_duration, parse_meta, parse_object};
-use crate::eac::{Config, Discovered, Engine, Selection, Shard};
+use super::parse::{parse_duration, parse_meta, parse_object, parse_sample_rate};
+use crate::eac::{Config, Discovered, Engine, Selection};
 use crate::report;
 use crate::schema::{Mode, Object};
 
+/// TODO: Rename
 #[derive(Args)]
 pub struct Project {
     #[arg(short = 'C', value_name = "DIR", default_value = ".")]
     pub dir: PathBuf,
 }
 
+/// TODO
 #[derive(Args)]
 pub struct Scope {
     #[command(flatten)]
@@ -35,25 +37,12 @@ pub struct Select {
     pub splits: Vec<String>,
 }
 
-#[derive(Args)]
-pub struct ShardFlags {
-    /// Run only this shard of the selected cases (0-based)
-    #[arg(long, value_name = "N")]
-    pub shard_index: Option<usize>,
-    /// Override the planned number of shards
-    #[arg(long, value_name = "N", requires = "shard_index")]
-    pub shard_count: Option<usize>,
-}
-
-/// What a new run records: its runner args, variant and metadata.
+/// What a new run records: its runner args and metadata.
 #[derive(Args)]
 pub struct RunFlags {
     /// JSON args for the runner, checked by the dataset's SDK
     #[arg(long, value_name = "JSON", value_parser = parse_object)]
     pub args: Option<Object>,
-    /// Label telling this run apart from others at the same commit
-    #[arg(long)]
-    pub variant: Option<String>,
     /// Extra metadata for results (repeatable)
     #[arg(long = "meta", value_name = "KEY=VALUE", value_parser = parse_meta)]
     pub meta: Vec<(String, String)>,
@@ -71,6 +60,9 @@ pub struct WindowFlags {
     /// Most cases to collect per dataset
     #[arg(long, default_value_t = 500, allow_negative_numbers = true)]
     pub limit: i64,
+    /// Fraction of the window's production runs to collect, e.g. 0.1
+    #[arg(long, value_name = "RATE", default_value_t = 1.0, value_parser = parse_sample_rate, allow_negative_numbers = true)]
+    pub sample_rate: f64,
 }
 
 impl Project {
@@ -91,12 +83,8 @@ impl Scope {
 }
 
 impl Select {
-    pub fn selection(&self, shard: Option<&ShardFlags>) -> Selection {
-        Selection {
-            cases: self.cases.clone(),
-            splits: self.splits.clone(),
-            shard: shard.and_then(|s| Some(Shard { index: s.shard_index?, count: s.shard_count })),
-        }
+    pub fn selection(&self) -> Selection {
+        Selection { cases: self.cases.clone(), splits: self.splits.clone() }
     }
 
     pub fn is_empty(&self) -> bool {

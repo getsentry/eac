@@ -58,8 +58,7 @@ offline run        all three phases, then seed.teardown for uncached seeds (comp
 offline prune      discover → seed.teardown
 online execute     discover → args.validate → online.execute
 online judge       args.validate → online.judge
-list, catalog      discover
-auth               discover → args.validate → credentials.check → credentials.login
+list               discover
 ```
 
 Before each phase, eac also sends `credentials.check` for what the phase needs, and `credentials.login` if the user agrees to log in. The [credentials](#credentialscheck--credentialslogin) section covers both.
@@ -105,6 +104,9 @@ These types show up in the params and results of many methods:
  "cache_write_tokens": 0, "reasoning_tokens": 0, "llm_duration_seconds": 0,
  "llm_calls": 0, "tool_calls": 0, "cost_usd": 0}
 
+// Window: the production runs to collect, from since up to until (RFC 3339)
+{"since": "2026-11-19T11:00:00Z", "until": "2026-11-19T12:00:00Z", "limit": 500, "sample_rate": 0.1}
+
 ```
 
 ## Worker methods
@@ -115,7 +117,7 @@ The `dataset` param is always a DatasetRef. Every method that needs a dataset ge
 
 Params: `{"dataset"}`.
 
-Imports the dataset's code and returns what only the code knows. It shouldn't have side effects beyond the import. Everything else, like the name, agent, comparisons, shard config and online judges, comes from the `dataset.yml`.
+Imports the dataset's code and returns what only the code knows. It shouldn't have side effects beyond the import. Everything else, like the name, comparisons and online judges, comes from the `dataset.yml`.
 
 ```jsonc
 {"cases": [Case]}                          // offline: every case; online: nothing
@@ -153,7 +155,7 @@ Runs the system under test on one case.
 
 ### `case.judge`
 
-Params: `{"dataset", "case", "judges"?, "error"?, "seeds": {name: handle}, "judge_args"?, "trace"?, "agent"?, "started_at"?, "ended_at"?}`.
+Params: `{"dataset", "case", "judges"?, "error"?, "seeds": {name: handle}, "judge_args"?, "trace"?, "started_at"?, "ended_at"?}`.
 
 Scores one case's output and returns `{"scores": [Score]}`.
 
@@ -162,17 +164,19 @@ Scores one case's output and returns `{"scores": [Score]}`.
 - `judge_args` is `--judge-args`, keyed by judge name.
 - `trace` is the case's agent trace, if an earlier judge phase saved one.
 
-**Agent traces.** Without a `trace`, the judges may fetch the agent run's trace, looking it up by the case's `conversation_id`, the dataset's `agent` and when the case ran (`started_at` and `ended_at`, RFC 3339). Give every judge the same trace, and return it as `"trace"`, with the LLM usage it records as `"trace_metrics"` (a Metrics). eac saves it under `traces/` in the run and sends it back as `trace` when the run is judged again. Its metrics replace the ones `case.run` returned. A failed fetch should only warn, since judges can run without a trace.
+**Agent traces.** Without a `trace`, the judges may fetch the agent run's trace, looking it up by the case's `conversation_id` and when the case ran (`started_at` and `ended_at`, RFC 3339). Give every judge the same trace, and return it as `"trace"`, with the LLM usage it records as `"trace_metrics"` (a Metrics). eac saves it under `traces/` in the run and sends it back as `trace` when the run is judged again. Its metrics replace the ones `case.run` returned. A failed fetch should only warn, since judges can run without a trace.
 
 ### `online.execute`
 
-Params: `{"dataset", "since", "until", "limit", "args"}`.
+Params: `{"dataset", "window", "args"}`.
 
-Returns `{"cases": [Case]}`, the production runs from the window between `since` and `until` (both RFC 3339 times), at most `limit` of them. Each case has its `output`, and its `conversation_id` if it has one.
+Returns `{"cases": [Case]}`, at most `limit` of the window's runs. Each case has its `output`, and its `conversation_id` if it has one.
+
+Return only sampled runs: those whose id's SHA-256 has its first 8 bytes, as a big-endian integer, below `sample_rate × 2^64`. SDKs should give runners a helper for this, so every SDK picks the same runs.
 
 ### `online.judge`
 
-Params: `{"dataset", "case", "judges", "judge_args"?, "trace"?, "agent"?}`.
+Params: `{"dataset", "case", "judges", "judge_args"?, "trace"?}`.
 
 Scores a collected case, with its `output` and `conversation_id`, with the named online judges and returns `{"scores": [Score]}`. The names are the ones in the DatasetRef, and `judge_args` is keyed by them. Agent traces work as in `case.judge`, and collected cases have no run times.
 
@@ -186,7 +190,7 @@ Before each phase, eac sends `credentials.check {"credentials": [Credential]}` w
 
 **Logging in.** 
 
-For each credential that isn't set up, eac may send `credentials.login {"credential"}`, either when the user agrees to log in on a terminal or from `eac auth`. eac starts a separate worker for this with the terminal as its stdin and stderr, and its stdout going to eac's stderr, so login can prompt or run a command like `gh auth login`.
+For each credential that isn't set up, eac may send `credentials.login {"credential"}`, when the user agrees to log in on a terminal. eac starts a separate worker for this with the terminal as its stdin and stderr, and its stdout going to eac's stderr, so login can prompt or run a command like `gh auth login`.
 
 Return `{"env": {...}}` with any variables the credential needs, or an error saying why login failed.
 

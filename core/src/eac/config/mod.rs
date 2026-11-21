@@ -250,7 +250,6 @@ fn read_saved_credentials(path: &Path) -> Result<BTreeMap<String, String>> {
 mod tests {
     use std::os::unix::fs::PermissionsExt;
 
-    use super::dataset_yml::Sharding;
     use super::*;
 
     fn write(path: &Path, text: &str) {
@@ -277,12 +276,11 @@ mod tests {
 
     const CHAT: &str = "
 name: chat
-agent: chat_agent
+metadata: {team: chat}
 runtime: python
 offline:
   runner: ./runner.py:Runner
   cases: evals.chat.cases:CASES
-  shard_config: {cases_per_shard: 2}
   concurrency: 4
   comparisons:
     - name: models
@@ -304,13 +302,12 @@ online:
         let cfg = load("", &[(FILE, CHAT)]).unwrap();
         let d = &cfg.datasets[0];
         assert_eq!((d.name.as_str(), d.file.as_str()), ("chat", "evals/chat/dataset.yml"));
-        assert_eq!(d.agent.as_deref(), Some("chat_agent"));
+        assert_eq!(d.metadata["team"], "chat");
         let (offline, online) = (d.offline.as_ref().unwrap(), d.online.as_ref().unwrap());
         // ./ references are relative to the dataset.yml, and become relative
         // to the project root, where workers run.
         assert_eq!(offline.runner, "./evals/chat/runner.py:Runner");
         assert_eq!(offline.cases, "evals.chat.cases:CASES");
-        assert_eq!(offline.shard_config, Sharding { cases_per_shard: 2, max_shards: 8 });
         assert_eq!(offline.concurrency, 4);
         // A section that doesn't say runs one case at a time.
         assert_eq!(online.concurrency, 1);
@@ -392,7 +389,7 @@ online:
             bad("./runner.py:Runner", "./missing.py:Runner").contains("missing.py doesn't exist")
         );
         assert!(bad("./runner.py:Runner", "../../../outside.py:Runner").contains("doesn't exist"));
-        assert!(bad("  shard_config:", "  sandbox: true\n  shard_config:")
+        assert!(bad("  concurrency: 4", "  sandbox: true\n  concurrency: 4")
             .contains("unknown field `sandbox`"));
         assert!(bad("  concurrency: 4", "  concurrency: 0")
             .contains("offline.concurrency: must be at least 1"));
@@ -410,7 +407,7 @@ online:
         // Judges are only defined per dataset, and run in its worker.
         assert!(err("online:\n  judges: []\n", &[(FILE, CHAT)]).contains("unknown field `online`"));
         assert!(bad("Polite\"}", "Polite\", runtime: python}").contains("unknown field `runtime`"));
-        assert!(bad("  shard_config:", "  agent_trace_provider: []\n  shard_config:")
+        assert!(bad("  concurrency: 4", "  agent_trace_provider: []\n  concurrency: 4")
             .contains("unknown field `agent_trace_provider`"));
     }
 

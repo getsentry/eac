@@ -55,7 +55,7 @@ fn compare_dataset(
     }
 
     // The comparison's split selects like --split, so disabled cases are included.
-    let mut selection = a.select.selection(None);
+    let mut selection = a.select.selection();
     if let Some(split) = &comparison.split {
         if selection.splits.is_empty() {
             selection.splits.push(split.clone());
@@ -106,7 +106,6 @@ fn compare_dataset(
     let mut rows = Vec::new();
     for (arm, dataset) in arms {
         let m = Manifest {
-            variant: Some(arm.clone()),
             comparison: Some(ArmRef { comparison: comparison.name.clone(), arm: arm.clone() }),
             metadata: a.meta.iter().cloned().collect(),
             datasets: vec![dataset],

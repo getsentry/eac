@@ -366,9 +366,6 @@ export function PhaseFlow({
               <Text size="sm" variant="muted" density="comfortable">
                 {phase.description}
               </Text>
-              <Text monospace size="xs" variant="muted">
-                → {phase.writes}
-              </Text>
             </Stack>
           </Container>
         </Fragment>

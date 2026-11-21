@@ -1,5 +1,34 @@
 {
   "$defs": {
+    "Args": {
+      "description": "What the run was asked to do.",
+      "oneOf": [
+        {
+          "$ref": "#/$defs/OfflineArgs",
+          "properties": {
+            "mode": {
+              "const": "offline"
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "type": "object"
+        },
+        {
+          "$ref": "#/$defs/OnlineArgs",
+          "properties": {
+            "mode": {
+              "const": "online"
+            }
+          },
+          "required": [
+            "mode"
+          ],
+          "type": "object"
+        }
+      ]
+    },
     "CaseResult": {
       "description": "One case: what the runner returned and how the judges scored it.",
       "properties": {
@@ -136,6 +165,74 @@
         "llm_calls",
         "tool_calls",
         "cost_usd"
+      ],
+      "type": "object"
+    },
+    "OfflineArgs": {
+      "properties": {
+        "arm": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "comparison": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "judge_args": {
+          "description": "--judge-args.",
+          "type": "object"
+        },
+        "judges": {
+          "description": "A comparison's judges, replaces each case's defined judges.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "runner_args": {
+          "description": "--args.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "runner_args",
+        "judges",
+        "judge_args",
+        "comparison",
+        "arm"
+      ],
+      "type": "object"
+    },
+    "OnlineArgs": {
+      "properties": {
+        "judge_args": {
+          "description": "--judge-args.",
+          "type": "object"
+        },
+        "judges": {
+          "description": "--judge.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "runner_args": {
+          "description": "--args.",
+          "type": "object"
+        },
+        "window": {
+          "$ref": "#/$defs/Window"
+        }
+      },
+      "required": [
+        "runner_args",
+        "judges",
+        "judge_args",
+        "window"
       ],
       "type": "object"
     },
@@ -276,11 +373,41 @@
         "schedule"
       ],
       "type": "string"
+    },
+    "Window": {
+      "description": "The params to select cases from production",
+      "properties": {
+        "limit": {
+          "type": "integer"
+        },
+        "sample_rate": {
+          "description": "The fraction of runs to collect, picked by a hash of each run's id.",
+          "type": "number"
+        },
+        "since": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "until": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "since",
+        "until",
+        "limit",
+        "sample_rate"
+      ],
+      "type": "object"
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "description": "The results of judging one dataset in one run, saved as results/<dataset>.json in the run's directory.",
   "properties": {
+    "args": {
+      "$ref": "#/$defs/Args"
+    },
     "cases": {
       "description": "Every case judged, in the dataset's order.",
       "items": {
@@ -301,11 +428,14 @@
       "type": "number"
     },
     "metadata": {
-      "description": "What sets this run apart from others of the same dataset, like the variant, args and --meta values.",
+      "description": "The dataset.yml's `metadata`, with the run's --meta values over it.",
       "type": "object"
     },
+    "run_id": {
+      "type": "string"
+    },
     "schema_version": {
-      "const": 2,
+      "const": 3,
       "description": "The version of this format. Changes that could break a reader bump it."
     },
     "source": {
@@ -314,8 +444,10 @@
   },
   "required": [
     "schema_version",
+    "run_id",
     "dataset_name",
     "created_at",
+    "args",
     "cases",
     "duration_seconds",
     "metadata",

@@ -1,6 +1,6 @@
-export const metadata = {title: 'Online evals'};
+export const metadata = {title: 'Online runners'};
 
-# Online evals
+# Online runners
 
 Online evals score what your system already did in production. Nothing is re-run and there are no fixtures. You collect recent production runs as cases and judge them.
 
@@ -72,3 +72,5 @@ eac online run --judge greets --since 24h
 </Callout>
 
 `--args` reach the runner as `self.args`, like offline. To use a judge in several datasets, point each `dataset.yml` at the same code.
+
+To judge only a share of production, see [Sampling](/sampling).

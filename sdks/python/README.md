@@ -1,8 +1,8 @@
 # eac Python SDK
 
 Write evals in Python and run them with the `eac` CLI.
-[`examples/basic-example-python`](../../examples/basic-example-python) uses
-most of what's below in one file.
+[`examples/sentry-assistant-python`](../../examples/sentry-assistant-python)
+uses most of what's below on a small, real agent.
 
 ## Install
 
@@ -57,7 +57,7 @@ real environment already sets them.
 
 ```yaml
 name: chat                         # lowercase letters, digits and _
-agent: chat_agent                  # optional: the production agent, for traces
+metadata: {team: chat}             # optional: recorded in its results
 runtime: python
 
 offline:                           # run your system on your cases
@@ -75,12 +75,8 @@ A dataset needs at least one of `offline` and `online`. References to code are
 runner or judge reference can name a class, which eac builds with no
 arguments, or an instance you've configured.
 
-The `offline` section can also have:
-
-- `shard_config: {cases_per_shard: 20, max_shards: 8}`, for splitting runs
-  across CI jobs with `--shard-index`.
-- `comparisons`, named sets of arms that run the cases with different
-  `--args`, for `eac offline compare <name>`.
+The `offline` section can also have `comparisons`: named sets of arms that run
+the cases with different `--args`, for `eac offline compare <name>`.
 
 ## Cases
 
@@ -152,8 +148,9 @@ class Matches(Judge):
         expected = case.expected_output.get("response")
         if expected is None:
             return None                    # doesn't apply, e.g. online
-        ok = case.output.get("response") == expected
-        return Score(name=self.name, score=1.0 if ok else 0.0, explanation=None if ok else "wrong reply")
+        if case.output.get("response") == expected:
+            return Score.passed(self.name)
+        return Score.failed(self.name, "wrong reply")
 
 class CalledTool(Judge):
     name = "called_tool"
@@ -210,9 +207,9 @@ class UsedTheRightTool(SentryJudge):
         ...
 ```
 
-- `run` is an `AgentRun`: the case's `conversation_id`, the dataset, its
-  `agent` from `dataset.yml`, the case's name, and when the runner ran it,
-  which is `None` for collected production runs.
+- `run` is an `AgentRun`: the case's `conversation_id`, the dataset, the
+  case's name, and when the runner ran it, which is `None` for collected
+  production runs.
 - Before judging a case, eac asks its judges in order and gives the first
   trace found to every one of them. Each class's `get_agent_trace()` is asked
   once per case, so judges sharing a base class cost one lookup. One that
@@ -316,6 +313,13 @@ class ProdChats(OnlineRunner):
 `collect_cases` returns at most `window.limit` cases from
 `[window.since, window.until)`. As offline, `self.args` is the run's `--args`.
 
+With `--sample-rate 0.1`, keep the tenth of runs `window.samples()` picks
+by a stable id:
+
+```python
+rows = [row for row in query_traces(window.since, window.until) if window.samples(row.trace_id)]
+```
+
 Online judges are named in each `dataset.yml` and picked with
 `--judge <name>`. `eac online run --judge <name>` collects cases and
 judges them in one go, or `eac online execute` saves them in a run for
@@ -338,15 +342,15 @@ instead of halfway through.
 
 ```python
 import subprocess
-from dataclasses import dataclass
 
 import httpx
 from eac import Credential
 
-@dataclass(frozen=True)
 class GitHub(Credential):
     name = "github"                        # shown in status lines and prompts
-    repo: str
+
+    def __init__(self, repo):
+        self.repo = repo
 
     def is_authenticated(self, env) -> bool:
         token = env.get("GITHUB_TOKEN", "")
@@ -376,18 +380,16 @@ Build clients when they're first used, not in `__init__`, since eac checks
 credentials after building your seeds and judges.
 
 Every distinct credential is checked once, and credentials with the same class
-and fields are the same. On a terminal, eac offers to log in to the ones that
+and arguments are the same. On a terminal, eac offers to log in to the ones that
 aren't set up. `authenticate()` runs on the terminal, so it can prompt or run
 a login command. Once the credential checks out, eac saves the variables it
 returned in `.eac/credentials/saved.json`, never your `.env`, and later
 commands use them ahead of `.env` and your shell. A credential without
 `authenticate()` can only be set up by hand, so eac shows its
-`setup_instructions` instead. `eac auth` logs in to every missing credential
-the datasets need, and CI, where `$CI` is set, skips the checks.
+`setup_instructions` instead. CI, where `$CI` is set, skips the checks.
 
-eac rebuilds credentials in other processes from their class and fields, so
-make each one a frozen dataclass whose fields are JSON values, or a class that
-takes no arguments.
+eac rebuilds credentials in other processes from their class and
+arguments, so build them with plain values like strings.
 
 ## Running
 

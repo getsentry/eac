@@ -91,9 +91,13 @@ RESULTS
 
 ## Learn more
 
-The [docs](https://eac.sentry.dev) cover judges, seeds, [online evals](https://eac.sentry.dev/online-evals) and the full CLI reference. [`examples/`](examples/) has complete projects to start from.
+[`examples/`](examples/) has full examples to start from. The [docs](https://eac.sentry.dev) cover everything about EAC. 
 
-For contributors: [`core/README.md`](core/README.md) covers the CLI, [`core/PROTOCOL.md`](core/PROTOCOL.md) how it talks to an SDK, and [`CONTRIBUTING.md`](CONTRIBUTING.md) releasing.
+## Contributors
+
+- [`core/README.md`](core/README.md) covers the CLI
+- [`core/PROTOCOL.md`](core/PROTOCOL.md) how the CLI talks to an SDK
+- [`CONTRIBUTING.md`](CONTRIBUTING.md) covers releasing.
 
 ## License
 

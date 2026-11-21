@@ -8,7 +8,7 @@ use super::runs::{
     check_judge_args, create_run, fail_on, judge_run, open_run, seed_execute_judge, seed_run,
     teardown_uncached,
 };
-use crate::cli::{ListArgs, PhaseArgs, PruneArgs, RunArgs, RunFlags, SeedArgs};
+use crate::cli::{PhaseArgs, PruneArgs, RunArgs, RunFlags, SeedArgs};
 use crate::eac::{
     seed_id, select, Discovered, Engine, Manifest, Phase, Run, Selection, ALL_PHASES,
 };
@@ -20,7 +20,7 @@ use crate::schema::{Mode, Object};
 pub fn seed(a: &SeedArgs) -> Result<()> {
     let mut engine = a.scope.project.engine()?;
     let found = a.scope.discover(&mut engine, Some(Mode::Offline))?;
-    let selection = a.select.selection(Some(&a.shard));
+    let selection = a.select.selection();
     let (run, m) =
         start_run(&mut engine, &found, selection, &a.run_flags, &a.judge_args, &[Phase::Seed])?;
     seed_run(&mut engine, &run, &m)?;
@@ -70,26 +70,10 @@ pub fn run(a: &RunArgs) -> Result<()> {
     let mut engine = a.scope.project.engine()?;
     engine.set_concurrency(a.concurrency);
     let found = a.scope.discover(&mut engine, Some(Mode::Offline))?;
-    let selection = a.select.selection(Some(&a.shard));
+    let selection = a.select.selection();
     let (run, m) =
         start_run(&mut engine, &found, selection, &a.run_flags, &a.judge_args, ALL_PHASES)?;
     fail_on(seed_execute_judge(&mut engine, &run, &m, a.keep_seeds)?)
-}
-
-/// Prints the most shards any selected dataset plans, for CI to fan out.
-pub fn shards(a: &ListArgs) -> Result<()> {
-    let mut engine = a.scope.project.engine()?;
-    let found = a.scope.discover(&mut engine, Some(Mode::Offline))?;
-    let mut most = 1;
-    for d in select(&found, &a.select.selection(None))? {
-        let config =
-            found.iter().find(|f| f.config.name == d.name).and_then(|f| f.config.offline.as_ref());
-        let count = config.map(|o| o.shard_config).unwrap_or_default().shard_count(d.cases.len());
-        info!("{:<24} {} cases -> {count} shards", d.name, d.cases.len());
-        most = most.max(count);
-    }
-    println!("{most}");
-    Ok(())
 }
 
 /// Tears down the cached seeds no case uses anymore, or every one with --all.
@@ -144,9 +128,7 @@ fn start_run(
     engine.check_credentials(&datasets, phases)?;
 
     let m = Manifest {
-        variant: run_flags.variant.clone(),
         metadata: run_flags.meta.iter().cloned().collect(),
-        shard: selection.shard,
         datasets,
         ..Default::default()
     };

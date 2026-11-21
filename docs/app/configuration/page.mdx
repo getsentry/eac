@@ -23,7 +23,7 @@ If you don't set a Python command, eac uses `$EAC_PYTHON`, then your active virt
 ```yaml
 name: chat                  # lowercase, digits and underscores
 runtime: python
-agent: chat_agent           # optional, used to look up traces
+metadata: {team: chat}      # optional, recorded in results
 
 offline:
   runner: ./dataset.py:ChatRunner

@@ -1,0 +1,13 @@
+name: triage
+runtime: python
+
+offline:
+  runner: ./runners/offline.py:OfflineTriageRunner
+  cases: ./cases.py:OFFLINE_CASES
+  concurrency: 4
+
+online:
+  runner: ./runners/online.py:OnlineTriageRunner
+  judges:
+    - name: triage_llm_judge
+      path: ./judges/triage_llm_judge.py:TriageLLMJudge

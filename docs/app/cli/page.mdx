@@ -20,8 +20,6 @@ Run `eac --help` any time for the full list.
     ['`eac online run`', 'Collect production runs and judge them.'],
     ['`eac online execute`', 'Collect production runs into a new run.'],
     ['`eac online judge`', 'Judge a collected run.'],
-    ['`eac auth`', 'Log in to every credential your datasets need.'],
-    ['`eac catalog`', 'Print every dataset, case and split as JSON.'],
   ]}
 />
 
@@ -40,6 +38,7 @@ Run `eac --help` any time for the full list.
     ['`--concurrency N`', 'How many cases to run at once.'],
     ['`--judge NAME`', 'Online: which judge to score with.'],
     ['`--since 24h`', 'Online: how far back to collect. Defaults to 1h.'],
+    ['`--sample-rate 0.1`', 'Online: the share of production runs to collect. Defaults to 1.'],
     ['`-C DIR`', 'Run as if from another directory.'],
   ]}
 />

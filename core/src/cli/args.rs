@@ -1,11 +1,6 @@
-//! Every command and its flags. Groups of flags several commands share are in
-//! flags.rs.
-
-use std::path::PathBuf;
-
 use clap::{Args, Parser, Subcommand, ValueEnum};
 
-use super::flags::{Project, RunFlags, Scope, Select, ShardFlags, WindowFlags};
+use super::flags::{Project, RunFlags, Scope, Select, WindowFlags};
 use super::parse::{parse_count, parse_meta, parse_object};
 use crate::eac::LATEST;
 use crate::schema::Object;
@@ -26,17 +21,11 @@ pub struct Cli {
 pub enum Command {
     /// Show the datasets and cases eac can see
     List(ListArgs),
-    /// Print each dataset's cases, splits and comparisons as JSON
-    Catalog(CatalogArgs),
-    /// Run the system on your own cases and score it
     #[command(subcommand)]
     Offline(Offline),
-    /// Score what the system already did in production
     #[command(subcommand)]
     Online(Online),
-    /// Check the credentials the datasets need, and log in to any that aren't set up
-    Auth(Scope),
-    /// Print a JSON Schema, for `make generate`
+    /// Print a JSON Schema, for `make generate` which generates types based on JSON protocols
     #[command(hide = true)]
     Schema {
         #[arg(value_enum, default_value = "protocol")]
@@ -54,18 +43,16 @@ pub enum SchemaKind {
 
 #[derive(Subcommand)]
 pub enum Offline {
-    /// Set up fixtures -> seeds.json, printing the new run's id
+    /// Set up fixtures
     Seed(SeedArgs),
-    /// Execute a seeded run by running the system under test on each case -> outputs/
+    /// Execute the AI system we want to test
     Execute(PhaseArgs),
-    /// Score recorded outputs -> scores/, results/, summary.json
+    /// Score recorded outputs
     Judge(PhaseArgs),
     /// Seed, execute and judge in one go
     Run(RunArgs),
     /// Run a dataset comparison, one run per arm with shared seeds
     Compare(CompareArgs),
-    /// Print how many shards CI should run the selected cases in
-    Shards(ListArgs),
     /// Tear down the locally cached seeds no case uses
     Prune(PruneArgs),
 }
@@ -96,22 +83,11 @@ pub struct ListArgs {
 }
 
 #[derive(Args)]
-pub struct CatalogArgs {
-    #[command(flatten)]
-    pub scope: Scope,
-    /// Write the catalog to a file instead of stdout
-    #[arg(long, value_name = "FILE")]
-    pub output: Option<PathBuf>,
-}
-
-#[derive(Args)]
 pub struct SeedArgs {
     #[command(flatten)]
     pub scope: Scope,
     #[command(flatten)]
     pub select: Select,
-    #[command(flatten)]
-    pub shard: ShardFlags,
     #[command(flatten)]
     pub run_flags: RunFlags,
     #[arg(long, value_name = "JSON", value_parser = parse_object, help = JUDGE_ARGS)]
@@ -142,8 +118,6 @@ pub struct RunArgs {
     pub scope: Scope,
     #[command(flatten)]
     pub select: Select,
-    #[command(flatten)]
-    pub shard: ShardFlags,
     #[command(flatten)]
     pub run_flags: RunFlags,
     #[arg(long, value_name = "JSON", value_parser = parse_object, help = JUDGE_ARGS)]

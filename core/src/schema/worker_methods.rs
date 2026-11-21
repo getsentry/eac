@@ -9,7 +9,7 @@ use serde_json::Value;
 
 use super::fields::{no_object, no_strings, nullable};
 use super::types::{
-    Case, Credential, DatasetRef, Handle, HandleSchema, Metrics, Mode, Object, Score, Seed,
+    Case, Credential, DatasetRef, Handle, HandleSchema, Metrics, Mode, Object, Score, Seed, Window,
 };
 
 #[derive(Serialize, JsonSchema)]
@@ -149,9 +149,6 @@ pub struct CaseJudgeParams<'a> {
     /// may fetch it by the case's conversation_id.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trace: Option<&'a Value>,
-    /// The agent named in dataset.yml.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub agent: Option<&'a str>,
     /// When the runner started.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub started_at: Option<DateTime<Utc>>,
@@ -177,10 +174,7 @@ pub struct CaseJudgeResult {
 #[derive(Serialize, JsonSchema)]
 pub struct OnlineExecuteParams<'a> {
     pub dataset: &'a DatasetRef,
-    /// RFC 3339. Return runs from since up to, but not including, until.
-    pub since: &'a str,
-    pub until: &'a str,
-    pub limit: usize,
+    pub window: &'a Window,
     #[serde(skip_serializing_if = "no_object")]
     pub args: &'a Object,
 }
@@ -206,6 +200,4 @@ pub struct OnlineJudgeParams<'a> {
     /// As in case.judge. The case's conversation_id identifies the trace.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub trace: Option<&'a Value>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub agent: Option<&'a str>,
 }

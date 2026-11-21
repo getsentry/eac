@@ -10,7 +10,7 @@ pub fn list(a: &ListArgs) -> Result<()> {
     let found = a.scope.discover(&mut engine, None)?;
     // With a selection, list only the cases a run would pick.
     let picked =
-        if a.select.is_empty() { None } else { Some(select(&found, &a.select.selection(None))?) };
+        if a.select.is_empty() { None } else { Some(select(&found, &a.select.selection())?) };
 
     for d in &found {
         let mut about = Vec::new();
@@ -54,6 +54,6 @@ pub fn list(a: &ListArgs) -> Result<()> {
 }
 
 /// Every split a dataset's cases are in, sorted.
-pub fn splits_of(d: &Discovered) -> BTreeSet<&str> {
+fn splits_of(d: &Discovered) -> BTreeSet<&str> {
     d.cases.iter().flat_map(|c| &c.splits).map(String::as_str).collect()
 }

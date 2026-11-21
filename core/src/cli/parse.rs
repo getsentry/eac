@@ -22,6 +22,14 @@ pub fn parse_count(s: &str) -> Result<usize, String> {
     }
 }
 
+/// Parses a fraction more than 0 and at most 1.
+pub fn parse_sample_rate(s: &str) -> Result<f64, String> {
+    match s.parse::<f64>() {
+        Ok(rate) if rate > 0.0 && rate <= 1.0 => Ok(rate),
+        _ => Err("expected a fraction more than 0 and at most 1, e.g. 0.1".to_string()),
+    }
+}
+
 /// Parses a duration such as "30m", "1h30m", "1.5h" or "1d".
 pub fn parse_duration(s: &str) -> Result<Duration, String> {
     humantime::parse_duration(s)
@@ -43,6 +51,15 @@ mod tests {
         assert!(parse_duration("h").is_err());
         assert_eq!(parse_duration("1d"), Ok(Duration::from_secs(86400)));
         assert!(parse_duration("-1h").is_err());
+    }
+
+    #[test]
+    fn sample_rates() {
+        assert_eq!(parse_sample_rate("0.1"), Ok(0.1));
+        assert_eq!(parse_sample_rate("1"), Ok(1.0));
+        for bad in ["0", "-0.5", "1.5", "NaN", "inf", "", "half"] {
+            assert!(parse_sample_rate(bad).is_err(), "{bad:?}");
+        }
     }
 
     #[test]

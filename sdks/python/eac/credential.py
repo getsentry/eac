@@ -2,7 +2,7 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from typing import ClassVar
+from typing import Any, Self
 
 
 class Credential(ABC):
@@ -11,18 +11,23 @@ class Credential(ABC):
 
     List them in `credentials` on a Seed, Judge or runner. Before each phase,
     eac checks every distinct credential the phase needs and stops if one
-    isn't set up. On a terminal it offers to log in first, and `eac auth` logs
-    in to every one.
+    isn't set up. On a terminal it offers to log in first.
 
-    eac rebuilds credentials in other processes from their class and fields,
-    so make each a frozen dataclass whose fields are JSON values, or a class
-    that takes no arguments. Credentials with the same class and fields are
-    checked once. A list field comes back as a tuple.
+    eac rebuilds credentials in other processes from their class and
+    arguments, so build them with JSON values. Credentials with the same class
+    and arguments are checked once.
     """
 
-    #: Shown in status lines and prompts, e.g. "github". A dataclass field
-    #: with a default can replace it, to name instances differently.
-    name: ClassVar[str]
+    #: Shown in status lines and prompts, e.g. "github".
+    name: str
+
+    def __new__(cls, /, *args: Any, **kwargs: Any) -> Self:
+        if cls.__init__ is object.__init__ and (args or kwargs):
+            raise TypeError(f"{cls.__qualname__}() takes no arguments")
+        credential = super().__new__(cls)
+        # object.__setattr__ works on frozen dataclasses too.
+        object.__setattr__(credential, "_eac_built_with", (args, kwargs))
+        return credential
 
     @abstractmethod
     def is_authenticated(self, env: Mapping[str, str]) -> bool:

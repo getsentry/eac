@@ -1,9 +1,10 @@
 CARGO ?= cargo
 PYTHON ?= python3
+PNPM ?= pnpm
 MANIFEST := core/Cargo.toml
 
 .DEFAULT_GOAL := help
-.PHONY: help build install test lint fmt generate generate-check version version-check
+.PHONY: help build install test lint fmt generate generate-check version version-check docs
 
 help: ## list the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "  %-15s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -35,3 +36,7 @@ version: ## copy the version in VERSION into the CLI and SDKs
 
 version-check: ## fail if the CLI or an SDK doesn't match VERSION
 	$(PYTHON) scripts/version.py --check
+
+docs: ## install the docs' dependencies and serve them at http://localhost:3000
+	$(PNPM) --dir docs install
+	$(PNPM) --dir docs dev

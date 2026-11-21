@@ -5,10 +5,10 @@ use anyhow::{Context, Result};
 use chrono::Utc;
 
 use super::seed::handles_for;
-use crate::eac::{Dataset, Engine, Manifest, Output, Run, Seeds, Window};
+use crate::eac::{Dataset, Engine, Manifest, Output, Run, Seeds};
 use crate::report::first_line;
 use crate::schema::{
-    Case, CaseRunParams, CaseRunResult, Handle, OnlineExecuteParams, OnlineExecuteResult,
+    Case, CaseRunParams, CaseRunResult, Handle, OnlineExecuteParams, OnlineExecuteResult, Window,
 };
 use crate::worker::{each, Interrupted, Worker};
 
@@ -35,13 +35,7 @@ impl Engine {
     ) -> Result<Vec<Output>> {
         let mut outputs = Vec::new();
         for d in datasets {
-            let params = OnlineExecuteParams {
-                dataset: &d.code,
-                since: &window.since,
-                until: &window.until,
-                limit: window.limit,
-                args: &d.args,
-            };
+            let params = OnlineExecuteParams { dataset: &d.code, window, args: &d.args };
             let res: OnlineExecuteResult = self
                 .call(&d.runtime, "online.execute", params)
                 .with_context(|| format!("executing {}", d.name))?;

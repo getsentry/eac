@@ -5,9 +5,9 @@ use chrono::{DateTime, SecondsFormat, Utc};
 
 use super::runs::{check_judge_args, create_run, judge_run, open_run};
 use crate::cli::{OnlineExecuteArgs, OnlineJudgeArgs, OnlineRunArgs, RunFlags, Scope, WindowFlags};
-use crate::eac::{Dataset, Engine, Manifest, Phase, Run, Window};
+use crate::eac::{Dataset, Engine, Manifest, Phase, Run};
 use crate::report::{self, join_or_none};
-use crate::schema::{Mode, Object};
+use crate::schema::{Mode, Object, Window};
 
 /// Collects production runs from the window into a new run, printing its
 /// id on stdout so CI can pass it to `eac online judge`.
@@ -95,7 +95,12 @@ fn parse_window(flags: &WindowFlags) -> Result<Window> {
         .and_then(|d| end.checked_sub_signed(d))
         .context("--since is too far back")?;
     let rfc3339 = |t: DateTime<Utc>| t.to_rfc3339_opts(SecondsFormat::Secs, true);
-    Ok(Window { since: rfc3339(start), until: rfc3339(end), limit: flags.limit as usize })
+    Ok(Window {
+        since: rfc3339(start),
+        until: rfc3339(end),
+        limit: flags.limit as usize,
+        sample_rate: flags.sample_rate,
+    })
 }
 
 /// The selected datasets that run online, as a new run's datasets.
@@ -156,12 +161,16 @@ fn execute_run(
     run_flags: &RunFlags,
 ) -> Result<(Run, Manifest)> {
     report::phase("execute");
-    detail!("{} -> {}, up to {} per dataset", window.since, window.until, window.limit);
+    let sampled = if window.sample_rate < 1.0 {
+        format!(", sample rate {}", window.sample_rate)
+    } else {
+        String::new()
+    };
+    detail!("{} -> {}, up to {} per dataset{sampled}", window.since, window.until, window.limit);
     let outputs = engine.execute_online(&mut datasets, &window)?;
     let m = Manifest {
         online: true,
         window: Some(window),
-        variant: run_flags.variant.clone(),
         metadata: run_flags.meta.iter().cloned().collect(),
         datasets,
         ..Default::default()

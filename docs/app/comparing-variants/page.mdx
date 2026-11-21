@@ -1,0 +1,17 @@
+export const metadata = {title: 'Comparing variants'};
+
+# Comparing variants
+
+Want to compare two models or agents on the same cases? Add a comparison to `dataset.yml`:
+
+```yaml
+offline:
+  comparisons:
+    - name: models
+      arms:
+        - name: small
+        - name: big
+          args: {model: big}
+```
+
+Then run `eac offline compare models`. Each arm gets its own run, and they share fixtures. Each arm's `args` reach the runner as `self.args`.

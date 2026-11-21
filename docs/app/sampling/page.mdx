@@ -1,0 +1,13 @@
+export const metadata = {title: 'Sampling'};
+
+# Sampling
+
+To judge a share of production, pass `--sample-rate 0.1` and keep the runs `window.samples()` picks by a stable id:
+
+<LanguageCode>
+
+```python
+rows = [row for row in query_production(window.since, window.until) if window.samples(row.trace_id)]
+```
+
+</LanguageCode>

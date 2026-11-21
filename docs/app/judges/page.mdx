@@ -26,12 +26,9 @@ class CalledTool(Judge):
         self.tool = tool
 
     def judge(self, case, *, seeds, agent_trace=None):
-        ok = self.tool in case.output.get("tool_calls", [])
-        return Score(
-            name=self.name,
-            score=1.0 if ok else 0.0,
-            explanation=None if ok else f"{self.tool} wasn't called",
-        )
+        if self.tool in case.output.get("tool_calls", []):
+            return Score.passed(self.name)
+        return Score.failed(self.name, f"{self.tool} wasn't called")
 ```
 
 </LanguageCode>

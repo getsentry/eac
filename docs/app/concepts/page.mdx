@@ -1,16 +1,10 @@
 export const metadata = {title: 'How eac works'};
 
-# How eac works
+# EAC concepts
 
-## Projects and datasets
+## datasets
 
-A **project** is your repo, or the folder with an `eac.yml` in it if you need shared settings. A **dataset** is a `dataset.yml` and the code next to it. eac finds every dataset under the project root on its own, so adding one never means editing shared config.
-
-## Workers
-
-The CLI doesn't run your code itself. Instead, it starts a **worker** process for your language and sends it work over a small JSON protocol. That's what lets eac support more than one language.
-
-Workers handle one thing at a time, so you never have to think about thread safety. To run cases in parallel, set `concurrency` and eac starts more workers.
+A **dataset** is a `dataset.yml` and the code next to it. eac finds every dataset under the project root on its own, so adding one never means editing shared config.
 
 ## Runs
 
@@ -24,9 +18,9 @@ An offline run has three phases:
 
 <PhaseFlow
   phases={[
-    {title: 'Seed', command: 'eac offline seed', description: 'Pick the cases and set up their fixtures.', writes: 'seeds.json'},
-    {title: 'Execute', command: 'eac offline execute', description: 'Call your runner on each case.', writes: 'outputs/'},
-    {title: 'Judge', command: 'eac offline judge', description: 'Score each output and write a summary.', writes: 'scores/, summary.json'},
+    {title: 'Seed', command: 'eac offline seed', description: 'Pick the cases and set up their fixtures.'},
+    {title: 'Execute', command: 'eac offline execute', description: 'Call your runner on each case.'},
+    {title: 'Judge', command: 'eac offline judge', description: 'Score each output and write a summary.'},
   ]}
 />
 

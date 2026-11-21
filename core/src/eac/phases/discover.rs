@@ -25,7 +25,7 @@ impl Discovered {
             code: self.config.code(mode),
             runtime: self.config.runtime.clone(),
             name: self.config.name.clone(),
-            agent: self.config.agent.clone(),
+            metadata: self.config.metadata.clone(),
             args: Object::new(),
             judges: vec![],
             judge_args: Object::new(),

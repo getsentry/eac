@@ -1,11 +1,10 @@
 name: chat
-agent: chat_agent
+metadata: {team: chat, tier: 1}
 runtime: python
 
 offline:
   runner: ./chat_eval.py:Runner
   cases: ./chat_eval.py:CASES
-  shard_config: {cases_per_shard: 1, max_shards: 4}
   comparisons:
     - name: models
       arms:

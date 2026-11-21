@@ -64,18 +64,4 @@ Return plain JSON and leave the scoring to your judges. Along with the case, you
   Runners, judges and seeds can be sync or async. Use whichever fits your code.
 </Callout>
 
-## Comparing variants
-
-Want to compare two models or agents on the same cases? Add a comparison to `dataset.yml`:
-
-```yaml
-offline:
-  comparisons:
-    - name: models
-      arms:
-        - name: small
-        - name: big
-          args: {model: big}
-```
-
-Then run `eac offline compare models`. Each arm gets its own run, and they share fixtures. Each arm's `args` reach the runner as `self.args`.
+To run the same cases against two models or agents, see [Comparing variants](/comparing-variants).

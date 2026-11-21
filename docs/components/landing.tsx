@@ -11,9 +11,10 @@ import {Heading, Text} from '@sentry/scraps/text';
 
 const REPO_URL = 'https://github.com/getsentry/eac';
 
-const INSTALL = `git clone ${REPO_URL}.git && cd eac
-make install                 # needs Rust 1.87+
-pip install -e sdks/python   # needs Python 3.11+`;
+const INSTALL = `brew tap getsentry/tap
+brew install getsentry/tap/eac
+
+pip install -e sdks/python               # needs Python 3.11+`;
 
 const DATASET_YML = `name: chat
 runtime: python
@@ -33,7 +34,7 @@ class ChatRunner(OfflineRunner):
         return {"response": reply(case.input["query"])}
 
 
-class Greets(Judge):
+class GreetsJudge(Judge):
     name = "greets_judge"
 
     def judge(self, case, *, seeds, agent_trace=None):
@@ -49,8 +50,8 @@ class Greets(Judge):
 
 
 CASES = [
-    Case(name="greeting", input={"query": "hi"}, judges=[Greets()]),
-    Case(name="goodbye", input={"query": "bye"}, judges=[Greets()]),
+    Case(name="greeting", input={"query": "hi"}, judges=[GreetsJudge()]),
+    Case(name="goodbye", input={"query": "bye"}, judges=[GreetsJudge()]),
 ]`;
 
 const RUN = 'eac offline run --dataset chat';
@@ -215,7 +216,7 @@ const Wrapper = styled('main')`
 `;
 
 const Hero = styled('section')`
-  padding: 112px 0 72px;
+  padding: 84px 0 24px;
   text-align: center;
 
   p {

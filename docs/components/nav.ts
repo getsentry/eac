@@ -3,9 +3,19 @@ export interface NavItem {
   title: string;
 }
 
-export interface NavSection {
+/** A sub-heading inside a section, with its own pages. */
+export interface NavGroup {
   items: NavItem[];
   title: string;
+}
+
+export interface NavSection {
+  items: Array<NavItem | NavGroup>;
+  title: string;
+}
+
+export function isNavGroup(entry: NavItem | NavGroup): entry is NavGroup {
+  return 'items' in entry;
 }
 
 export const NAV: NavSection[] = [
@@ -13,18 +23,30 @@ export const NAV: NavSection[] = [
     title: 'Getting started',
     items: [
       {title: 'Introduction', href: '/introduction'},
-      {title: 'Quick start', href: '/quick-start'},
       {title: 'How eac works', href: '/concepts'},
     ],
   },
   {
     title: 'Writing evals',
     items: [
-      {title: 'Cases and runners', href: '/cases-and-runners'},
+      // Shared by offline and online evals, so above both groups.
       {title: 'Judges', href: '/judges'},
-      {title: 'Seeds', href: '/seeds'},
-      {title: 'Online evals', href: '/online-evals'},
       {title: 'Credentials', href: '/credentials'},
+      {
+        title: 'Offline evals',
+        items: [
+          {title: 'Cases and runners', href: '/cases-and-runners'},
+          {title: 'Seeds', href: '/seeds'},
+          {title: 'Comparing variants', href: '/comparing-variants'},
+        ],
+      },
+      {
+        title: 'Online evals',
+        items: [
+          {title: 'Online runners', href: '/online-evals'},
+          {title: 'Sampling', href: '/sampling'},
+        ],
+      },
     ],
   },
   {
@@ -37,3 +59,8 @@ export const NAV: NavSection[] = [
     ],
   },
 ];
+
+/** Every page in sidebar order, for the previous and next links. */
+export const PAGES: NavItem[] = NAV.flatMap(section =>
+  section.items.flatMap(entry => (isNavGroup(entry) ? entry.items : [entry]))
+);

@@ -12,10 +12,8 @@ import {Link} from '@sentry/scraps/link';
 import {Prose, Text} from '@sentry/scraps/text';
 
 import {LanguageSelect} from './languageContext';
-import {NAV} from './nav';
+import {isNavGroup, NAV, PAGES, type NavItem} from './nav';
 import {useThemeMode} from './themeContext';
-
-const PAGES = NAV.flatMap(section => section.items);
 
 export function DocsShell({children}: {children: React.ReactNode}) {
   const pathname = usePathname();
@@ -51,16 +49,24 @@ export function DocsShell({children}: {children: React.ReactNode}) {
                   {section.title}
                 </Text>
                 <Stack as="ul" gap="2xs">
-                  {section.items.map(item => (
-                    <li key={item.href}>
-                      <NavLink
-                        to={item.href}
-                        aria-current={item.href === pathname ? 'page' : undefined}
-                      >
-                        {item.title}
-                      </NavLink>
-                    </li>
-                  ))}
+                  {section.items.map(entry =>
+                    isNavGroup(entry) ? (
+                      <NavGroupItem key={entry.title}>
+                        <NavGroupTitle>
+                          <Text size="sm" bold>
+                            {entry.title}
+                          </Text>
+                        </NavGroupTitle>
+                        <NavGroupList as="ul" gap="2xs">
+                          {entry.items.map(item => (
+                            <NavListItem key={item.href} item={item} pathname={pathname} />
+                          ))}
+                        </NavGroupList>
+                      </NavGroupItem>
+                    ) : (
+                      <NavListItem key={entry.href} item={entry} pathname={pathname} />
+                    )
+                  )}
                 </Stack>
               </Stack>
             ))}
@@ -96,17 +102,27 @@ export function DocsShell({children}: {children: React.ReactNode}) {
   );
 }
 
+function NavListItem({item, pathname}: {item: NavItem; pathname: string}) {
+  return (
+    <li>
+      <NavLink to={item.href} aria-current={item.href === pathname ? 'page' : undefined}>
+        {item.title}
+      </NavLink>
+    </li>
+  );
+}
+
 function SiteHeader() {
   return (
     <Header>
-      <Flex align="center" gap="md">
+      <Flex align="center" gap="lg">
         <Link to="/" aria-label="eac home">
           <Stack gap="2xs">
             <Text size="xl" bold density="compressed">
-              eac
+              EAC
             </Text>
             <Text size="xs" variant="muted" density="compressed">
-              evals as code
+              Evals-as-Code
             </Text>
           </Stack>
         </Link>
@@ -171,10 +187,9 @@ const Header = styled('header')`
   }
 `;
 
+// Full width, so the sidebar sits against the left edge of the window.
 const Body = styled('div')`
   display: flex;
-  max-width: 1200px;
-  margin: 0 auto;
 `;
 
 const Sidebar = styled('nav')`
@@ -219,10 +234,28 @@ const NavLink = styled(Link)`
   }
 `;
 
+const NavGroupItem = styled('li')`
+  display: flex;
+  flex-direction: column;
+  gap: ${p => p.theme.space.xs};
+  padding-top: ${p => p.theme.space.sm};
+`;
+
+const NavGroupTitle = styled('div')`
+  padding: 0 ${p => p.theme.space.md};
+`;
+
+const NavGroupList = styled(Stack)`
+  margin-left: ${p => p.theme.space.md};
+  padding-left: ${p => p.theme.space.xs};
+  border-left: 1px solid ${p => p.theme.tokens.border.secondary};
+`;
+
 const Main = styled('main')`
   flex: 1;
   min-width: 0;
-  max-width: 820px;
+  max-width: 1040px;
+  margin: 0 auto;
   padding: ${p => `${p.theme.space['3xl']} ${p.theme.space['3xl']} 96px`};
   font-size: ${p => p.theme.font.size.lg};
   line-height: 1.6;

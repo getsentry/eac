@@ -175,7 +175,6 @@ def judge(case, output, judges, seeds, trace, run):
         seeds=sorted(seeds),
         trace=trace,
         conversation_id=run.get("conversation_id"),
-        agent=run.get("agent"),
         timed="started_at" in run and "ended_at" in run,
         together=together("judge", case["name"]),
     )
@@ -192,8 +191,8 @@ def judge(case, output, judges, seeds, trace, run):
     return {"scores": scores, **(fetched or {})}
 
 
-def collect(since, until, limit, args):
-    log("collect", since=since, until=until, limit=limit, args=args)
+def collect(since, until, limit, sample_rate, args):
+    log("collect", since=since, until=until, limit=limit, sample_rate=sample_rate, args=args)
     cases = [
         {"name": "trace_0", "conversation_id": "conv-0", "input": {"q": "hi"}, "output": {"reply": "thanks!"}},
         {"name": "trace_1", "conversation_id": "conv-1", "input": {"q": "hey"}, "output": {"reply": ""}},
@@ -201,14 +200,13 @@ def collect(since, until, limit, args):
     return cases[:limit]
 
 
-def online_judge(case, judges, judge_args, trace, agent):
+def online_judge(case, judges, judge_args, trace):
     fetched = fetch_trace(case.get("conversation_id")) if trace is None else None
     log(
         "online_judge",
         case=case["name"],
         judges=judges,
         judge_args=judge_args,
-        agent=agent,
         together=together("online_judge", case["name"]),
     )
     reply = (case.get("output") or {}).get("reply", "")

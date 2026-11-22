@@ -24,14 +24,6 @@ pub const ALL_PHASES: &[Phase] = &[Phase::Seed, Phase::Execute, Phase::Judge];
 /// A credential to check, with the runtime whose SDK checks it.
 type Needed = (String, Credential);
 
-/// Whether to log in to the credentials that aren't set up.
-#[derive(Clone, Copy, PartialEq, Eq)]
-enum Login {
-    /// Only on a terminal, after asking.
-    Ask,
-    Always,
-}
-
 impl Engine {
     /// Checks what the datasets need for phases before any phase starts. On a
     /// terminal, offers to log in to the credentials that aren't set up. CI
@@ -41,7 +33,7 @@ impl Engine {
         if in_ci() {
             return Ok(());
         }
-        self.ensure(needed(datasets, phases), Login::Ask)
+        self.ensure(needed(datasets, phases))
     }
 
     /// Checks what tearing down the seeds needs.
@@ -56,23 +48,12 @@ impl Engine {
         for e in entries {
             add(&mut needed, &e.runtime, &e.seed.credentials);
         }
-        self.ensure(needed, Login::Ask)
+        self.ensure(needed)
     }
 
-    /// Checks everything the datasets need in any phase, and logs in to the
-    /// credentials that aren't set up without asking.
-    pub fn set_up_credentials(&mut self, datasets: &[Dataset]) -> Result<()> {
-        let needed = needed(datasets, ALL_PHASES);
-        if needed.is_empty() {
-            info!("no dataset needs credentials");
-            return Ok(());
-        }
-        self.ensure(needed, Login::Always)
-    }
-
-    /// Checks each credential and logs in to the ones that aren't set up as
-    /// `login` allows. Fails listing the ones that still aren't.
-    fn ensure(&mut self, needed: Vec<Needed>, login: Login) -> Result<()> {
+    /// Checks each credential and, on a terminal, offers to log in to the ones
+    /// that aren't set up. Fails listing the ones that still aren't.
+    fn ensure(&mut self, needed: Vec<Needed>) -> Result<()> {
         if needed.is_empty() {
             return Ok(());
         }
@@ -89,9 +70,7 @@ impl Engine {
             if ok {
                 continue;
             }
-            let log_in = !c.manual
-                && (login == Login::Always
-                    || (on_terminal() && confirm(&format!("Set up {} now?", c.name))?));
+            let log_in = !c.manual && on_terminal() && confirm(&format!("Set up {} now?", c.name))?;
             check_interrupted()?;
             if !log_in {
                 failures.push(failure(&c, "missing or invalid"));

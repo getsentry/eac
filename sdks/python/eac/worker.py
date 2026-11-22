@@ -16,6 +16,7 @@ import os
 import sys
 import traceback
 from datetime import datetime
+from inspect import Parameter
 from pathlib import Path
 from types import ModuleType
 from typing import Any, BinaryIO, Callable, Iterable, Sequence
@@ -256,8 +257,13 @@ class LoadedDataset:
         return {"output": _json_dict(output, f"{type(runner).__name__}.run_case()")}
 
     async def collect_cases(self, params: wire.OnlineExecuteParams) -> wire.OnlineExecuteResult:
-        since, until = datetime.fromisoformat(params["since"]), datetime.fromisoformat(params["until"])
-        window = Window(since=since, until=until, limit=params["limit"])
+        sent = params["window"]
+        window = Window(
+            since=datetime.fromisoformat(sent["since"]),
+            until=datetime.fromisoformat(sent["until"]),
+            limit=sent["limit"],
+            sample_rate=sent["sample_rate"],
+        )
         runner = self.with_args(self.runner, params.get("args") or {})
         what = f"{type(runner).__name__}.collect_cases()"
         cases = await _call(runner.collect_cases, window)
@@ -296,7 +302,6 @@ class LoadedDataset:
             run = AgentRun(
                 conversation_id=case.conversation_id,
                 dataset=self.name,
-                agent=params.get("agent"),
                 case=case.name,
                 started_at=_time(params.get("started_at")),
                 ended_at=_time(params.get("ended_at")),
@@ -539,10 +544,7 @@ def _credentials(credentials: Iterable[Credential]) -> list[wire.Credential]:
         cls = type(credential)
         if "<locals>" in cls.__qualname__:
             raise WorkerError(f"{cls.__qualname__} must be defined at the top level of a module")
-        fields: dict[str, Any] = {}
-        if dataclasses.is_dataclass(credential):
-            fields = {f.name: getattr(credential, f.name) for f in dataclasses.fields(credential) if f.init}
-        _require_serializable(fields, f"{cls.__qualname__}'s fields")
+        fields = _built_with(credential)
         name = getattr(credential, "name", None)
         if not isinstance(name, str):
             raise WorkerError(f"{cls.__qualname__} needs a name")
@@ -555,6 +557,55 @@ def _credentials(credentials: Iterable[Credential]) -> list[wire.Credential]:
             sent["manual"] = True
         out.setdefault(json.dumps([sent["path"], fields], sort_keys=True), sent)
     return list(out.values())
+
+
+def _built_with(credential: Credential) -> dict[str, Any]:
+    """What _credential() rebuilds the credential from."""
+    cls = type(credential)
+    if dataclasses.is_dataclass(credential):
+        fields = {f.name: getattr(credential, f.name) for f in dataclasses.fields(credential) if f.init}
+    else:
+        fields = _keyword_arguments(cls, *getattr(credential, "_eac_built_with", ((), {})))
+    if bad := [name for name, value in fields.items() if not _is_json(value)]:
+        raise WorkerError(f"{cls.__qualname__}'s {bad[0]} must be JSON, since eac rebuilds credentials from their arguments")
+    return fields
+
+
+def _keyword_arguments(cls: type, args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:
+    """The arguments as keywords, with JSON defaults filled in."""
+    init = inspect.signature(cls.__init__)
+    try:
+        bound = init.bind(None, *args, **kwargs)  # None for self
+    except TypeError as exc:
+        raise WorkerError(f"can't rebuild {cls.__qualname__}: {exc}") from None
+    given = set(bound.arguments)
+    bound.apply_defaults()
+    arguments = bound.arguments
+    self_param = next(iter(init.parameters.values()))
+    if self_param.kind is Parameter.VAR_POSITIONAL:
+        arguments[self_param.name] = arguments[self_param.name][1:]
+    else:
+        del arguments[self_param.name]
+
+    out: dict[str, Any] = {}
+    for name, value in arguments.items():
+        kind = init.parameters[name].kind
+        if kind is Parameter.VAR_KEYWORD:
+            out.update(value)
+        elif kind in (Parameter.POSITIONAL_ONLY, Parameter.VAR_POSITIONAL):
+            if name in given and (kind is Parameter.POSITIONAL_ONLY or value):
+                raise WorkerError(f"build {cls.__qualname__} with keyword arguments, so eac can rebuild it")
+        elif name in given or _is_json(value):
+            out[name] = value
+    return out
+
+
+def _is_json(value: Any) -> bool:
+    try:
+        json.dumps(value)
+    except (TypeError, ValueError):
+        return False
+    return True
 
 
 def _class_ref(cls: type) -> str:

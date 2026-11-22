@@ -62,6 +62,21 @@ impl Run {
         Ok(Run { id, dir })
     }
 
+    /// What the seed phase saved: each seed's handle.
+    pub fn seeds_file(&self) -> PathBuf {
+        self.dir.join("seeds.json")
+    }
+
+    /// What the execute phase saved: outputs/<dataset>/<case>.json.
+    pub fn outputs_dir(&self) -> PathBuf {
+        self.dir.join("outputs")
+    }
+
+    /// What the judge phase saved for a dataset: its cases and their scores.
+    pub fn results_file(&self, dataset: &str) -> PathBuf {
+        self.dir.join("results").join(format!("{dataset}.json"))
+    }
+
     /// <kind>/<dataset>/<case>.json, e.g. outputs/chat/greets.json.
     fn case_path(&self, kind: &str, dataset: &str, case: &str) -> PathBuf {
         self.dir.join(kind).join(dataset).join(format!("{case}.json"))
@@ -72,7 +87,7 @@ impl Run {
     }
 
     pub fn write_seeds(&self, s: &Seeds) -> Result<()> {
-        write_json(&self.dir.join("seeds.json"), s)
+        write_json(&self.seeds_file(), s)
     }
 
     pub fn write_summary(&self, s: &Summary) -> Result<()> {
@@ -93,7 +108,7 @@ impl Run {
 
     pub fn write_results(&self, results: &[RunResult]) -> Result<()> {
         for r in results {
-            write_json(&self.dir.join("results").join(format!("{}.json", r.dataset_name)), r)?;
+            write_json(&self.results_file(&r.dataset_name), r)?;
         }
         Ok(())
     }
@@ -105,7 +120,7 @@ impl Run {
 
     /// Returns no seeds if the run was never seeded.
     pub fn read_seeds(&self) -> Result<Seeds> {
-        read_json_or_default(&self.dir.join("seeds.json"))
+        read_json_or_default(&self.seeds_file())
     }
 
     pub fn read_output(&self, dataset: &str, case: &str) -> Result<Output> {

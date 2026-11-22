@@ -1,0 +1,19 @@
+export const metadata = {title: 'Sampling'};
+
+# Sampling
+
+To judge a share of production, pass `--sample-rate 0.1` and keep the runs `window.samples()` picks by a stable id, like a trace or conversation id:
+
+<LanguageCode>
+
+<CodeFile filename="evals/triage/runners/online.py" source="examples/sentry-assistant-python/evals/triage/runners/online.py">
+
+```python
+sampled = [c for c in conversations if window.samples(c["conversation_id"])]
+```
+
+</CodeFile>
+
+</LanguageCode>
+
+The same id is always in or out of the sample, so judging the same window again picks the same runs.

@@ -1,0 +1,21 @@
+export const metadata = {title: 'Comparing variants'};
+
+# Comparing variants
+
+Want to compare two models or agents on the same cases? Add a comparison to `dataset.yml`:
+
+<CodeFile filename="evals/triage/dataset.yml" source="examples/sentry-assistant-python/evals/triage/dataset.yml">
+
+```yaml
+offline:
+  comparisons:
+    - name: models
+      arms:
+        - name: luna
+        - name: sol
+          args: {model: openai/gpt-6.2-sol}
+```
+
+</CodeFile>
+
+Then run `eac offline compare models`. Each arm gets its own run, and they share fixtures. Each arm's `args` reach the runner as `self.args`, so here the `sol` arm runs the agent with another model.

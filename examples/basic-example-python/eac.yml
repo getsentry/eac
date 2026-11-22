@@ -1,5 +1,0 @@
-artifacts: .eac
-
-runtimes:
-  python:
-    env: {PYTHONPATH: ../../sdks/python}

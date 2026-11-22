@@ -1,0 +1,146 @@
+name: Evals
+
+on:
+  pull_request:
+    paths:
+      - core/**
+      - sdks/python/**
+      - examples/sentry-assistant-python/**
+      - scripts/upload_evals.py
+      - .github/workflows/evals.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: evals-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+env:
+  DATASET: triage
+  EXAMPLE: examples/sentry-assistant-python
+  # The project the example's seeds fill with issues.
+  SENTRY_ORG: sentry-evals
+  SENTRY_PROJECT: eac-example
+
+jobs:
+  compare:
+    name: Create the comparison
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      comparison: ${{ steps.create.outputs.comparison }}
+      base_sha: ${{ steps.create.outputs.base_sha }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - name: Create the comparison
+        id: create
+        env:
+          GH_TOKEN: ${{ github.token }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+          EVALS_API_TOKEN: ${{ secrets.EVALS_API_TOKEN }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          # Pull requests that don't get secrets, like Dependabot's, skip the evals.
+          if [ -z "$EVALS_API_TOKEN" ] || [ -z "$OPENROUTER_API_KEY" ] || [ -z "$SENTRY_AUTH_TOKEN" ]; then
+            echo "::notice::Skipping the evals: a secret they need isn't set."
+            exit 0
+          fi
+          base_sha=$(gh api "repos/$GITHUB_REPOSITORY/compare/$GITHUB_BASE_REF...$HEAD_SHA" --jq .merge_base_commit.sha)
+          echo "base_sha=$base_sha" >> "$GITHUB_OUTPUT"
+          echo "comparison=$(python3 scripts/upload_evals.py comparison "$DATASET")" >> "$GITHUB_OUTPUT"
+
+  eval:
+    name: Evals (${{ matrix.arm }})
+    needs: compare
+    if: needs.compare.outputs.comparison != ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arm: base
+            sha: ${{ needs.compare.outputs.base_sha }}
+          - arm: head
+            sha: ${{ github.event.pull_request.head.sha }}
+            base_sha: ${{ needs.compare.outputs.base_sha }}
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+        with:
+          ref: ${{ matrix.sha }}
+          path: arm
+
+      - name: Update Rust
+        run: rustup update stable --no-self-update && rustup default stable
+
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      - name: Install Sentry CLI
+        run: npm install -g sentry@0.47.0
+
+      - name: Run the evals and upload them
+        id: run
+        env:
+          SHA: ${{ matrix.sha }}
+          BASE_SHA: ${{ matrix.base_sha }}
+          COMPARISON: ${{ needs.compare.outputs.comparison }}
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+          EVALS_API_TOKEN: ${{ secrets.EVALS_API_TOKEN }}
+        run: |
+          # The pull request that adds the example has no base to compare against.
+          if [ ! -d "arm/$EXAMPLE" ]; then
+            echo "::notice::$EXAMPLE doesn't exist at the merge base, so there's no base run."
+            exit 0
+          fi
+          cargo build --manifest-path arm/core/Cargo.toml
+          cd "arm/$EXAMPLE"
+          uv sync --locked
+
+          # eac exits 1 when a case fails or errors, and 2 when eac itself
+          # fails. Low scores are worth uploading, so only 2 stops here.
+          status=0
+          run=$(../../core/target/debug/eac offline run) || status=$?
+          if [ "$status" -gt 1 ]; then exit "$status"; fi
+          echo "run=$run" >> "$GITHUB_OUTPUT"
+
+          python3 "$GITHUB_WORKSPACE/scripts/upload_evals.py" run ".eac/runs/$run" \
+            --comparison "$COMPARISON" --sha "$SHA" ${BASE_SHA:+--base-sha "$BASE_SHA"}
+
+      # A model's scores never fail the check. An errored case means a runner
+      # or judge threw, which on the head is likely this pull request's doing.
+      - name: Fail on errored cases
+        if: matrix.arm == 'head'
+        working-directory: arm/${{ env.EXAMPLE }}
+        env:
+          RUN: ${{ steps.run.outputs.run }}
+        run: |
+          errored=$(jq -s '[.[].cases[] | select(.status == "error")] | length' ".eac/runs/$RUN/results/"*.json)
+          if [ "$errored" -gt 0 ]; then
+            echo "::error::$errored cases errored. See the run's results above."
+            exit 1
+          fi
+
+      # Online runs can't join a comparison, so this only checks they work.
+      - name: Run the online evals
+        if: matrix.arm == 'head'
+        working-directory: arm/${{ env.EXAMPLE }}
+        env:
+          OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+        run: ../../core/target/debug/eac online run --judge triage_llm_judge --since 1h > /dev/null
+
+      # Resolves the issues this run's seeds created in Sentry, even if a
+      # step above failed.
+      - name: Clean up the seeds
+        if: always()
+        env:
+          SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
+        run: |
+          if [ -d "arm/$EXAMPLE/.eac" ]; then
+            cd "arm/$EXAMPLE" && ../../core/target/debug/eac offline prune --all
+          fi

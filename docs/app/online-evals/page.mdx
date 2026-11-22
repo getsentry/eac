@@ -1,6 +1,6 @@
-export const metadata = {title: 'Online evals'};
+export const metadata = {title: 'Online runners'};
 
-# Online evals
+# Online runners
 
 Online evals score what your system already did in production. Nothing is re-run and there are no fixtures. You collect recent production runs as cases and judge them.
 
@@ -10,61 +10,60 @@ Add an `online` section to your dataset, with a runner and the judges you want t
 
 <LanguageCode>
 
-<CodeFile filename="evals/chat/dataset.yml" lang="python">
+<CodeFile filename="evals/triage/dataset.yml" lang="python" source="examples/sentry-assistant-python/evals/triage/dataset.yml">
 
 ```yaml
-name: chat
+name: triage
 runtime: python
 online:
-  runner: ./dataset.py:ProdChats
+  runner: ./runners/online.py:OnlineTriageRunner
   judges:
-    - {name: greets, path: ./dataset.py:Greets}
+    - name: triage_llm_judge
+      path: ./judges/triage_llm_judge.py:TriageLLMJudge
 ```
 
 </CodeFile>
 
 </LanguageCode>
 
-The runner's `collect_cases` returns what happened in a time window, as cases with their `output` already filled in:
+The runner's `collect_cases` returns what happened in a time window, as cases with their `output` already filled in. In [the Sentry triage example](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python), the agent saves each conversation to a local folder, standing in for production traces:
 
 <LanguageCode>
 
-<CodeFile filename="evals/chat/dataset.py">
+<CodeFile filename="evals/triage/runners/online.py" source="examples/sentry-assistant-python/evals/triage/runners/online.py">
 
 ```python
-from eac import Case, Judge, OnlineRunner, Score
+from eac import Case, OnlineRunner
 
 
-class ProdChats(OnlineRunner):
+class OnlineTriageRunner(OnlineRunner):
     def collect_cases(self, window):
-        rows = query_production(window.since, window.until, window.limit)
-        return [
-            Case(
-                name=row.id,
-                input={"query": row.query},
-                output={"response": row.reply},
-                conversation_id=row.trace_id,  # lets judges fetch the agent trace
+        conversations = recent_conversations(window.since, window.until)
+        sampled = [c for c in conversations if window.samples(c["conversation_id"])]
+
+        cases = []
+        for c in sampled[: window.limit]:
+            cases.append(
+                Case(
+                    name=c["conversation_id"],
+                    input={"alert": c["alert"]},
+                    output=c["answer"],
+                    conversation_id=c["conversation_id"],  # lets judges fetch the agent trace
+                )
             )
-            for row in rows
-        ]
-
-
-class Greets(Judge):
-    name = "greets"
-
-    def judge(self, case, *, seeds, agent_trace=None):
-        ok = "hello" in case.output.get("response", "")
-        return Score(name=self.name, score=1.0 if ok else 0.0)
+        return cases
 ```
 
 </CodeFile>
 
 </LanguageCode>
+
+The judge is the same one the offline cases use. It reads the agent's trace rather than an expected output, so it works on production runs too. See [Judges](/judges#reading-agent-traces).
 
 ## Run it
 
 ```sh
-eac online run --judge greets --since 24h
+eac online run --judge triage_llm_judge --since 24h
 ```
 
 <Callout type="note">
@@ -72,3 +71,5 @@ eac online run --judge greets --since 24h
 </Callout>
 
 `--args` reach the runner as `self.args`, like offline. To use a judge in several datasets, point each `dataset.yml` at the same code.
+
+To judge only a share of production, see [Sampling](/sampling).

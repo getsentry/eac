@@ -1,37 +1,145 @@
 export const metadata = {title: 'Introduction'};
 
-# eac: evals as code
+# eac: Evals-as-Code
 
-eac lets you write evals as plain code and run them with a single CLI.
+eac lets you write evals, then run them and judge the results with a single CLI. 
 
-You bring three things:
+EAC provides SDKs for Python to write evals (more languages coming soon).
 
-- A **runner** that calls your system.
+You create three things:
+
+- A **runner** that runs your system you want to evaluate.
 - Some **cases** to run it on.
-- **Judges** that score what comes back.
+- **Judges** that score the output of each case.
 
-eac handles everything else: setting up fixtures, running each case, scoring the results and saving the run so you can look at it later.
-
-<PhaseFlow
-  phases={[
-    {title: 'Seed', command: 'eac offline seed', description: 'Set up the fixtures your cases need.', writes: 'seeds.json'},
-    {title: 'Execute', command: 'eac offline execute', description: 'Run your system on every case.', writes: 'outputs/'},
-    {title: 'Judge', command: 'eac offline judge', description: 'Score each output.', writes: 'scores/, summary.json'},
-  ]}
-/>
+eac handles everything else: setting up fixtures, running cases, scoring the results and saving the run so you can look at it later.
 
 ## Offline and online
 
-**Offline evals** run your system on cases you wrote. Use them in development and CI to catch regressions.
+**Offline evals** run your system on cases you wrote. Use them in development and CI to catch regressions or drive improvements.
 
-**Online evals** score what your system already did in production. Nothing gets re-run. eac just collects recent production runs as cases and judges them.
+**Online evals** score what your system did in production. eac collects recent production runs as cases and judges them.
+
+Both offline and online evals in eac use the same judges, so scoring is consistent.
 
 ## Why eac?
 
+- **Language-agnostic.** You write your evals code in any SDK eac supports. eac handles the rest.
 - **Evals live with your code.** A dataset is a `dataset.yml` plus some code, anywhere in your repo.
+- **Your results stay yours.** Each run is just a folder of JSON, process the results however you want.
 - **Phases are separate commands.** Seed in one CI job and judge in another, or re-judge an old run without running it again.
-- **Your results stay yours.** Each run is just a folder of JSON. eac never uploads anything.
 
-## Next steps
+## Quick start
 
-Start with the [Quick start](/quick-start), or read [how eac works](/concepts) first.
+Set up a project and run a first eval. It takes about five minutes.
+
+### Install
+
+eac doesn't have packaged releases yet, so build the CLI from the repo. You'll need Rust 1.87+.
+
+```sh
+make install   # puts eac on your PATH
+```
+
+Then install the SDK into the environment your evals run in:
+
+<LanguageCode>
+
+<ForLanguage lang="python">
+
+```sh
+pip install -e sdks/python   # needs Python 3.11+
+```
+
+</ForLanguage>
+
+</LanguageCode>
+
+### Add a dataset
+
+Each dataset gets its own folder, anywhere in your repo. eac finds it on its own, so there's no project config to write:
+
+<LanguageCode>
+
+<ForLanguage lang="python">
+
+```text
+evals/chat/
+  dataset.yml
+  dataset.py
+```
+
+</ForLanguage>
+
+</LanguageCode>
+
+The `dataset.yml` tells eac where your code is:
+
+<LanguageCode>
+
+<CodeFile filename="evals/chat/dataset.yml" lang="python">
+
+```yaml
+name: chat
+runtime: python
+offline:
+  runner: ./dataset.py:ChatRunner
+  cases: ./dataset.py:CASES
+```
+
+</CodeFile>
+
+</LanguageCode>
+
+Then write the runner, a judge and the cases:
+
+<LanguageCode>
+
+<CodeFile filename="evals/chat/dataset.py">
+
+```python
+from eac import Case, Judge, OfflineRunner, Score
+
+
+def reply(query: str) -> str:
+    return "hello there"  # call your system here
+
+
+class ChatRunner(OfflineRunner):
+    def run_case(self, case, *, seeds, conversation_id):
+        return {"response": reply(case.input["query"])}
+
+
+class Greets(Judge):
+    name = "greets"
+
+    def judge(self, case, *, seeds, agent_trace=None):
+        ok = "hello" in case.output.get("response", "")
+        return Score(name=self.name, score=1.0 if ok else 0.0)
+
+
+CASES = [Case(name="greets", input={"query": "hi"}, judges=[Greets()])]
+```
+
+</CodeFile>
+
+</LanguageCode>
+
+### Run it
+
+From the root of your repo:
+
+```sh
+eac list          # see what eac found
+eac offline run   # seed, execute and judge
+```
+
+That's it. The results are saved in `.eac/runs/<id>/`.
+
+<Callout type="tip">
+  Changed a judge? Run `eac offline judge` to re-score the last run without running your system again.
+</Callout>
+
+For a real agent with seeds, an LLM judge and online evals, see [`examples/sentry-assistant-python`](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python). Given an alert, its agent searches Sentry and the app's code, and reports which issue is behind it and what to fix. The samples in the rest of these docs come from it.
+
+Next, read [how eac works](/concepts).

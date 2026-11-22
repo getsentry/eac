@@ -140,7 +140,6 @@ impl Judging<'_> {
                 judges: &d.judges,
                 judge_args: &d.judge_args,
                 trace: saved_trace,
-                agent: d.agent.as_deref(),
             };
             return worker.call("online.judge", params);
         }
@@ -152,7 +151,6 @@ impl Judging<'_> {
             seeds: handles_for(self.seeds, d, c, false)?,
             judge_args: &d.judge_args,
             trace: saved_trace,
-            agent: d.agent.as_deref(),
             started_at: out.started_at,
             ended_at: out.ended_at,
         };

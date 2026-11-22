@@ -11,11 +11,11 @@ use serde_json::{json, Value};
 use super::cases::{Output, Scored, Status};
 use super::manifest::{Dataset, Manifest};
 use crate::eac::Source;
-use crate::schema::{schema_settings, Case, Metrics, Object, Score};
+use crate::schema::{schema_settings, Case, Metrics, Object, Score, Window};
 
 /// The results format's version. Bump it on any change a reader could trip
 /// over, like a removed or renamed field or a new status.
-pub const RESULTS_VERSION: u32 = 2;
+pub const RESULTS_VERSION: u32 = 3;
 
 /// The results of judging one dataset in one run, saved as
 /// results/<dataset>.json in the run's directory.
@@ -25,17 +25,49 @@ pub struct RunResult {
     /// The version of this format. Changes that could break a reader bump it.
     #[schemars(extend("const" = RESULTS_VERSION))]
     pub schema_version: u32,
+    pub run_id: String,
     pub dataset_name: String,
     /// When the run started.
     pub created_at: DateTime<Utc>,
+    pub args: Args,
     /// Every case judged, in the dataset's order.
     pub cases: Vec<CaseResult>,
     /// How long judging the dataset took.
     pub duration_seconds: f64,
-    /// What sets this run apart from others of the same dataset, like the
-    /// variant, args and --meta values.
+    /// The dataset.yml's `metadata`, with the run's --meta values over it.
     pub metadata: Object,
     pub source: Source,
+}
+
+/// What the run was asked to do.
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[serde(tag = "mode", rename_all = "lowercase")]
+pub enum Args {
+    Offline(OfflineArgs),
+    Online(OnlineArgs),
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct OfflineArgs {
+    /// --args.
+    pub runner_args: Object,
+    /// A comparison's judges, replaces each case's defined judges.
+    pub judges: Vec<String>,
+    /// --judge-args.
+    pub judge_args: Object,
+    pub comparison: Option<String>,
+    pub arm: Option<String>,
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct OnlineArgs {
+    /// --args.
+    pub runner_args: Object,
+    /// --judge.
+    pub judges: Vec<String>,
+    /// --judge-args.
+    pub judge_args: Object,
+    pub window: Window,
 }
 
 /// One case: what the runner returned and how the judges scored it.
@@ -108,54 +140,38 @@ pub fn run_result(
 ) -> RunResult {
     RunResult {
         schema_version: RESULTS_VERSION,
+        run_id: m.id.clone(),
         dataset_name: d.name.clone(),
         created_at: m.created_at,
+        args: run_args(m, d),
+        cases,
         duration_seconds,
         metadata: metadata(m, d),
         source: m.source.clone(),
-        cases,
     }
 }
 
-/// What distinguishes this run from others of the same dataset, using seer's
-/// metadata keys where it has them. Where the run came from is in `source`.
 fn metadata(m: &Manifest, d: &Dataset) -> Object {
-    let mut meta = Object::new();
-    let mut put = |key: &str, value: Value| {
-        if !value.is_null() {
-            meta.insert(key.to_string(), value);
+    let mut metadata = d.metadata.clone();
+    metadata.extend(m.metadata.iter().map(|(key, value)| (key.clone(), json!(value))));
+    metadata
+}
+
+fn run_args(m: &Manifest, d: &Dataset) -> Args {
+    let (runner_args, judges, judge_args) =
+        (d.args.clone(), d.judges.clone(), d.judge_args.clone());
+    match &m.window {
+        Some(window) => {
+            Args::Online(OnlineArgs { runner_args, judges, judge_args, window: window.clone() })
         }
-    };
-    put("run_id", json!(m.id));
-    put("variant", json!(m.variant));
-    if let Some(arm) = &m.comparison {
-        put("comparison", json!(arm.comparison));
-        put("arm", json!(arm.arm));
+        None => Args::Offline(OfflineArgs {
+            runner_args,
+            judges,
+            judge_args,
+            comparison: m.comparison.as_ref().map(|c| c.comparison.clone()),
+            arm: m.comparison.as_ref().map(|c| c.arm.clone()),
+        }),
     }
-    if let Some(shard) = &m.shard {
-        put("shard_index", json!(shard.index));
-        put("shard_count", json!(shard.count));
-    }
-    if let Some(window) = &m.window {
-        put("online", json!(true));
-        put("window_since", json!(window.since));
-        put("window_until", json!(window.until));
-        put("limit", json!(window.limit));
-    }
-    put("agent", json!(d.agent));
-    if !d.args.is_empty() {
-        put("args", Value::Object(d.args.clone()));
-    }
-    if !d.judges.is_empty() {
-        put("judges", json!(d.judges));
-    }
-    if !d.judge_args.is_empty() {
-        put("judge_args", Value::Object(d.judge_args.clone()));
-    }
-    for (key, value) in &m.metadata {
-        put(key, json!(value));
-    }
-    meta
 }
 
 /// The JSON Schema of results/<ds>.json, as eac writes it.

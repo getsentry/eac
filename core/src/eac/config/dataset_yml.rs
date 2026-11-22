@@ -17,9 +17,9 @@ pub struct DatasetConfig {
     /// The dataset.yml, relative to root.
     #[serde(skip)]
     pub file: String,
-    /// The production agent it exercises, for trace attribution.
+    /// Anything to record in its results.
     #[serde(default)]
-    pub agent: Option<String>,
+    pub metadata: Object,
     /// The SDK worker that runs it, one of RUNTIMES.
     pub runtime: String,
     #[serde(default)]
@@ -37,8 +37,6 @@ pub struct OfflineConfig {
     pub runner: String,
     /// The sequence of Cases, as a code reference.
     pub cases: String,
-    #[serde(default)]
-    pub shard_config: Sharding,
     /// How many cases run at once, each on its own worker.
     #[serde(default = "default_concurrency")]
     pub concurrency: usize,
@@ -90,27 +88,6 @@ pub struct ComparisonArm {
     pub name: String,
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Object::is_empty")]
     pub args: Object,
-}
-
-/// How CI splits a full run: ceil(cases / cases_per_shard) shards, at least
-/// one and at most max_shards.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
-pub struct Sharding {
-    pub cases_per_shard: usize,
-    pub max_shards: usize,
-}
-
-impl Default for Sharding {
-    fn default() -> Self {
-        Sharding { cases_per_shard: 20, max_shards: 8 }
-    }
-}
-
-impl Sharding {
-    pub fn shard_count(&self, cases: usize) -> usize {
-        cases.div_ceil(self.cases_per_shard.max(1)).clamp(1, self.max_shards.max(1))
-    }
 }
 
 impl DatasetConfig {

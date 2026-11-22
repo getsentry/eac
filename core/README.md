@@ -94,7 +94,7 @@ eac online judge       score each case with the picked judges                   
 
 **Execute**
 
-Asks each dataset's online runner for the production runs in a time window (`--since`, `--window-end`, `--limit`), as cases with their outputs, and saves each output.
+Asks each dataset's online runner for the production runs in a time window (`--since`, `--window-end`, `--limit`), sampled at `--sample-rate`, as cases with their outputs, and saves each output.
 
 **Judge**
 
@@ -108,9 +108,9 @@ Seeds, runners and judges can declare the credentials they need, like a GitHub t
 
 On a terminal, eac offers to log in first. Whatever a login returns is saved to `<artifacts>/credentials/saved.json` (owner-only, git-ignored and never your `.env`), and later commands use it ahead of `.env` and your shell. If a saved value goes stale, its check fails and logging in again replaces it.
 
-`eac auth` checks and logs in to everything the datasets need up front, which is handy on a new machine. Checks are skipped when `$CI` is set, since CI sets up its own credentials.
+Checks are skipped when `$CI` is set, since CI sets up its own credentials.
 
-`eac --help` lists every other command (`list`, `compare`, `catalog`, ...) and flag.
+`eac --help` lists every other command (`list`, `compare`, ...) and flag.
 
 ## Build
 
@@ -131,7 +131,7 @@ make version-check     # fail if the CLI or an SDK doesn't match VERSION
 `cargo run` builds and runs the CLI in one step, and the example project makes a handy target:
 
 ```sh
-cargo run --manifest-path core/Cargo.toml -- list -C examples/basic-example-python
+cargo run --manifest-path core/Cargo.toml -- list -C examples/sentry-assistant-python
 ```
 
 ### Tests
@@ -174,13 +174,12 @@ Seed caches shared between machines and agent trace sources aren't config. They'
 ```yaml
 # evals/autofix/rca/dataset.yml
 name: autofix_rca                   # lowercase letters, digits and _; unique in the project
-agent: autofix                      # optional: the production agent, for traces
+metadata: {team: seer}              # optional: recorded in its results
 runtime: python                     # required; python is the only one so far
 
 offline:
   runner: ./offline_runner.py:AutofixRcaEvalRunner   # an OfflineRunner
   cases: ./offline_cases.py:AUTOFIX_RCA_CASES    # a sequence of Cases
-  shard_config: {cases_per_shard: 12, max_shards: 10}
   concurrency: 4                    # optional: cases run at once (default 1)
   comparisons:
     - name: coding_agents
@@ -210,7 +209,7 @@ online:
 .eac/seed-cache.json            cached seeds, shared across runs
 .eac/credentials/saved.json     values from credential logins, owner-only and git-ignored
 .eac/runs/<id>/
-  manifest.json                 what was selected, the args, the source (git or CI), the variant
+  manifest.json                 what was selected, the args, the source (git or CI)
   seeds.json                    handles of every seed the run used
   outputs/<ds>/<case>.json
   traces/<ds>/<case>.json       agent traces the judges fetched
@@ -227,4 +226,4 @@ id=$(eac offline run --dataset chat); ./upload.py ".eac/runs/$id"
 
 ## Not built yet
 
-Cost and token tracking, result caching, CI sharding and packaged binaries.
+Cost and token tracking, result caching and packaged binaries.

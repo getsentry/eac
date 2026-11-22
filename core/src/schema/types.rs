@@ -145,6 +145,23 @@ pub struct Metrics {
     pub cost_usd: f64,
 }
 
+/// The params to select cases from production
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+pub struct Window {
+    #[schemars(extend("format" = "date-time"))]
+    pub since: String,
+    #[schemars(extend("format" = "date-time"))]
+    pub until: String,
+    pub limit: usize,
+    /// The fraction of runs to collect, picked by a hash of each run's id.
+    #[serde(default = "full_sample")]
+    pub sample_rate: f64,
+}
+
+fn full_sample() -> f64 {
+    1.0
+}
+
 /// A code reference, either `module.path:attr` or `./file.py:attr` relative
 /// to the project root.
 pub type CodeRef = String;

@@ -1,82 +1,49 @@
 use std::collections::BTreeSet;
 
 use anyhow::{bail, Result};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
 
 use super::{Dataset, Discovered};
 use crate::report::join_or_none;
 use crate::schema::{Case, Mode};
 
-/// Which offline cases a command runs, from --case, --split and the shard flags.
+/// Which offline cases a command runs, from --case and --split.
 #[derive(Clone, Debug, Default)]
 pub struct Selection {
     pub cases: Vec<String>,
     pub splits: Vec<String>,
-    pub shard: Option<Shard>,
-}
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
-pub struct Shard {
-    pub index: usize,
-    /// Overrides each dataset's planned shard count.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub count: Option<usize>,
 }
 
 /// Picks each offline dataset's cases named by --case, or all of them, then
 /// filters by --split. A bare run skips disabled cases, but naming a case or
-/// one of its splits opts it in. A shard takes every count-th case, except
-/// that an explicit --case list is never sharded.
+/// one of its splits opts it in.
 pub fn select(found: &[Discovered], sel: &Selection) -> Result<Vec<Dataset>> {
-    let offline: Vec<_> =
-        found.iter().filter_map(|d| Some((d, d.config.offline.as_ref()?))).collect();
+    let offline: Vec<&Discovered> = found.iter().filter(|d| d.config.offline.is_some()).collect();
     if offline.is_empty() {
         bail!("no selected dataset has offline cases");
     }
 
-    let cases = || offline.iter().flat_map(|(d, _)| &d.cases);
+    let cases = || offline.iter().flat_map(|d| &d.cases);
     let known_cases: BTreeSet<&str> = cases().map(|c| c.name.as_str()).collect();
     let known_splits: BTreeSet<&str> =
         cases().flat_map(|c| &c.splits).map(String::as_str).collect();
     check_known("case", &sel.cases, &known_cases)?;
     check_known("split", &sel.splits, &known_splits)?;
 
-    let shard = sel.shard.filter(|_| sel.cases.is_empty());
-    if let Some(Shard { index, count: Some(count) }) = shard {
-        if count == 0 || index >= count {
-            bail!("--shard-index {index} is out of range for {count} shards");
-        }
-    }
     let explicit = !sel.cases.is_empty() || !sel.splits.is_empty();
 
     let mut out = Vec::new();
-    let mut most_shards = 0;
-    for (d, o) in offline {
+    for d in offline {
         let picked: Vec<Case> = (d.cases.iter())
             .filter(|c| sel.cases.is_empty() || sel.cases.contains(&c.name))
             .filter(|c| sel.splits.is_empty() || c.splits.iter().any(|s| sel.splits.contains(s)))
             .filter(|c| c.enabled || explicit)
             .cloned()
             .collect();
-        let picked = match shard {
-            Some(s) => {
-                let count = s.count.unwrap_or_else(|| o.shard_config.shard_count(picked.len()));
-                most_shards = most_shards.max(count);
-                picked.into_iter().skip(s.index).step_by(count).collect()
-            }
-            None => picked,
-        };
         if !picked.is_empty() {
             out.push(d.to_dataset(Mode::Offline, picked));
         }
     }
 
-    if let Some(Shard { index, count: None }) = shard {
-        if index >= most_shards {
-            bail!("--shard-index {index} is out of range: these cases plan {most_shards} shards");
-        }
-    }
     if out.is_empty() {
         bail!("no cases matched");
     }
@@ -106,12 +73,9 @@ mod tests {
         }
     }
 
-    fn found(cases: Vec<Case>, cases_per_shard: usize) -> Vec<Discovered> {
-        let yaml = format!(
-            "{{name: chat, runtime: python, offline: {{runner: 'evals.chat:Runner', cases: 'evals.chat:CASES', \
-             shard_config: {{cases_per_shard: {cases_per_shard}}}}}}}"
-        );
-        let config: DatasetConfig = serde_yaml::from_str(&yaml).unwrap();
+    fn found(cases: Vec<Case>) -> Vec<Discovered> {
+        let yaml = "{name: chat, runtime: python, offline: {runner: 'evals.chat:Runner', cases: 'evals.chat:CASES'}}";
+        let config: DatasetConfig = serde_yaml::from_str(yaml).unwrap();
         vec![Discovered { config, cases }]
     }
 
@@ -125,10 +89,11 @@ mod tests {
 
     #[test]
     fn disabled_cases_need_opting_in() {
-        let f = found(
-            vec![case("a", &["smoke"], true), case("b", &["smoke"], false), case("c", &[], true)],
-            20,
-        );
+        let f = found(vec![
+            case("a", &["smoke"], true),
+            case("b", &["smoke"], false),
+            case("c", &[], true),
+        ]);
         assert_eq!(names(&f, Selection::default()), ["a", "c"]);
         assert_eq!(
             names(&f, Selection { splits: strings(&["smoke"]), ..Default::default() }),
@@ -139,32 +104,10 @@ mod tests {
 
     #[test]
     fn cases_and_splits_intersect() {
-        let f = found(vec![case("a", &["smoke"], true), case("c", &["slow"], true)], 20);
-        let both = |cases, splits| Selection {
-            cases: strings(cases),
-            splits: strings(splits),
-            shard: None,
-        };
+        let f = found(vec![case("a", &["smoke"], true), case("c", &["slow"], true)]);
+        let both = |cases, splits| Selection { cases: strings(cases), splits: strings(splits) };
         assert_eq!(names(&f, both(&["a"], &["smoke"])), ["a"]);
         assert!(select(&f, &both(&["a"], &["slow"])).is_err());
         assert!(select(&f, &both(&["smoke"], &[])).is_err(), "a split is not a case");
-    }
-
-    #[test]
-    fn shards_round_robin_by_planned_count() {
-        let f = found((0..5).map(|i| case(&format!("c{i}"), &[], true)).collect(), 2);
-        let shard =
-            |index, count| Selection { shard: Some(Shard { index, count }), ..Default::default() };
-        // 5 cases at 2 per shard plan 3 shards.
-        assert_eq!(names(&f, shard(0, None)), ["c0", "c3"]);
-        assert_eq!(names(&f, shard(2, None)), ["c2"]);
-        assert!(select(&f, &shard(3, None)).is_err());
-        assert_eq!(names(&f, shard(1, Some(2))), ["c1", "c3"]);
-        let explicit = Selection {
-            cases: strings(&["c4"]),
-            shard: Some(Shard { index: 1, count: None }),
-            ..Default::default()
-        };
-        assert_eq!(names(&f, explicit), ["c4"]);
     }
 }

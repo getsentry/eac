@@ -46,6 +46,40 @@ class Score:
         if self.score is not None and not (0.0 <= self.score <= 1.0):
             raise ValueError(f"score must be between 0 and 1, got {self.score}")
 
+    @classmethod
+    def passed(
+        cls,
+        name: str,
+        explanation: str | None = None,
+        *,
+        metadata: dict[str, Any] | None = None,
+        llm_judge_metrics: LLMMetrics | None = None,
+    ) -> Score:
+        return cls(
+            name=name,
+            score=1.0,
+            explanation=explanation,
+            metadata=metadata or {},
+            llm_judge_metrics=llm_judge_metrics,
+        )
+
+    @classmethod
+    def failed(
+        cls,
+        name: str,
+        explanation: str | None = None,
+        *,
+        metadata: dict[str, Any] | None = None,
+        llm_judge_metrics: LLMMetrics | None = None,
+    ) -> Score:
+        return cls(
+            name=name,
+            score=0.0,
+            explanation=explanation,
+            metadata=metadata or {},
+            llm_judge_metrics=llm_judge_metrics,
+        )
+
 
 @dataclass(frozen=True)
 class Case:
@@ -83,11 +117,23 @@ class Case:
 @dataclass(frozen=True)
 class Window:
     """The production runs an OnlineRunner collects: at most `limit` of them,
-    from `since` up to, but not including, `until`."""
+    from `since` up to, but not including, `until`, sampled at
+    `sample_rate`."""
 
     since: datetime
     until: datetime
     limit: int
+    sample_rate: float = 1.0
+
+    def __post_init__(self) -> None:
+        if not 0 < self.sample_rate <= 1:
+            raise ValueError(f"sample_rate must be more than 0 and at most 1, got {self.sample_rate}")
+
+    def samples(self, key: Any) -> bool:
+        """Whether the run with this id, like its trace id, is in the sample.
+        It hashes the id, so reruns pick the same runs."""
+        digest = hashlib.sha256(str(key).encode()).digest()
+        return int.from_bytes(digest[:8], "big") < self.sample_rate * 2**64
 
 
 @dataclass(frozen=True)
@@ -98,8 +144,6 @@ class AgentRun:
     conversation_id: str
     #: The dataset's name, from its dataset.yml.
     dataset: str
-    #: The production agent, from dataset.yml's `agent`.
-    agent: str | None
     #: The case's name.
     case: str
     #: When the runner ran the case. None for collected production runs.

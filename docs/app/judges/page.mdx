@@ -6,49 +6,35 @@ A judge looks at one case's output and gives it a score between 0 and 1. Judges 
 
 <LanguageCode>
 
+<CodeFile filename="evals/triage/judges/found_issue_judge.py" source="examples/sentry-assistant-python/evals/triage/judges/found_issue_judge.py">
+
 ```python
 from eac import Judge, Score
 
-class Matches(Judge):
-    name = "matches"
+
+class FoundIssueJudge(Judge):
+    """Passes if the agent named the issue the seed created for the expected
+    error, or no issue when there's nothing to find."""
+
+    name = "found_issue"
 
     def judge(self, case, *, seeds, agent_trace=None):
-        expected = case.expected_output.get("response")
-        if expected is None:
-            return None  # doesn't apply to this case
-        ok = case.output.get("response") == expected
-        return Score(name=self.name, score=1.0 if ok else 0.0)
+        error = case.expected_output["error"]
+        expected = seeds["incident"]["issues"][error] if error else None
+        actual = case.output.get("issue")
 
-class CalledTool(Judge):
-    name = "called_tool"
-
-    def __init__(self, tool: str):
-        self.tool = tool
-
-    def judge(self, case, *, seeds, agent_trace=None):
-        ok = self.tool in case.output.get("tool_calls", [])
-        return Score(
-            name=self.name,
-            score=1.0 if ok else 0.0,
-            explanation=None if ok else f"{self.tool} wasn't called",
-        )
+        if actual == expected:
+            return Score.passed(self.name)
+        return Score.failed(self.name, f"expected {expected}, actual {actual}")
 ```
+
+</CodeFile>
 
 </LanguageCode>
 
+`seeds` holds the case's fixtures by name, the same ones the runner got. This judge needs them because the issue's ID only exists once the seed has created it.
+
 If the judge doesn't apply to a case, return `None`. A score of `None` is saved but doesn't count toward pass or fail. If a judge throws, it scores 0, with an explanation starting "judge error".
-
-`seeds` holds the case's fixtures by name, the same ones the runner got.
-
-## Settings per run
-
-Need settings that change per run, like a rubric? Pass them with `--judge-args`, keyed by the judge's name:
-
-```sh
-eac offline run --judge-args '{"called_tool": {"strict": true}}'
-```
-
-The judge gets its entry as `self.args`, a plain dict, or `{}` without one. eac doesn't check what's inside, so check anything you rely on. It does reject a name that no judge in the run has, to catch typos.
 
 ## Reading agent traces
 
@@ -56,15 +42,76 @@ Some judges need more than the final output, like the agent's full conversation 
 
 <LanguageCode>
 
-```python
-from eac import AgentTrace, Judge
+<CodeFile filename="evals/triage/judges/triage_llm_judge.py" source="examples/sentry-assistant-python/evals/triage/judges/triage_llm_judge.py">
 
-class TraceJudge(Judge):
+```python
+from eac import AgentTrace, Judge, LLMMetrics
+
+
+class TriageLLMJudge(Judge):
+    name = "triage_llm_judge"
+
     def get_agent_trace(self, run):
-        trace = fetch_trace(run.conversation_id)
-        return AgentTrace(trace=trace.spans) if trace else None
+        conversation = load_conversation(run.conversation_id)
+        if conversation is None:
+            return None
+        return AgentTrace(trace=conversation["messages"], metrics=LLMMetrics(**conversation["usage"]))
 ```
+
+</CodeFile>
 
 </LanguageCode>
 
-eac fetches the trace once per case and hands it to every judge as `agent_trace`. It's saved with the run, so re-judging doesn't fetch it again.
+eac fetches the trace once per case and hands it to every judge as `agent_trace`. It's saved with the run, so re-judging doesn't fetch it again. Since it doesn't depend on the case's expected output, a judge like this works on [online evals](/online-evals) too.
+
+## LLM judges
+
+An LLM judge asks a model to grade the trace. This one asks two true-or-false questions, and each is worth half the score:
+
+<LanguageCode>
+
+<CodeFile filename="evals/triage/judges/triage_llm_judge.py" source="examples/sentry-assistant-python/evals/triage/judges/triage_llm_judge.py">
+
+```python
+    async def judge(self, case, *, seeds, agent_trace=None):
+        if agent_trace is None:
+            return None
+        async with client() as openrouter:
+            result = await openrouter.chat.send_async(
+                model=self.args.get("model", JUDGE_MODEL),
+                messages=[
+                    {"role": "system", "content": self.PROMPT},
+                    {"role": "user", "content": json.dumps(agent_trace)},
+                ],
+                response_format={"type": "json_object"},
+                temperature=0,
+            )
+        grade = json.loads(result.choices[0].message.content)
+
+        grounded = grade.get("grounded") is True
+        fix_works = grade.get("fix_works") is True
+
+        return Score(
+            name=self.name,
+            score=(int(grounded) + int(fix_works)) / 2,
+            explanation=grade.get("explanation"),
+            metadata={"grounded": grounded, "fix_works": fix_works},
+            llm_judge_metrics=LLMMetrics(**usage_of(result)),
+        )
+```
+
+</CodeFile>
+
+</LanguageCode>
+
+`metadata` is saved with the score, so you can see which question failed. `llm_judge_metrics` records what judging cost, kept apart from what the agent cost.
+
+## Settings per run
+
+Need settings that change per run, like the judge's model? Pass them with `--judge-args`, keyed by the judge's name:
+
+```sh
+eac offline run --judge-args '{"triage_llm_judge": {"model": "openai/gpt-6.2-sol"}}'
+```
+
+The judge gets its entry as `self.args`, a plain dict, or `{}` without one. eac doesn't check what's inside, so check anything you rely on. It does reject a name that no judge in the run has, to catch typos.

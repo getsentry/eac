@@ -6,8 +6,8 @@ use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
-use crate::eac::{Shard, Source};
-use crate::schema::{nullable, Case, Credential, DatasetRef, Mode, Object};
+use crate::eac::Source;
+use crate::schema::{nullable, Case, Credential, DatasetRef, Mode, Object, Window};
 
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Manifest {
@@ -19,13 +19,8 @@ pub struct Manifest {
     pub online: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub window: Option<Window>,
-    /// Distinguishes runs of the same dataset at the same commit.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub variant: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub comparison: Option<ArmRef>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub shard: Option<Shard>,
     /// From --meta, passed through to results.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub metadata: BTreeMap<String, String>,
@@ -45,14 +40,6 @@ impl Manifest {
     }
 }
 
-/// The window of production runs an online run collected.
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-pub struct Window {
-    pub since: String,
-    pub until: String,
-    pub limit: usize,
-}
-
 /// Which comparison arm a run is.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct ArmRef {
@@ -66,8 +53,8 @@ pub struct Dataset {
     pub code: DatasetRef,
     pub runtime: String,
     pub name: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub agent: Option<String>,
+    #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Object::is_empty")]
+    pub metadata: Object,
     /// --args, as given.
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Object::is_empty")]
     pub args: Object,

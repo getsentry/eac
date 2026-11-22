@@ -73,8 +73,6 @@ class Case(TypedDict):
 
 
 class CaseJudgeParams(TypedDict):
-    #: The agent named in dataset.yml.
-    agent: NotRequired[str | None]
     #: With the runner's `output` and `conversation_id`.
     case: Case
     dataset: DatasetRef
@@ -221,10 +219,7 @@ class Metrics(TypedDict):
 class OnlineExecuteParams(TypedDict):
     args: NotRequired[dict[str, Any]]
     dataset: DatasetRef
-    limit: int
-    #: RFC 3339. Return runs from since up to, but not including, until.
-    since: str
-    until: str
+    window: Window
 
 
 class OnlineExecuteResult(TypedDict):
@@ -234,7 +229,6 @@ class OnlineExecuteResult(TypedDict):
 
 
 class OnlineJudgeParams(TypedDict):
-    agent: NotRequired[str | None]
     #: A collected case, with its `output` and `conversation_id`.
     case: Case
     dataset: DatasetRef
@@ -310,3 +304,13 @@ class SeedTeardownParams(TypedDict):
     dataset: DatasetRef
     handle: Handle
     seed: Seed
+
+
+class Window(TypedDict):
+    """The params to select cases from production"""
+
+    limit: int
+    #: The fraction of runs to collect, picked by a hash of each run's id.
+    sample_rate: float
+    since: str
+    until: str

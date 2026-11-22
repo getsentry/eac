@@ -1,10 +1,14 @@
 //! Runs the eac binary against tests/fixtures/project, whose stand-in worker
 //! logs every call it gets.
 
-use std::fs;
+use std::fs::{self, File};
+use std::io::{Read, Write};
+use std::os::fd::{AsRawFd, FromRawFd};
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
-use std::process::Command;
+use std::process::{Command, Stdio};
+use std::time::Duration;
+use std::{ptr, thread};
 
 use serde_json::{json, Value};
 
@@ -76,7 +80,61 @@ impl Project {
 
     /// Runs eac in dir with env set on top of the tests' environment.
     fn eac_with(&self, dir: &str, env: &[(&str, &str)], args: &[&str]) -> Ran {
-        let out = Command::new(env!("CARGO_BIN_EXE_eac"))
+        let out = self.command(dir, env, args).output().unwrap();
+        Ran {
+            code: out.status.code().unwrap_or(-1),
+            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
+            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
+        }
+    }
+
+    /// Runs eac as someone at a terminal would, typing the next of `answers`
+    /// each time it asks a yes or no question. What eac shows on the terminal
+    /// comes back as stderr.
+    fn eac_on_terminal(&self, env: &[(&str, &str)], args: &[&str], answers: &[&str]) -> Ran {
+        let (mut terminal, tty) = pty();
+        let mut child = self
+            .command(".", env, args)
+            .stdin(tty.try_clone().unwrap())
+            .stderr(tty.try_clone().unwrap())
+            .stdout(Stdio::piped())
+            .spawn()
+            .unwrap();
+        // Reads as eac writes, so it never blocks on a full terminal. Holding
+        // tty open until eac exits keeps its last output from being dropped.
+        let mut shown = Vec::new();
+        let mut chunk = [0; 4096];
+        let mut answered = 0;
+        loop {
+            let exited = child.try_wait().unwrap().is_some();
+            match terminal.read(&mut chunk) {
+                Ok(n) if n > 0 => shown.extend_from_slice(&chunk[..n]),
+                _ if exited => break,
+                _ => thread::sleep(Duration::from_millis(10)),
+            }
+            let asked = String::from_utf8_lossy(&shown).matches("[Y/n] ").count();
+            if asked > answers.len() {
+                child.kill().unwrap();
+                panic!("eac asked more than {answers:?}:\n{}", String::from_utf8_lossy(&shown));
+            }
+            for answer in &answers[answered..asked] {
+                terminal.write_all(format!("{answer}\n").as_bytes()).unwrap();
+            }
+            answered = asked;
+        }
+        drop(tty);
+        let mut stdout = String::new();
+        child.stdout.take().unwrap().read_to_string(&mut stdout).unwrap();
+        Ran {
+            code: child.wait().unwrap().code().unwrap_or(-1),
+            stdout,
+            stderr: String::from_utf8_lossy(&shown).replace("\r\n", "\n"),
+        }
+    }
+
+    fn command(&self, dir: &str, env: &[(&str, &str)], args: &[&str]) -> Command {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_eac"));
+        command
             .args(args)
             .current_dir(self.path(dir))
             .env("NO_COLOR", "1")
@@ -91,14 +149,8 @@ impl Project {
             .env_remove("TOKEN_B")
             .env_remove("TOKEN_C")
             .env_remove("TOKEN_REFUSED")
-            .envs(env.iter().copied())
-            .output()
-            .unwrap();
-        Ran {
-            code: out.status.code().unwrap_or(-1),
-            stdout: String::from_utf8_lossy(&out.stdout).into_owned(),
-            stderr: String::from_utf8_lossy(&out.stderr).into_owned(),
-        }
+            .envs(env.iter().copied());
+        command
     }
 
     fn lines(&self, file: &str) -> Vec<Value> {
@@ -145,6 +197,23 @@ fn copy_dir(from: &Path, to: &Path) {
     }
 }
 
+/// A pseudo-terminal: the test reads and types on the first file, and eac
+/// gets the second as its terminal. Reading the first never blocks.
+fn pty() -> (File, File) {
+    let (mut terminal, mut tty) = (0, 0);
+    let opened = unsafe {
+        libc::openpty(&mut terminal, &mut tty, ptr::null_mut(), ptr::null_mut(), ptr::null_mut())
+    };
+    assert_eq!(opened, 0, "openpty: {}", std::io::Error::last_os_error());
+    let (terminal, tty) = unsafe { (File::from_raw_fd(terminal), File::from_raw_fd(tty)) };
+    let flags = unsafe { libc::fcntl(terminal.as_raw_fd(), libc::F_GETFL) };
+    assert_ne!(
+        unsafe { libc::fcntl(terminal.as_raw_fd(), libc::F_SETFL, flags | libc::O_NONBLOCK) },
+        -1
+    );
+    (terminal, tty)
+}
+
 fn names<'a>(values: &'a [Value], key: &str) -> Vec<&'a str> {
     values.iter().map(|v| v[key].as_str().unwrap()).collect()
 }
@@ -173,9 +242,20 @@ fn run_writes_results_and_fails_on_a_wrong_case() {
     assert_eq!(greets["expected_output"], json!({"reply": "hello"}));
     assert_eq!(greets["attributes"], json!({"turns": 1, "splits": ["smoke"]}));
     assert!(greets["conversation_id"].as_str().unwrap().starts_with("eval-"));
-    assert!(results["metadata"].get("args").is_none(), "args are recorded as given, and none were");
-    assert_eq!(results["metadata"]["agent"], "chat_agent");
-    assert_eq!(results["schema_version"], 2);
+    assert_eq!(results["run_id"], id);
+    assert_eq!(
+        results["args"],
+        json!({
+            "mode": "offline",
+            "runner_args": {},
+            "judges": [],
+            "judge_args": {},
+            "comparison": null,
+            "arm": null,
+        })
+    );
+    assert_eq!(results["metadata"], json!({"team": "chat", "tier": 1}));
+    assert_eq!(results["schema_version"], 3);
     assert_eq!(results["source"]["trigger"], "local");
     assert!(results.get("summary").is_none(), "totals come from the cases");
 
@@ -208,6 +288,23 @@ fn phases_run_separately() {
     assert!(p.events("seed_teardown").is_empty());
     p.eac(&["offline", "seed", "--teardown", "--run", &id]).code(0);
     assert_eq!(names(&p.events("seed_teardown"), "name"), ["scratch"]);
+}
+
+#[test]
+fn each_phase_says_where_it_saved_its_output() {
+    let p = Project::new(&base());
+    let seeded = p.eac(&["offline", "seed", "--case", "wrong"]);
+    let id = seeded.stdout.trim().to_string();
+    seeded.says(&format!("saved .eac/runs/{id}/seeds.json"));
+    p.eac(&["offline", "execute", "--run", &id]).says(&format!("saved .eac/runs/{id}/outputs"));
+    p.eac(&["offline", "judge", "--run", &id])
+        .says(&format!("saved .eac/runs/{id}/results/chat.json"));
+
+    let online = p.eac(&["online", "run", "--judge", "nonempty"]);
+    let id = online.stdout.trim().to_string();
+    online
+        .says(&format!("saved .eac/runs/{id}/outputs"))
+        .says(&format!("saved .eac/runs/{id}/results/chat.json"));
 }
 
 #[test]
@@ -245,7 +342,7 @@ fn prune_tears_down_cached_seeds_no_case_uses() {
 }
 
 #[test]
-fn selection_checks_names_and_shards_round_robin() {
+fn selection_checks_case_and_dataset_names() {
     let p = Project::new(&base());
     let listed = p.eac(&["list", "--split", "smoke"]);
     listed.code(0).says("chat/greets  [smoke]").says("chat/slow  [smoke]  (disabled)");
@@ -257,18 +354,12 @@ fn selection_checks_names_and_shards_round_robin() {
     p.eac(&["offline", "run", "--dataset", "nope"])
         .code(2)
         .says("unknown offline dataset \"nope\"; try one of: chat");
-
-    // Two enabled cases at one per shard.
-    assert_eq!(p.eac(&["offline", "shards"]).stdout.trim(), "2");
-    p.eac(&["offline", "run", "--shard-index", "1"]).code(1);
-    assert_eq!(case_names(&p.json(&p.latest().join("results/chat.json"))), ["wrong"]);
-    p.eac(&["offline", "run", "--shard-index", "2"]).code(2).says("out of range");
 }
 
 #[test]
 fn concurrency_runs_cases_at_once_on_workers_of_their_own() {
     let p = Project::new(&base());
-    p.edit("evals/dataset.yml", "  shard_config:", "  concurrency: 4\n  shard_config:");
+    p.edit("evals/dataset.yml", "  comparisons:", "  concurrency: 4\n  comparisons:");
     p.write("rendezvous", "2");
     let ran = p.eac(&["offline", "run"]);
     ran.code(1).says("starting python worker 2");
@@ -321,16 +412,16 @@ fn invalid_args_fail_before_anything_is_set_up() {
 }
 
 #[test]
-fn args_variant_and_metadata_reach_the_runner_and_results() {
+fn args_and_metadata_reach_the_runner_and_results() {
     let p = Project::new(&base());
-    let args = ["--args", r#"{"model": "big"}"#, "--variant", "v2", "--meta", "team=evals"];
+    let args = ["--args", r#"{"model": "big"}"#, "--meta", "team=evals"];
     p.eac(&[&["offline", "run", "--split", "smoke"][..], &args].concat()).code(0);
 
     assert!(p.events("run").iter().all(|e| e["args"] == json!({"model": "big"})));
-    let meta = &p.json(&p.latest().join("results/chat.json"))["metadata"];
-    assert_eq!(meta["variant"], "v2");
-    assert_eq!(meta["team"], "evals");
-    assert_eq!(meta["args"]["model"], "big");
+    let results = p.json(&p.latest().join("results/chat.json"));
+    assert_eq!(results["args"]["runner_args"], json!({"model": "big"}));
+    // --meta goes over the dataset.yml's metadata.
+    assert_eq!(results["metadata"], json!({"team": "evals", "tier": 1}));
 }
 
 #[test]
@@ -399,7 +490,6 @@ fn judges_fetch_traces_that_are_saved_for_judging_again() {
     // The judge got what it looks the trace up by, and fetched it.
     let judged = &p.events("judge")[0];
     assert!(judged["conversation_id"].as_str().unwrap().starts_with("eval-"));
-    assert_eq!(judged["agent"], "chat_agent");
     assert_eq!(judged["timed"], true);
     assert_eq!(judged["trace"]["spans"], 3);
     // eac saved it, and its metrics replace the runner's.
@@ -443,9 +533,13 @@ fn compare_runs_each_arm_with_its_args() {
     let runs = p.runs();
     assert_eq!(runs.len(), 2);
     let manifests: Vec<Value> = runs.iter().map(|r| p.json(&r.join("manifest.json"))).collect();
-    assert_eq!(names(&manifests, "variant"), ["small", "big"]);
+    assert_eq!(manifests[0]["comparison"]["arm"], "small");
     assert_eq!(manifests[1]["comparison"], json!({"comparison": "models", "arm": "big"}));
     assert_eq!(manifests[1]["datasets"][0]["args"], json!({"model": "big"}));
+    let args = &p.json(&runs[1].join("results/chat.json"))["args"];
+    assert_eq!(args["comparison"], "models");
+    assert_eq!(args["arm"], "big");
+    assert_eq!(args["runner_args"], json!({"model": "big"}));
     // The cached seed was set up once and shared by both arms.
     assert_eq!(p.events("seed_setup").len(), 1);
     // The comparison names no judges, so each case keeps its own.
@@ -515,21 +609,55 @@ fn online_run_fetches_the_window_with_judge_args() {
     assert_eq!(fetched["since"], "2026-10-31T10:00:00Z");
     assert_eq!(fetched["until"], "2026-10-31T12:00:00Z");
     assert_eq!(fetched["limit"], 5);
+    assert_eq!(fetched["sample_rate"], 1.0);
     assert_eq!(fetched["args"], json!({}));
     assert!(p
         .events("online_judge")
         .iter()
-        .all(|e| e["judge_args"] == json!({"polite": {"strict": true}})
-            && e["agent"] == "chat_agent"));
+        .all(|e| e["judge_args"] == json!({"polite": {"strict": true}})));
 
     let results = p.json(&p.latest().join("results/chat.json"));
     assert_eq!(case_names(&results), ["trace_0", "trace_1"]);
-    assert_eq!(results["metadata"]["online"], true);
+    assert_eq!(
+        results["args"],
+        json!({
+            "mode": "online",
+            "runner_args": {},
+            "judges": ["nonempty", "polite"],
+            "judge_args": {"polite": {"strict": true}},
+            "window": {
+                "since": "2026-10-31T10:00:00Z",
+                "until": "2026-10-31T12:00:00Z",
+                "limit": 5,
+                "sample_rate": 1.0,
+            },
+        })
+    );
     // Only conv-0 has a trace.
     assert_eq!(results["cases"][0]["otel_metrics"]["total_tokens"], 99.0);
     assert_eq!(results["cases"][1]["otel_metrics"]["total_tokens"], 0.0);
 
     p.eac(&["online", "run", "--judge", "rude"]).code(2).says("has no online judge rude");
+}
+
+#[test]
+fn online_runs_ask_for_a_sample_and_record_its_rate() {
+    let p = Project::new(&base());
+    let executed = p.eac(&["online", "execute", "--sample-rate", "0.25"]);
+    executed.code(0).says("sample rate 0.25");
+    assert_eq!(p.events("collect")[0]["sample_rate"], 0.25);
+
+    let id = executed.stdout.trim().to_string();
+    p.eac(&["online", "judge", "--run", &id, "--judge", "nonempty"]).code(0);
+    let results = p.json(&p.latest().join("results/chat.json"));
+    assert_eq!(results["args"]["window"]["sample_rate"], 0.25);
+
+    for bad in ["0", "1.5", "-1", "half"] {
+        p.eac(&["online", "run", "--judge", "nonempty", "--sample-rate", bad])
+            .code(2)
+            .says("expected a fraction more than 0 and at most 1");
+    }
+    assert_eq!(p.events("collect").len(), 1);
 }
 
 #[test]
@@ -580,20 +708,6 @@ fn datasets_are_picked_by_name_or_the_directory_eac_runs_in() {
     p.eac(&["list", "--dataset", "nope"])
         .code(2)
         .says("unknown dataset \"nope\"; try one of: chat, more");
-
-    let ran = p.eac(&["catalog"]);
-    ran.code(0);
-    let catalog: Value = serde_json::from_str(&ran.stdout).unwrap();
-    let entries = catalog.as_array().unwrap();
-    assert_eq!(names(entries, "name"), ["chat", "more"]);
-    assert_eq!(names(entries, "file"), ["evals/dataset.yml", "more/dataset.yml"]);
-    let chat = &entries[0];
-    assert_eq!(chat["offline"]["splits"], json!(["hard", "smoke"]));
-    assert_eq!(chat["offline"]["comparisons"][1]["judges"], json!(["matches"]));
-    assert_eq!(chat["offline"]["shard_count"], 2);
-    assert_eq!(chat["offline"]["agent"], "chat_agent");
-    assert_eq!(chat["online"]["judges"], json!(["nonempty", "polite"]));
-    assert!(entries[1]["online"].is_null());
 }
 
 #[test]
@@ -642,13 +756,17 @@ fn credentials_arent_checked_in_ci() {
 }
 
 #[test]
-fn auth_saves_logins_for_later_commands() {
+fn logins_on_a_terminal_are_saved_for_later_commands() {
     let p = Project::new(&base());
     p.write("needs.json", r#"{"seed": ["TOKEN_A"], "runner": ["TOKEN_C"], "judge": ["TOKEN_B"]}"#);
     p.write(".env", "# kept\nTOKEN_B=stale\n");
-    // A stale TOKEN_A in the environment loses to the one login saves.
-    let ran = p.eac_with(".", &[("TOKEN_A", "stale")], &["auth"]);
+    // Before seeding, eac offers to log in to everything the run needs, and
+    // Enter means yes. A stale TOKEN_A in the environment loses to the one
+    // login saves.
+    let args = ["offline", "run", "--split", "smoke"];
+    let ran = p.eac_on_terminal(&[("TOKEN_A", "stale")], &args, &["", "", ""]);
     ran.code(0)
+        .says("Set up token_a now? [Y/n]")
         .says("✓ token_c")
         .says("saved TOKEN_A, TOKEN_B, TOKEN_C to .eac/credentials/saved.json");
     // Login runs on the terminal, so its output isn't indented like a log.
@@ -674,7 +792,14 @@ fn auth_saves_logins_for_later_commands() {
 fn a_failed_login_says_how_to_set_up_by_hand() {
     let p = Project::new(&base());
     p.write("needs.json", r#"{"runner": ["TOKEN_REFUSED", "TOKEN_MANUAL"]}"#);
-    p.eac(&["auth"])
+    let args = ["offline", "run", "--split", "smoke"];
+    // Saying no leaves it to be set up by hand.
+    p.eac_on_terminal(&[], &args, &["n"]).code(2).says("token_refused: missing or invalid");
+    assert!(p.events("credentials_login").is_empty());
+    // Off a terminal, eac doesn't ask.
+    p.eac(&args).code(2).says("token_refused: missing or invalid");
+
+    p.eac_on_terminal(&[], &args, &["y"])
         .code(2)
         .says("token_refused: RuntimeError: the login was refused\n    Set TOKEN_REFUSED.")
         .says("token_manual: missing or invalid\n    Set TOKEN_MANUAL.");

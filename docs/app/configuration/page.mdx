@@ -20,20 +20,29 @@ If you don't set a Python command, eac uses `$EAC_PYTHON`, then your active virt
 
 ## dataset.yml
 
+This one is from [the Sentry triage example](https://github.com/getsentry/eac/blob/main/examples/sentry-assistant-python/evals/triage/dataset.yml), with the optional `metadata` added:
+
 ```yaml
-name: chat                  # lowercase, digits and underscores
+name: triage                # lowercase, digits and underscores
 runtime: python
-agent: chat_agent           # optional, used to look up traces
+metadata: {team: triage}    # optional, recorded in results
 
 offline:
-  runner: ./dataset.py:ChatRunner
-  cases: ./dataset.py:CASES
+  runner: ./runners/offline.py:OfflineTriageRunner
+  cases: ./cases.py:OFFLINE_CASES
   concurrency: 4            # optional, defaults to 1
+  comparisons:              # optional, see Comparing variants
+    - name: models
+      arms:
+        - name: luna
+        - name: sol
+          args: {model: openai/gpt-6.2-sol}
 
 online:
-  runner: ./dataset.py:ProdChats
+  runner: ./runners/online.py:OnlineTriageRunner
   judges:
-    - {name: polite, path: ./judges.py:Polite}
+    - name: triage_llm_judge
+      path: ./judges/triage_llm_judge.py:TriageLLMJudge
 ```
 
 A dataset needs `offline`, `online`, or both. Code can be referenced as `./file.py:name` (relative to the YAML file) or `module.path:name`. A runner or judge reference can be a class, which eac builds with no arguments, or an instance you've configured.

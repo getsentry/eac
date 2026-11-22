@@ -1,7 +1,5 @@
 //! What each command does. `cli::dispatch` routes each command here.
 
-mod auth;
-mod catalog;
 mod compare;
 mod list;
 pub mod offline;
@@ -10,8 +8,6 @@ mod runs;
 
 use anyhow::Result;
 
-pub use auth::auth;
-pub use catalog::catalog;
 pub use compare::compare;
 pub use list::list;
 pub use runs::FailedRun;

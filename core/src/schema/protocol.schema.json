@@ -116,13 +116,6 @@
     },
     "CaseJudgeParams": {
       "properties": {
-        "agent": {
-          "description": "The agent named in dataset.yml.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "case": {
           "$ref": "#/$defs/Case",
           "description": "With the runner's `output` and `conversation_id`."
@@ -490,22 +483,13 @@
         "dataset": {
           "$ref": "#/$defs/DatasetRef"
         },
-        "limit": {
-          "type": "integer"
-        },
-        "since": {
-          "description": "RFC 3339. Return runs from since up to, but not including, until.",
-          "type": "string"
-        },
-        "until": {
-          "type": "string"
+        "window": {
+          "$ref": "#/$defs/Window"
         }
       },
       "required": [
         "dataset",
-        "since",
-        "until",
-        "limit"
+        "window"
       ],
       "type": "object"
     },
@@ -523,12 +507,6 @@
     },
     "OnlineJudgeParams": {
       "properties": {
-        "agent": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "case": {
           "$ref": "#/$defs/Case",
           "description": "A collected case, with its `output` and `conversation_id`."
@@ -726,6 +704,33 @@
         "dataset",
         "seed",
         "handle"
+      ],
+      "type": "object"
+    },
+    "Window": {
+      "description": "The params to select cases from production",
+      "properties": {
+        "limit": {
+          "type": "integer"
+        },
+        "sample_rate": {
+          "description": "The fraction of runs to collect, picked by a hash of each run's id.",
+          "type": "number"
+        },
+        "since": {
+          "format": "date-time",
+          "type": "string"
+        },
+        "until": {
+          "format": "date-time",
+          "type": "string"
+        }
+      },
+      "required": [
+        "since",
+        "until",
+        "limit",
+        "sample_rate"
       ],
       "type": "object"
     },

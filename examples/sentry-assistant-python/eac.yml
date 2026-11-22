@@ -1,0 +1,4 @@
+# This file marks this folder as the eac project root, so eac reads .env from here and saves runs to the artifacts directory defined here.
+
+# The artifacts directory to save eac outputs to..
+artifacts: .eac

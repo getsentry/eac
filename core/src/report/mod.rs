@@ -3,6 +3,7 @@
 
 use std::fmt;
 use std::io::IsTerminal;
+use std::path::Path;
 use std::sync::LazyLock;
 
 // Before the submodules, so they can use them too.
@@ -38,6 +39,14 @@ pub fn detail(args: fmt::Arguments) {
 
 pub fn warning(args: fmt::Arguments) {
     eprintln!("  {}", paint(YELLOW, &args.to_string()));
+}
+
+/// Where a phase saved what it made. Relative to the working directory when
+/// it's under it, so it's short enough to read and copy.
+pub fn saved(path: &Path) {
+    let cwd = std::env::current_dir().unwrap_or_default();
+    let shown = path.strip_prefix(&cwd).unwrap_or(path);
+    info!("saved {}", shown.display());
 }
 
 /// A check's result, such as whether a credential is set up.

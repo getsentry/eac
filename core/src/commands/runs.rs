@@ -63,6 +63,7 @@ pub fn seed_run(engine: &mut Engine, run: &Run, m: &Manifest) -> Result<Seeds> {
     report::phase("seed");
     let seeds = engine.seed(m)?;
     run.write_seeds(&seeds)?;
+    report::saved(&run.seeds_file());
     Ok(seeds)
 }
 
@@ -76,7 +77,10 @@ pub fn seed_execute_judge(
 ) -> Result<Summary> {
     let seeds = seed_run(engine, run, m)?;
     report::phase("execute");
-    let summary = engine.execute(run, m, &seeds).and_then(|()| judge_run(engine, run, m));
+    let summary = engine.execute(run, m, &seeds).and_then(|()| {
+        report::saved(&run.outputs_dir());
+        judge_run(engine, run, m)
+    });
     if !keep_seeds {
         let _ = teardown_uncached(engine, &seeds);
     }
@@ -100,6 +104,9 @@ pub fn judge_run(engine: &mut Engine, run: &Run, m: &Manifest) -> Result<Summary
     let (summary, results) = engine.judge(run, m)?;
     run.write_summary(&summary)?;
     run.write_results(&results)?;
+    for r in &results {
+        report::saved(&run.results_file(&r.dataset_name));
+    }
     report::print_summary(&summary);
     println!("{}", run.id);
     Ok(summary)

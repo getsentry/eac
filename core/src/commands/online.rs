@@ -179,5 +179,9 @@ fn execute_run(
     for out in &outputs {
         run.write_output(out)?;
     }
+    // Nothing collected means nothing saved.
+    if !outputs.is_empty() {
+        report::saved(&run.outputs_dir());
+    }
     Ok((run, m))
 }

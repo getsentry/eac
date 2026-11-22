@@ -291,6 +291,23 @@ fn phases_run_separately() {
 }
 
 #[test]
+fn each_phase_says_where_it_saved_its_output() {
+    let p = Project::new(&base());
+    let seeded = p.eac(&["offline", "seed", "--case", "wrong"]);
+    let id = seeded.stdout.trim().to_string();
+    seeded.says(&format!("saved .eac/runs/{id}/seeds.json"));
+    p.eac(&["offline", "execute", "--run", &id]).says(&format!("saved .eac/runs/{id}/outputs"));
+    p.eac(&["offline", "judge", "--run", &id])
+        .says(&format!("saved .eac/runs/{id}/results/chat.json"));
+
+    let online = p.eac(&["online", "run", "--judge", "nonempty"]);
+    let id = online.stdout.trim().to_string();
+    online
+        .says(&format!("saved .eac/runs/{id}/outputs"))
+        .says(&format!("saved .eac/runs/{id}/results/chat.json"));
+}
+
+#[test]
 fn cached_seeds_are_reused_until_pruned() {
     let p = Project::new(&base());
     p.eac(&["offline", "run", "--split", "smoke"]).code(0);

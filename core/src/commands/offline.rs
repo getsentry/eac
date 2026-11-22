@@ -52,6 +52,7 @@ pub fn execute(a: &PhaseArgs) -> Result<()> {
     let seeds = run.read_seeds()?;
     report::phase("execute");
     engine.execute(&run, &m, &seeds)?;
+    report::saved(&run.outputs_dir());
     info!("run {}", run.id);
     Ok(())
 }

@@ -90,14 +90,17 @@ export function Anchor({href = '', children}: React.AnchorHTMLAttributes<HTMLAnc
   return <Link to={href}>{children}</Link>;
 }
 
-const FilenameContext = createContext<string | undefined>(undefined);
+// Set by <CodeFile> for the fenced code block inside it.
+const CodeFileContext = createContext<{filename?: string; source?: string}>({});
+
+const REPO_URL = 'https://github.com/getsentry/eac/blob/main';
 
 /**
  * MDX renders fenced code as <pre><code className="language-x">...</code></pre>.
  * Pull the language and source out of that and hand them to Scraps' CodeBlock.
  */
 export function Pre({children}: {children?: React.ReactNode}) {
-  const filename = use(FilenameContext);
+  const {filename, source: sourcePath} = use(CodeFileContext);
   const code = Children.toArray(children).find(child => isValidElement(child));
   if (!isValidElement<{children?: React.ReactNode; className?: string}>(code)) {
     return <pre>{children}</pre>;
@@ -108,6 +111,13 @@ export function Pre({children}: {children?: React.ReactNode}) {
     <BlockSpacing>
       <CodeBlock
         filename={filename}
+        icon={
+          sourcePath ? (
+            <SourceLink>
+              <ExternalLink href={`${REPO_URL}/${sourcePath}`}>View on GitHub</ExternalLink>
+            </SourceLink>
+          ) : undefined
+        }
         language={language === 'text' ? undefined : language}
       >
         {source}
@@ -116,16 +126,25 @@ export function Pre({children}: {children?: React.ReactNode}) {
   );
 }
 
+// CodeBlock puts its icon before the filename. Move it to the right, by the
+// copy button.
+const SourceLink = styled('span')`
+  order: 1;
+  margin-left: auto;
+  font-size: ${p => p.theme.font.size.sm};
+`;
+
 const BlockSpacing = styled('div')`
   margin-bottom: ${p => p.theme.space['2xl']};
 `;
 
 /**
- * Wrap a fenced code block to show a filename above it:
+ * Wrap a fenced code block to show a filename above it, and with `source`, a
+ * link to the file in the repo:
  *
- *   <CodeFile filename="evals/chat/dataset.yml">
+ *   <CodeFile filename="evals/triage/seed.py" source="examples/sentry-assistant-python/evals/triage/seed.py">
  *
- *   ```yaml
+ *   ```python
  *   ...
  *   ```
  *
@@ -134,13 +153,16 @@ const BlockSpacing = styled('div')`
 export function CodeFile({
   children,
   filename,
+  source,
 }: {
   children: React.ReactNode;
   filename: string;
   /** Inside <LanguageCode>, the language this file is for. Overrides the fence. */
   lang?: string;
+  /** The file's path from the repo root, linked to on GitHub. */
+  source?: string;
 }) {
-  return <FilenameContext value={filename}>{children}</FilenameContext>;
+  return <CodeFileContext value={{filename, source}}>{children}</CodeFileContext>;
 }
 
 /**

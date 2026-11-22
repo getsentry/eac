@@ -5,6 +5,12 @@ offline:
   runner: ./runners/offline.py:OfflineTriageRunner
   cases: ./cases.py:OFFLINE_CASES
   concurrency: 4
+  comparisons:
+    - name: models
+      arms:
+        - name: luna
+        - name: sol
+          args: {model: openai/gpt-6.2-sol}
 
 online:
   runner: ./runners/online.py:OnlineTriageRunner

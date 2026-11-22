@@ -4,40 +4,68 @@ export const metadata = {title: 'Seeds'};
 
 Seeds set up the fixtures your cases need, like a test project or user, and clean them up afterwards.
 
+This one, from [the Sentry triage example](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python), releases a new version of a shop and sends it requests that fail, so the agent has real Sentry issues to investigate:
+
 <LanguageCode>
 
+<CodeFile filename="evals/triage/seed.py" source="examples/sentry-assistant-python/evals/triage/seed.py">
+
 ```python
-from eac import Seed, stable_hash
+from eac import Seed
 
-class Project(Seed):
-    name = "project"
 
-    def __init__(self, slug: str = "demo"):
-        super().__init__()
-        self.slug = slug
+class Incident(Seed):
+    name = "incident"
+    credentials = [SentryLogin()]
 
-    def key(self) -> str:
-        return stable_hash({"seed": self.name, "slug": self.slug})
+    def setup(self):
+        release = f"shop@1.4.{secrets.token_hex(3)}"
+        dsn = cli("dsn", "list", PROJECT)["data"][0]["dsn"]
+        sentry_sdk.init(dsn=dsn, release=release, default_integrations=False)
 
-    def setup(self) -> dict:
-        project = create_project(self.slug)
-        return {"id": project.id, "slug": self.slug}
+        for error, request in REQUESTS.items():
+            with sentry_sdk.new_scope() as scope:
+                scope.fingerprint = ["{{ default }}", release]
+                scope.set_tag("eac_error", error)
+                app.handle(*request)  # fails, and reports the error to Sentry
 
-    def cleanup(self, handle: dict) -> None:
-        delete_project(handle["id"])
+        sentry_sdk.flush()
+
+        # wait_for_issue() polls Sentry until the error's issue shows up.
+        return {
+            "release": release,
+            "issues": {error: self.wait_for_issue(release, error) for error in REQUESTS},
+        }
+
+    def cleanup(self, handle):
+        for short_id in handle["issues"].values():
+            cli("issue", "resolve", f"{ORG}/{short_id}")
 ```
+
+</CodeFile>
 
 </LanguageCode>
 
-Attach it with `Case(seeds=[Project()])`, then read its handle in your runner and judges as `seeds["project"]`.
+`setup()` returns a **handle**: plain JSON, like IDs and URLs, that says what it made. Attach the seed with `Case(seeds=[Incident()])`, then read its handle in your runner and judges as `seeds["incident"]`. `cleanup()` gets the same handle back.
 
 ## Caching
 
 Setting up fixtures can be slow, so eac caches them between runs:
 
-- Seeds with the same `key()` are set up once and shared.
+- Seeds with the same `key()` are set up once and shared. Every triage case uses `Incident()`, so they all share one incident.
 - By default, the key changes when you edit the seed's code.
 - `eac offline prune` cleans up seeds nothing uses anymore.
+
+If instances of a seed differ by their constructor arguments, add those to the key:
+
+<LanguageCode>
+
+```python
+def key(self):
+    return stable_hash([super().key(), self.slug])
+```
+
+</LanguageCode>
 
 If a case changes its fixtures, use `Case(cache=False)` to get a fresh one each run. If a seed can never be reused, set `cacheable = False` on it.
 

@@ -68,10 +68,10 @@ from agent import DEFAULT_MODEL, triage
 class OfflineTriageRunner(OfflineRunner):
     credentials = [OpenRouterKey(), SentryLogin()]
 
-    async def run_case(self, case, *, seeds, conversation_id):
+    def run_case(self, case, *, seeds, conversation_id):
         alert = case.input["alert"].format(release=seeds["incident"]["release"])
         model = self.args.get("model", DEFAULT_MODEL)
-        return await triage(alert, conversation_id=conversation_id, model=model)
+        return triage(alert, conversation_id=conversation_id, model=model)
 ```
 
 </CodeFile>
@@ -85,9 +85,5 @@ Return plain JSON and leave the scoring to your judges. Along with the case, you
 - `self.args`, whatever was passed with `--args`, as a plain dict. eac doesn't check it, so check anything you rely on.
 
 `credentials` lists what the runner needs, which eac checks before running anything. See [Credentials](/credentials).
-
-<Callout type="tip">
-  Runners, judges and seeds can be sync or async. Use whichever fits your code.
-</Callout>
 
 To run the same cases against two models or agents, see [Comparing variants](/comparing-variants).

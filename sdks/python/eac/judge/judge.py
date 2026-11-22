@@ -5,7 +5,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Sequence
 
 if TYPE_CHECKING:
     from eac.credential import Credential
-    from eac.models import AgentRun, AgentTrace, Case, Handle, Score
+    from eac.models import AgentRun, AgentTrace, Case, Score
 
 
 class Judge(ABC):
@@ -25,10 +25,9 @@ class Judge(ABC):
     credentials: Sequence[Credential] = ()
 
     @abstractmethod
-    def judge(self, case: Case, *, seeds: dict[str, Handle], agent_trace: Any = None) -> Score | None:
+    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
         """Score `case.output`, or return None if this judge doesn't apply to
         the case, e.g. one without the expected output it compares against.
-        May be async.
 
         Cases whose runner raised are never judged. `seeds` maps each of the
         case's seed names to its handle, and is empty online. `agent_trace` is
@@ -37,7 +36,7 @@ class Judge(ABC):
 
     def get_agent_trace(self, run: AgentRun) -> AgentTrace | None:
         """Return the agent trace of `run`, e.g. from Sentry, or None if there
-        isn't one. Defaults to None. May be async.
+        isn't one. Defaults to None.
 
         Before judging a case, eac asks its judges in order and gives the
         first trace found to all of them. Each class's implementation is

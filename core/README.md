@@ -122,6 +122,7 @@ make install           # install eac into ~/.cargo/bin
 make test              # unit and end-to-end tests
 make lint              # rustfmt check and clippy, failing on any warning
 make fmt               # format the code
+make typecheck         # mypy --strict on the Python SDK
 make generate          # regenerate the JSON schemas and SDK models
 make generate-check    # fail if a generated file is out of date
 make version           # copy the version in VERSION into the CLI and SDKs

@@ -19,12 +19,12 @@ from datetime import datetime
 from inspect import Parameter
 from pathlib import Path
 from types import ModuleType
-from typing import Any, BinaryIO, Callable, Iterable, Sequence
+from typing import Any, BinaryIO, Callable, Iterable, Sequence, cast
 
 from eac import protocol as wire
 from eac.credential import Credential
 from eac.judge import Judge
-from eac.models import AgentRun, AgentTrace, Case, Score, Window, stable_hash
+from eac.models import AgentRun, AgentTrace, Case, LLMMetrics, Score, Window, stable_hash
 from eac.runner import OfflineRunner, OnlineRunner, Runner
 from eac.seed.seed import Seed, walk
 
@@ -75,7 +75,9 @@ class Worker:
             error: wire.Error = {"message": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()}
             self._send({"id": request_id, "error": error})
 
-    async def _dispatch(self, method: str, params: dict[str, Any]) -> Any:
+    async def _dispatch(self, method: str, params: Any) -> Any:
+        # params is the request's JSON, unchecked: each method trusts the CLI to
+        # send its protocol type.
         match method:
             case "credentials.check":
                 return await _check_credentials(params["credentials"])
@@ -96,6 +98,7 @@ class Worker:
             case "online.execute":
                 return await dataset.collect_cases(params)
             case "case.judge" | "online.judge":
+                # online.judge's params are a subset of case.judge's.
                 return await dataset.judge(params)
             case _:
                 raise WorkerError(f"unknown method {method!r}")
@@ -119,7 +122,9 @@ class LoadedDataset:
         self.judges: dict[str, Judge] = {}
         if self.offline:
             self.runner: Any = _build(ref["runner"], OfflineRunner)
-            self.cases = _import_cases(ref["cases"])
+            if not (cases := ref.get("cases")):
+                raise WorkerError(f"offline dataset {self.name!r} has no cases")
+            self.cases = _import_cases(cases)
         else:
             self.runner = _build(ref["runner"], OnlineRunner)
             self.judges = {entry["name"]: _build(entry["path"], Judge) for entry in ref.get("judges") or []}
@@ -240,7 +245,7 @@ class LoadedDataset:
                 _warn(f"saving {seed.name} to its cache", exc)
         return {"handle": handle}
 
-    async def seed_teardown(self, sent: wire.Seed, handle: wire.Handle) -> dict[str, Any]:
+    async def seed_teardown(self, sent: wire.Seed, handle: dict[str, Any]) -> dict[str, Any]:
         seed = self.seed(sent["name"], sent["key"], cleanup=True)
         # Forgotten first, so the cache never points at a fixture that's gone.
         # If forgetting fails, the fixture stays.
@@ -273,14 +278,14 @@ class LoadedDataset:
                 break
             if not isinstance(case, Case):
                 raise WorkerError(f"{what} must return Cases, got {type(case).__name__}")
-            sent: wire.Case = {"name": case.name, "input": case.input, "output": case.output}
+            collected: wire.Case = {"name": case.name, "input": case.input, "output": case.output}
             if case.conversation_id is not None:
-                sent["conversation_id"] = case.conversation_id
-            _require_serializable(sent, what)
-            out.append(sent)
+                collected["conversation_id"] = case.conversation_id
+            _require_serializable(collected, what)
+            out.append(collected)
         return {"cases": out}
 
-    async def judge(self, params: wire.CaseJudgeParams | wire.OnlineJudgeParams) -> wire.CaseJudgeResult:
+    async def judge(self, params: wire.CaseJudgeParams) -> wire.CaseJudgeResult:
         """Score the case with the judges named in params, or else its own.
         Without the trace eac saved, the judges fetch it, and it's returned for
         eac to save."""
@@ -309,7 +314,7 @@ class LoadedDataset:
             if (fetched := await _fetch_trace(judges, run)) is not None:
                 agent_trace = result["trace"] = fetched.trace
                 if fetched.metrics is not None:
-                    result["trace_metrics"] = dataclasses.asdict(fetched.metrics)
+                    result["trace_metrics"] = _wire_metrics(fetched.metrics)
 
         seeds = _seed_handles(case, params.get("seeds") or {})
         scores = [await _score(judge, case, seeds, agent_trace) for _, judge in judges]
@@ -317,7 +322,7 @@ class LoadedDataset:
         return result
 
 
-async def _score(judge: Judge, case: Case, seeds: dict[str, wire.Handle], agent_trace: Any) -> wire.Score | None:
+async def _score(judge: Judge, case: Case, seeds: dict[str, dict[str, Any]], agent_trace: Any) -> wire.Score | None:
     """The judge's score, or None if it doesn't apply. A judge that raises
     scores 0."""
     try:
@@ -336,8 +341,13 @@ async def _score(judge: Judge, case: Case, seeds: dict[str, wire.Handle], agent_
         "metadata": score.metadata,
     }
     if score.llm_judge_metrics is not None:
-        result["llm_judge_metrics"] = dataclasses.asdict(score.llm_judge_metrics)
+        result["llm_judge_metrics"] = _wire_metrics(score.llm_judge_metrics)
     return result
+
+
+def _wire_metrics(metrics: LLMMetrics) -> wire.Metrics:
+    # LLMMetrics has the same fields as the protocol's Metrics.
+    return cast("wire.Metrics", dataclasses.asdict(metrics))
 
 
 async def _fetch_trace(judges: Sequence[tuple[str, Judge]], run: AgentRun) -> AgentTrace | None:
@@ -459,7 +469,7 @@ def _protocol_seed(case: Case, seed: Seed) -> wire.Seed:
     return out
 
 
-async def _load_cached(seed: Seed, key: str) -> wire.Handle | None:
+async def _load_cached(seed: Seed, key: str) -> dict[str, Any] | None:
     """The handle the seed's own cache has, or None. A cache that fails only
     warns, so the seed is set up instead."""
     try:
@@ -470,7 +480,7 @@ async def _load_cached(seed: Seed, key: str) -> wire.Handle | None:
     return None if handle is None else _json_dict(handle, f"{type(seed).__name__}.load_cached()")
 
 
-async def _set_up(seed: Seed) -> wire.Handle:
+async def _set_up(seed: Seed) -> dict[str, Any]:
     """Set up the seed, then its children. A seed with children gets the
     handle {"handle": its own, "children": {name: child's handle}}. If a child
     fails, what was already set up is cleaned up before raising."""
@@ -478,7 +488,7 @@ async def _set_up(seed: Seed) -> wire.Handle:
     if not seed.children:
         return handle
 
-    tree: wire.Handle = {"handle": handle, "children": {}}
+    tree: dict[str, Any] = {"handle": handle, "children": {}}
     try:
         shared = seed.share(handle)
         for child in seed.children:
@@ -493,7 +503,7 @@ async def _set_up(seed: Seed) -> wire.Handle:
     return tree
 
 
-async def _clean_up(seed: Seed, handle: wire.Handle) -> None:
+async def _clean_up(seed: Seed, handle: dict[str, Any]) -> None:
     """Clean up the seed's children in reverse order, then the seed."""
     if seed.children:
         tree, handle = handle, handle["handle"]
@@ -512,11 +522,11 @@ async def _clean_up(seed: Seed, handle: wire.Handle) -> None:
     await _call(seed.cleanup, handle)
 
 
-def _seed_handles(case: Case, handles: dict[str, wire.Handle]) -> dict[str, wire.Handle]:
+def _seed_handles(case: Case, handles: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
     """Flatten the handle trees into one handle per seed name."""
-    out: dict[str, wire.Handle] = {}
+    out: dict[str, dict[str, Any]] = {}
 
-    def add(seed: Seed, handle: wire.Handle) -> None:
+    def add(seed: Seed, handle: dict[str, Any]) -> None:
         if not seed.children:
             out[seed.name] = handle
             return
@@ -565,13 +575,14 @@ def _built_with(credential: Credential) -> dict[str, Any]:
     if dataclasses.is_dataclass(credential):
         fields = {f.name: getattr(credential, f.name) for f in dataclasses.fields(credential) if f.init}
     else:
-        fields = _keyword_arguments(cls, *getattr(credential, "_eac_built_with", ((), {})))
+        args, kwargs = getattr(credential, "_eac_built_with", ((), {}))
+        fields = _keyword_arguments(cls, args, kwargs)
     if bad := [name for name, value in fields.items() if not _is_json(value)]:
         raise WorkerError(f"{cls.__qualname__}'s {bad[0]} must be JSON, since eac rebuilds credentials from their arguments")
     return fields
 
 
-def _keyword_arguments(cls: type, args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:
+def _keyword_arguments(cls: type[Any], args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:
     """The arguments as keywords, with JSON defaults filled in."""
     init = inspect.signature(cls.__init__)
     try:
@@ -660,12 +671,13 @@ async def _log_in(sent: wire.Credential) -> wire.CredentialsLoginResult:
 
 
 async def _call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-    """Run a coroutine function on the worker's event loop and anything else
-    in a thread, so sync user code can block or call asyncio.run()."""
+    """Run user code in a thread, so it can block without holding up the
+    worker's other requests."""
+    # An async def would return a coroutine that never runs, silently skipping
+    # cleanups and passing credential checks.
     if inspect.iscoroutinefunction(fn):
-        return await fn(*args, **kwargs)
-    result = await asyncio.to_thread(fn, *args, **kwargs)
-    return await result if inspect.isawaitable(result) else result
+        raise WorkerError(f"{fn.__qualname__} must be a def, not an async def")
+    return await asyncio.to_thread(fn, *args, **kwargs)
 
 
 def _json_dict(value: Any, what: str) -> dict[str, Any]:

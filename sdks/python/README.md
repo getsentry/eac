@@ -406,8 +406,7 @@ with `--args '{"model": "big"}'`. Each run is saved under `.eac/runs/<id>/`.
 eac exits with `0` when no case failed or errored, `1` when any did, and `2`
 when eac itself failed.
 
-Runner, judge and seed methods can be sync or async. Async ones run
-on the worker's event loop and sync ones in a thread, so sync code can call
-`asyncio.run()`.
+Runner, judge, seed and credential methods are plain `def`s. To call async
+code from one, use `asyncio.run()`.
 
 [`core/README.md`](../../core/README.md) is the CLI's full reference.

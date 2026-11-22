@@ -34,11 +34,11 @@ Reply with JSON: {"grounded": <true or false>, "fix_works": <true or false>, \
             return None
         return AgentTrace(trace=conversation["messages"], metrics=LLMMetrics(**conversation["usage"]))
 
-    async def judge(self, case, *, seeds, agent_trace=None):
+    def judge(self, case, *, seeds, agent_trace=None):
         if agent_trace is None:
             return None
-        async with client() as openrouter:
-            result = await openrouter.chat.send_async(
+        with client() as openrouter:
+            result = openrouter.chat.send(
                 model=self.args.get("model", JUDGE_MODEL),
                 messages=[
                     {"role": "system", "content": self.PROMPT},

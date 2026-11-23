@@ -114,8 +114,6 @@ The runner calls your system on one case and returns its raw output. Scoring
 is left to the judges.
 
 ```python
-from typing import Any
-
 from eac import Case, OfflineRunner
 
 class ChatRunner(OfflineRunner):
@@ -141,8 +139,6 @@ A judge scores one case's output from 0 to 1. Judges are your own code: subclass
 `Judge` and read `case.output`.
 
 ```python
-from typing import Any
-
 from eac import Case, Judge, Score
 
 class Matches(Judge):
@@ -191,8 +187,6 @@ calls, by implementing `get_agent_trace()`. A base class shares it between
 judges:
 
 ```python
-from typing import Any
-
 from eac import AgentRun, AgentTrace, Case, Judge, LLMMetrics, Score
 
 class SentryJudge(Judge):
@@ -229,8 +223,6 @@ A seed sets up a fixture a case needs, like a project or a user, and tears it
 down after.
 
 ```python
-from typing import Any
-
 from eac import Seed, stable_hash
 
 class Project(Seed):
@@ -349,10 +341,6 @@ that phase needs, so a missing token stops the run before anything is set up
 instead of halfway through.
 
 ```python
-import subprocess
-from collections.abc import Mapping
-
-import httpx
 from eac import Credential
 
 class GitHub(Credential):

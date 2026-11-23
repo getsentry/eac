@@ -60,11 +60,7 @@ Prefer keeping cases in data files? `from_jsonl("cases/*.jsonl", judges=[...])` 
 <CodeFile filename="evals/triage/runners/offline.py" source="examples/sentry-assistant-python/evals/triage/runners/offline.py">
 
 ```python
-from typing import Any
-
 from eac import Case, OfflineRunner
-
-from agent import DEFAULT_MODEL, triage
 
 
 class OfflineTriageRunner(OfflineRunner):

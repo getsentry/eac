@@ -29,8 +29,6 @@ offline:
 
 ```python
 # evals/chat/dataset.py
-from typing import Any
-
 from eac import Case, Judge, OfflineRunner, Score
 
 

@@ -22,9 +22,7 @@ offline:
   runner: ./dataset.py:ChatRunner
   cases: ./dataset.py:CASES`;
 
-const DATASET_PY = `from typing import Any
-
-from eac import Case, Judge, OfflineRunner, Score
+const DATASET_PY = `from eac import Case, Judge, OfflineRunner, Score
 
 
 def reply(query: str) -> str:

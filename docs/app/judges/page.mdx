@@ -45,7 +45,7 @@ Some judges need more than the final output, like the agent's full conversation 
 <CodeFile filename="evals/triage/judges/triage_llm_judge.py" source="examples/sentry-assistant-python/evals/triage/judges/triage_llm_judge.py">
 
 ```python
-from eac import AgentRun, AgentTrace, Judge, LLMMetrics
+from eac import AgentRun, AgentTrace, Case, Judge, LLMMetrics, Score
 
 
 class TriageLLMJudge(Judge):

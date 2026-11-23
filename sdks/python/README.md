@@ -114,10 +114,12 @@ The runner calls your system on one case and returns its raw output. Scoring
 is left to the judges.
 
 ```python
+from typing import Any
+
 from eac import Case, OfflineRunner
 
 class ChatRunner(OfflineRunner):
-    def run_case(self, case: Case, *, seeds, conversation_id) -> dict:
+    def run_case(self, case: Case, *, seeds: dict[str, dict[str, Any]], conversation_id: str) -> dict[str, Any]:
         model = self.args.get("model", "small")
         reply = my_chatbot(case.input["query"], model=model, tag=conversation_id)
         return {"response": reply}
@@ -139,12 +141,14 @@ A judge scores one case's output from 0 to 1. Judges are your own code: subclass
 `Judge` and read `case.output`.
 
 ```python
-from eac import Judge, Score
+from typing import Any
+
+from eac import Case, Judge, Score
 
 class Matches(Judge):
     name = "matches"                       # what its scores are called
 
-    def judge(self, case, *, seeds, agent_trace=None):
+    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
         expected = case.expected_output.get("response")
         if expected is None:
             return None                    # doesn't apply, e.g. online
@@ -158,7 +162,7 @@ class CalledTool(Judge):
     def __init__(self, tool: str):
         self.tool = tool
 
-    def judge(self, case, *, seeds, agent_trace=None):
+    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
         ok = self.tool in (case.output.get("tool_calls") or [])
         return Score(name=self.name, score=1.0 if ok else 0.0)
 ```
@@ -187,14 +191,16 @@ calls, by implementing `get_agent_trace()`. A base class shares it between
 judges:
 
 ```python
-from eac import AgentTrace, Judge, LLMMetrics
+from typing import Any
+
+from eac import AgentRun, AgentTrace, Case, Judge, LLMMetrics, Score
 
 class SentryJudge(Judge):
     """A base for judges that read the agent's trace from Sentry."""
 
     credentials = (SentryToken(),)
 
-    def get_agent_trace(self, run):
+    def get_agent_trace(self, run: AgentRun) -> AgentTrace | None:
         trace = fetch_trace(run.conversation_id, since=run.started_at)
         if trace is None:
             return None
@@ -203,7 +209,7 @@ class SentryJudge(Judge):
 class UsedTheRightTool(SentryJudge):
     name = "used_the_right_tool"
 
-    def judge(self, case, *, seeds, agent_trace=None):
+    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
         ...
 ```
 
@@ -223,6 +229,8 @@ A seed sets up a fixture a case needs, like a project or a user, and tears it
 down after.
 
 ```python
+from typing import Any
+
 from eac import Seed, stable_hash
 
 class Project(Seed):
@@ -235,11 +243,11 @@ class Project(Seed):
     def key(self) -> str:
         return stable_hash({"seed": self.name, "slug": self.slug})
 
-    def setup(self) -> dict:
+    def setup(self) -> dict[str, Any]:
         project = create_project(self.slug)
         return {"id": project.id, "slug": self.slug}
 
-    def cleanup(self, handle: dict) -> None:
+    def cleanup(self, handle: dict[str, Any]) -> None:
         delete_project(handle["id"])
 ```
 
@@ -266,13 +274,13 @@ CI jobs, give the seed a cache of its own:
 class SharedSeed(Seed):
     """A base for seeds that machines share through a bucket."""
 
-    def load_cached(self, key):
+    def load_cached(self, key: str) -> dict[str, Any] | None:
         return bucket.get(f"seeds/{self.name}/{key}")   # the handle, or None
 
-    def save_cached(self, key, handle):
+    def save_cached(self, key: str, handle: dict[str, Any]) -> None:
         bucket.put(f"seeds/{self.name}/{key}", handle)
 
-    def delete_cached(self, key):
+    def delete_cached(self, key: str) -> None:
         bucket.delete(f"seeds/{self.name}/{key}")
 ```
 
@@ -295,10 +303,10 @@ cases with their outputs, so the online judges can score them. Nothing is
 re-run.
 
 ```python
-from eac import Case, OnlineRunner
+from eac import Case, OnlineRunner, Window
 
 class ProdChats(OnlineRunner):
-    def collect_cases(self, window):
+    def collect_cases(self, window: Window) -> list[Case]:
         return [
             Case(
                 name=row.id,
@@ -342,6 +350,7 @@ instead of halfway through.
 
 ```python
 import subprocess
+from collections.abc import Mapping
 
 import httpx
 from eac import Credential
@@ -349,10 +358,10 @@ from eac import Credential
 class GitHub(Credential):
     name = "github"                        # shown in status lines and prompts
 
-    def __init__(self, repo):
+    def __init__(self, repo: str):
         self.repo = repo
 
-    def is_authenticated(self, env) -> bool:
+    def is_authenticated(self, env: Mapping[str, str]) -> bool:
         token = env.get("GITHUB_TOKEN", "")
         url = f"https://api.github.com/repos/{self.repo}"
         return bool(token) and httpx.get(url, headers={"Authorization": f"Bearer {token}"}).is_success
@@ -407,6 +416,9 @@ eac exits with `0` when no case failed or errored, `1` when any did, and `2`
 when eac itself failed.
 
 Runner, judge, seed and credential methods are plain `def`s. To call async
-code from one, use `asyncio.run()`.
+code from one, use `asyncio.run()`. Each call starts a new event loop, so
+create async clients inside it rather than keeping them on `self`. eac runs
+cases in parallel with `concurrency`, which starts more workers, so your code
+handles one case at a time.
 
 [`core/README.md`](../../core/README.md) is the CLI's full reference.

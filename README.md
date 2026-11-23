@@ -29,6 +29,8 @@ offline:
 
 ```python
 # evals/chat/dataset.py
+from typing import Any
+
 from eac import Case, Judge, OfflineRunner, Score
 
 
@@ -37,14 +39,14 @@ def reply(query: str) -> str:
 
 
 class ChatRunner(OfflineRunner):
-    def run_case(self, case, *, seeds, conversation_id):
+    def run_case(self, case: Case, *, seeds: dict[str, dict[str, Any]], conversation_id: str) -> dict[str, Any]:
         return {"response": reply(case.input["query"])}
 
 
 class Greets(Judge):
     name = "greets_judge"
 
-    def judge(self, case, *, seeds, agent_trace=None):
+    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
         response = case.output.get("response", "")
         if "hello" in response:
             return Score(name=self.name, score=1.0)

@@ -1,6 +1,7 @@
 import json
+from typing import Any
 
-from eac import AgentTrace, Judge, LLMMetrics, Score
+from eac import AgentRun, AgentTrace, Case, Judge, LLMMetrics, Score
 
 from agent import client, usage_of
 from evals.triage.credentials.openrouter import OpenRouterKey
@@ -28,13 +29,13 @@ there's nothing to fix, the right answer doesn't change any code.
 Reply with JSON: {"grounded": <true or false>, "fix_works": <true or false>, \
 "explanation": "<one sentence>"}"""
 
-    def get_agent_trace(self, run):
+    def get_agent_trace(self, run: AgentRun) -> AgentTrace | None:
         conversation = load_conversation(run.conversation_id)
         if conversation is None:
             return None
         return AgentTrace(trace=conversation["messages"], metrics=LLMMetrics(**conversation["usage"]))
 
-    def judge(self, case, *, seeds, agent_trace=None):
+    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
         if agent_trace is None:
             return None
         with client() as openrouter:
@@ -47,11 +48,11 @@ Reply with JSON: {"grounded": <true or false>, "fix_works": <true or false>, \
                 response_format={"type": "json_object"},
                 temperature=0,
             )
-        grade = json.loads(result.choices[0].message.content)
+        judge = json.loads(result.choices[0].message.content)
 
         # Anything but a JSON true, like a missing answer, counts as false.
-        grounded = grade.get("grounded") is True
-        fix_works = grade.get("fix_works") is True
+        grounded = judge.get("grounded") is True
+        fix_works = judge.get("fix_works") is True
 
         # Each check is worth half the score: 0, 0.5 or 1.
         score = (int(grounded) + int(fix_works)) / 2
@@ -59,7 +60,7 @@ Reply with JSON: {"grounded": <true or false>, "fix_works": <true or false>, \
         return Score(
             name=self.name,
             score=score,
-            explanation=grade.get("explanation"),
+            explanation=judge.get("explanation"),
             metadata={"grounded": grounded, "fix_works": fix_works},
             llm_judge_metrics=LLMMetrics(**usage_of(result)),
         )

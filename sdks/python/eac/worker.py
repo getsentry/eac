@@ -5,7 +5,6 @@ core/PROTOCOL.md.
 
 from __future__ import annotations
 
-import asyncio
 import copy
 import dataclasses
 import importlib
@@ -15,6 +14,7 @@ import json
 import os
 import sys
 import traceback
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 from inspect import Parameter
 from pathlib import Path
@@ -30,59 +30,49 @@ from eac.seed.seed import Seed, walk
 
 REQUEST_FD, RESPONSE_FD = 3, 4
 
-# Outputs and handles can exceed asyncio's 64 KiB default line limit.
-STREAM_LIMIT = 64 * 1024 * 1024
-
 
 class WorkerError(Exception):
     """Reported to the CLI rather than crashed on."""
 
 
 class Worker:
-    """Answers the CLI's requests, each in a task of its own."""
+    """Answers the CLI's requests, one at a time. The CLI runs several workers
+    to run cases in parallel."""
 
-    def __init__(self, reader: asyncio.StreamReader, out: BinaryIO):
-        self._reader = reader
+    def __init__(self, requests: BinaryIO, out: BinaryIO):
+        self._requests = requests
         self._out = out
         #: Each imported dataset, by its DatasetRef.
         self._datasets: dict[str, LoadedDataset] = {}
 
-    async def serve(self) -> None:
+    def serve(self) -> None:
         self._send({"protocol": wire.PROTOCOL_VERSION})
-        tasks: set[asyncio.Task[None]] = set()
-        while line := await self._reader.readline():
-            task = asyncio.create_task(self._respond(line))
-            tasks.add(task)
-            task.add_done_callback(tasks.discard)
-        if tasks:
-            await asyncio.gather(*tasks, return_exceptions=True)
+        for line in self._requests:
+            self._respond(line)
 
     def _send(self, message: wire.Ready | wire.Response) -> None:
-        # A blocking write with no await, so concurrent responses can't interleave.
         self._out.write(json.dumps(message, default=str).encode() + b"\n")
         self._out.flush()
 
-    async def _respond(self, line: bytes) -> None:
+    def _respond(self, line: bytes) -> None:
         try:
             request = json.loads(line)
         except json.JSONDecodeError:
             return
         request_id = request.get("id")
         try:
-            result = await self._dispatch(request.get("method", ""), request.get("params") or {})
+            result = self._dispatch(request.get("method", ""), request.get("params") or {})
             self._send({"id": request_id, "result": result})
         except Exception as exc:
             error: wire.Error = {"message": f"{type(exc).__name__}: {exc}", "traceback": traceback.format_exc()}
             self._send({"id": request_id, "error": error})
 
-    async def _dispatch(self, method: str, params: Any) -> Any:
-        # params is the request's JSON, unchecked: each method trusts the CLI to
-        # send its protocol type.
+    def _dispatch(self, method: str, params: Any) -> Any:
         match method:
             case "credentials.check":
-                return await _check_credentials(params["credentials"])
+                return _check_credentials(params["credentials"])
             case "credentials.login":
-                return await _log_in(params["credential"])
+                return _log_in(params["credential"])
         dataset = self._load(params["dataset"])
         match method:
             case "discover":
@@ -90,16 +80,16 @@ class Worker:
             case "args.validate":
                 return dataset.validate_args(params.get("judges") or [])
             case "seed.setup":
-                return await dataset.seed_setup(params["seed"])
+                return dataset.seed_setup(params["seed"])
             case "seed.teardown":
-                return await dataset.seed_teardown(params["seed"], params.get("handle") or {})
+                return dataset.seed_teardown(params["seed"], params.get("handle") or {})
             case "case.run":
-                return await dataset.run_case(params)
+                return dataset.run_case(params)
             case "online.execute":
-                return await dataset.collect_cases(params)
+                return dataset.collect_cases(params)
             case "case.judge" | "online.judge":
                 # online.judge's params are a subset of case.judge's.
-                return await dataset.judge(params)
+                return dataset.judge(params)
             case _:
                 raise WorkerError(f"unknown method {method!r}")
 
@@ -230,38 +220,38 @@ class LoadedDataset:
             result["judge_credentials"] = judge_credentials
         return result
 
-    async def seed_setup(self, sent: wire.Seed) -> wire.SeedSetupResult:
+    def seed_setup(self, sent: wire.Seed) -> wire.SeedSetupResult:
         """Set the seed up, or load it from its own cache if it's cached."""
         key = sent["key"]
         seed = self.seed(sent["name"], key)
         cached = sent.get("cache", True)
-        if cached and (handle := await _load_cached(seed, key)) is not None:
+        if cached and (handle := _load_cached(seed, key)) is not None:
             return {"handle": handle, "from_cache": True}
-        handle = await _set_up(seed)
+        handle = _set_up(seed)
         if cached:
             try:
-                await _call(seed.save_cached, key, handle)
+                _call(seed.save_cached, key, handle)
             except Exception as exc:
                 _warn(f"saving {seed.name} to its cache", exc)
         return {"handle": handle}
 
-    async def seed_teardown(self, sent: wire.Seed, handle: dict[str, Any]) -> dict[str, Any]:
+    def seed_teardown(self, sent: wire.Seed, handle: dict[str, Any]) -> dict[str, Any]:
         seed = self.seed(sent["name"], sent["key"], cleanup=True)
         # Forgotten first, so the cache never points at a fixture that's gone.
         # If forgetting fails, the fixture stays.
         if sent.get("cache", True):
-            await _call(seed.delete_cached, sent["key"])
-        await _clean_up(seed, handle)
+            _call(seed.delete_cached, sent["key"])
+        _clean_up(seed, handle)
         return {}
 
-    async def run_case(self, params: wire.CaseRunParams) -> wire.CaseRunResult:
+    def run_case(self, params: wire.CaseRunParams) -> wire.CaseRunResult:
         case = self.case(params["case"]["name"])
         runner = self.with_args(self.runner, params.get("args") or {})
         seeds = _seed_handles(case, params.get("seeds") or {})
-        output = await _call(runner.run_case, case, seeds=seeds, conversation_id=params["conversation_id"])
+        output = _call(runner.run_case, case, seeds=seeds, conversation_id=params["conversation_id"])
         return {"output": _json_dict(output, f"{type(runner).__name__}.run_case()")}
 
-    async def collect_cases(self, params: wire.OnlineExecuteParams) -> wire.OnlineExecuteResult:
+    def collect_cases(self, params: wire.OnlineExecuteParams) -> wire.OnlineExecuteResult:
         sent = params["window"]
         window = Window(
             since=datetime.fromisoformat(sent["since"]),
@@ -271,7 +261,7 @@ class LoadedDataset:
         )
         runner = self.with_args(self.runner, params.get("args") or {})
         what = f"{type(runner).__name__}.collect_cases()"
-        cases = await _call(runner.collect_cases, window)
+        cases = _call(runner.collect_cases, window)
         out: list[wire.Case] = []
         for case in cases:
             if len(out) >= window.limit:
@@ -285,7 +275,7 @@ class LoadedDataset:
             out.append(collected)
         return {"cases": out}
 
-    async def judge(self, params: wire.CaseJudgeParams) -> wire.CaseJudgeResult:
+    def judge(self, params: wire.CaseJudgeParams) -> wire.CaseJudgeResult:
         """Score the case with the judges named in params, or else its own.
         Without the trace eac saved, the judges fetch it, and it's returned for
         eac to save."""
@@ -311,22 +301,22 @@ class LoadedDataset:
                 started_at=_time(params.get("started_at")),
                 ended_at=_time(params.get("ended_at")),
             )
-            if (fetched := await _fetch_trace(judges, run)) is not None:
+            if (fetched := _fetch_trace(judges, run)) is not None:
                 agent_trace = result["trace"] = fetched.trace
                 if fetched.metrics is not None:
                     result["trace_metrics"] = _wire_metrics(fetched.metrics)
 
         seeds = _seed_handles(case, params.get("seeds") or {})
-        scores = [await _score(judge, case, seeds, agent_trace) for _, judge in judges]
+        scores = [_score(judge, case, seeds, agent_trace) for _, judge in judges]
         result["scores"] = [score for score in scores if score is not None]
         return result
 
 
-async def _score(judge: Judge, case: Case, seeds: dict[str, dict[str, Any]], agent_trace: Any) -> wire.Score | None:
+def _score(judge: Judge, case: Case, seeds: dict[str, dict[str, Any]], agent_trace: Any) -> wire.Score | None:
     """The judge's score, or None if it doesn't apply. A judge that raises
     scores 0."""
     try:
-        score = await _call(judge.judge, case, seeds=seeds, agent_trace=agent_trace)
+        score = _call(judge.judge, case, seeds=seeds, agent_trace=agent_trace)
         if score is None:
             return None
         if not isinstance(score, Score):
@@ -350,7 +340,7 @@ def _wire_metrics(metrics: LLMMetrics) -> wire.Metrics:
     return cast("wire.Metrics", dataclasses.asdict(metrics))
 
 
-async def _fetch_trace(judges: Sequence[tuple[str, Judge]], run: AgentRun) -> AgentTrace | None:
+def _fetch_trace(judges: Sequence[tuple[str, Judge]], run: AgentRun) -> AgentTrace | None:
     """The first trace the judges' get_agent_trace() finds, asking each
     class's implementation once. A judge that fails to fetch only warns."""
     asked = set()
@@ -361,7 +351,7 @@ async def _fetch_trace(judges: Sequence[tuple[str, Judge]], run: AgentRun) -> Ag
         asked.add(get)
         what = f"{type(judge).__name__}.get_agent_trace()"
         try:
-            found = await _call(judge.get_agent_trace, run)
+            found = _call(judge.get_agent_trace, run)
         except Exception as exc:
             _warn(f"fetching the trace of {run.case} for {name}", exc)
             continue
@@ -469,22 +459,22 @@ def _protocol_seed(case: Case, seed: Seed) -> wire.Seed:
     return out
 
 
-async def _load_cached(seed: Seed, key: str) -> dict[str, Any] | None:
+def _load_cached(seed: Seed, key: str) -> dict[str, Any] | None:
     """The handle the seed's own cache has, or None. A cache that fails only
     warns, so the seed is set up instead."""
     try:
-        handle = await _call(seed.load_cached, key)
+        handle = _call(seed.load_cached, key)
     except Exception as exc:
         _warn(f"loading {seed.name} from its cache", exc)
         return None
     return None if handle is None else _json_dict(handle, f"{type(seed).__name__}.load_cached()")
 
 
-async def _set_up(seed: Seed) -> dict[str, Any]:
+def _set_up(seed: Seed) -> dict[str, Any]:
     """Set up the seed, then its children. A seed with children gets the
     handle {"handle": its own, "children": {name: child's handle}}. If a child
     fails, what was already set up is cleaned up before raising."""
-    handle = _json_dict(await _call(seed.setup), f"{type(seed).__name__}.setup()")
+    handle = _json_dict(_call(seed.setup), f"{type(seed).__name__}.setup()")
     if not seed.children:
         return handle
 
@@ -493,17 +483,17 @@ async def _set_up(seed: Seed) -> dict[str, Any]:
         shared = seed.share(handle)
         for child in seed.children:
             child.parent = shared
-            tree["children"][child.name] = await _set_up(child)
+            tree["children"][child.name] = _set_up(child)
     except BaseException:
         try:
-            await _clean_up(seed, tree)
+            _clean_up(seed, tree)
         except Exception as exc:
             _warn(f"cleaning up {seed.name} after its setup failed", exc)
         raise
     return tree
 
 
-async def _clean_up(seed: Seed, handle: dict[str, Any]) -> None:
+def _clean_up(seed: Seed, handle: dict[str, Any]) -> None:
     """Clean up the seed's children in reverse order, then the seed."""
     if seed.children:
         tree, handle = handle, handle["handle"]
@@ -518,8 +508,8 @@ async def _clean_up(seed: Seed, handle: dict[str, Any]) -> None:
             for child in reversed(seed.children):
                 if child.name in children:
                     child.parent = shared
-                    await _clean_up(child, children[child.name])
-    await _call(seed.cleanup, handle)
+                    _clean_up(child, children[child.name])
+    _call(seed.cleanup, handle)
 
 
 def _seed_handles(case: Case, handles: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
@@ -645,23 +635,25 @@ def _credential(sent: wire.Credential) -> Credential:
         raise WorkerError(f"can't build {sent['path']}: {exc}") from None
 
 
-async def _check_credentials(sent: list[wire.Credential]) -> wire.CredentialsCheckResult:
-    """Check every credential at once. One that fails to check isn't set up."""
+def _check_credentials(sent: list[wire.Credential]) -> wire.CredentialsCheckResult:
+    """Check every credential at once, each in a thread, since checks wait on
+    things like HTTP calls. One that fails to check isn't set up."""
     env = dict(os.environ)
 
-    async def check(credential: wire.Credential) -> bool:
+    def check(credential: wire.Credential) -> bool:
         try:
-            return bool(await _call(_credential(credential).is_authenticated, env))
+            return bool(_call(_credential(credential).is_authenticated, env))
         except Exception as exc:
             _warn(f"checking {credential['name']}", exc)
             return False
 
-    return {"authenticated": list(await asyncio.gather(*(check(c) for c in sent)))}
+    with ThreadPoolExecutor() as pool:
+        return {"authenticated": list(pool.map(check, sent))}
 
 
-async def _log_in(sent: wire.Credential) -> wire.CredentialsLoginResult:
+def _log_in(sent: wire.Credential) -> wire.CredentialsLoginResult:
     credential = _credential(sent)
-    env = await _call(credential.authenticate) or {}
+    env = _call(credential.authenticate) or {}
     if not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
         raise WorkerError(f"{type(credential).__qualname__}.authenticate() must return a dict of strings")
     return {"env": env}
@@ -670,14 +662,11 @@ async def _log_in(sent: wire.Credential) -> wire.CredentialsLoginResult:
 # Helpers.
 
 
-async def _call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
-    """Run user code in a thread, so it can block without holding up the
-    worker's other requests."""
-    # An async def would return a coroutine that never runs, silently skipping
-    # cleanups and passing credential checks.
+def _call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
+    """Call user code, which must be a def."""
     if inspect.iscoroutinefunction(fn):
         raise WorkerError(f"{fn.__qualname__} must be a def, not an async def")
-    return await asyncio.to_thread(fn, *args, **kwargs)
+    return fn(*args, **kwargs)
 
 
 def _json_dict(value: Any, what: str) -> dict[str, Any]:
@@ -709,14 +698,10 @@ def _warn(doing: str, exc: Exception) -> None:
     print(f"{doing}: {type(exc).__name__}: {exc}", file=sys.stderr)
 
 
-async def run() -> None:
+def run() -> None:
     """Serve the CLI on fd 3 and fd 4 until it closes fd 3."""
-    reader = asyncio.StreamReader(limit=STREAM_LIMIT)
-    loop = asyncio.get_running_loop()
-    requests = os.fdopen(REQUEST_FD, "rb", buffering=0)
-    await loop.connect_read_pipe(lambda: asyncio.StreamReaderProtocol(reader), requests)
-    with os.fdopen(RESPONSE_FD, "wb") as out:
-        await Worker(reader, out).serve()
+    with os.fdopen(REQUEST_FD, "rb") as requests, os.fdopen(RESPONSE_FD, "wb") as out:
+        Worker(requests, out).serve()
 
 
 def main() -> None:
@@ -724,7 +709,7 @@ def main() -> None:
         print("eac.worker must be started by the eac CLI", file=sys.stderr)
         raise SystemExit(2)
     try:
-        asyncio.run(run())
+        run()
     except KeyboardInterrupt:
         pass
 

@@ -60,7 +60,9 @@ Prefer keeping cases in data files? `from_jsonl("cases/*.jsonl", judges=[...])` 
 <CodeFile filename="evals/triage/runners/offline.py" source="examples/sentry-assistant-python/evals/triage/runners/offline.py">
 
 ```python
-from eac import OfflineRunner
+from typing import Any
+
+from eac import Case, OfflineRunner
 
 from agent import DEFAULT_MODEL, triage
 
@@ -68,7 +70,7 @@ from agent import DEFAULT_MODEL, triage
 class OfflineTriageRunner(OfflineRunner):
     credentials = [OpenRouterKey(), SentryLogin()]
 
-    def run_case(self, case, *, seeds, conversation_id):
+    def run_case(self, case: Case, *, seeds: dict[str, dict[str, Any]], conversation_id: str) -> dict[str, Any]:
         alert = case.input["alert"].format(release=seeds["incident"]["release"])
         model = self.args.get("model", DEFAULT_MODEL)
         return triage(alert, conversation_id=conversation_id, model=model)

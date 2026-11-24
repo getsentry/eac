@@ -19,4 +19,4 @@ class OnlineRunner(Runner):
     def collect_cases(self, window: Window) -> Iterable[Case]:
         """Return at most `window.limit` production runs from the window, each
         as a Case with its `output`, and its `conversation_id` for
-        get_agent_trace(). May be async."""
+        get_agent_trace()."""

@@ -1,4 +1,4 @@
-from eac import Case, OnlineRunner
+from eac import Case, OnlineRunner, Window
 
 from traces import recent_conversations
 
@@ -6,7 +6,7 @@ from traces import recent_conversations
 class OnlineTriageRunner(OnlineRunner):
     """Collects the conversations agent.py saved as production traffic."""
 
-    def collect_cases(self, window):
+    def collect_cases(self, window: Window) -> list[Case]:
         conversations = recent_conversations(window.since, window.until)
         sampled = [c for c in conversations if window.samples(c["conversation_id"])]
         

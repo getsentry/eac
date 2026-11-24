@@ -1,4 +1,6 @@
-from eac import Judge, Score
+from typing import Any
+
+from eac import Case, Judge, Score
 
 
 class FoundIssueJudge(Judge):
@@ -7,7 +9,7 @@ class FoundIssueJudge(Judge):
 
     name = "found_issue"
 
-    def judge(self, case, *, seeds, agent_trace=None):
+    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
         error = case.expected_output["error"]
         
         expected = seeds["incident"]["issues"][error] if error else None

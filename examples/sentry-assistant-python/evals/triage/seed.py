@@ -1,5 +1,6 @@
 import secrets
 import time
+from typing import Any
 
 import sentry_sdk
 from eac import Seed
@@ -23,7 +24,7 @@ class Incident(Seed):
     name = "incident"
     credentials = [SentryLogin()]
 
-    def setup(self):
+    def setup(self) -> dict[str, Any]:
         release = f"shop@1.4.{secrets.token_hex(3)}"
         dsn = cli("dsn", "list", PROJECT)["data"][0]["dsn"]
         sentry_sdk.init(dsn=dsn, release=release, default_integrations=False)
@@ -43,7 +44,7 @@ class Incident(Seed):
             "issues": {error: self.wait_for_issue(release, error) for error in REQUESTS},
         }
 
-    def wait_for_issue(self, release, error):
+    def wait_for_issue(self, release: str, error: str) -> str:
         """The short ID of the issue `error` created, once Sentry has it."""
         for _ in range(60):
             issues = cli("issue", "list", PROJECT, "--query", f"release:{release} eac_error:{error}")["data"]
@@ -52,6 +53,6 @@ class Incident(Seed):
             time.sleep(2)
         raise TimeoutError(f"the {error} issue didn't show up in Sentry within 2 minutes")
 
-    def cleanup(self, handle):
+    def cleanup(self, handle: dict[str, Any]) -> None:
         for short_id in handle["issues"].values():
             cli("issue", "resolve", f"{ORG}/{short_id}")

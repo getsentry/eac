@@ -1,4 +1,5 @@
 import getpass
+from collections.abc import Mapping
 
 from eac import Credential
 
@@ -8,13 +9,9 @@ class OpenRouterKey(Credential):
 
     name = "openrouter"
 
-    def is_authenticated(self, env):
+    def is_authenticated(self, env: Mapping[str, str]) -> bool:
         return bool(env.get("OPENROUTER_API_KEY"))
 
-    def authenticate(self):
+    def authenticate(self) -> dict[str, str]:
         print("Create a key at https://openrouter.ai/settings/keys")
         return {"OPENROUTER_API_KEY": getpass.getpass("OpenRouter API key: ").strip()}
-
-    @property
-    def setup_instructions(self):
-        return "Set OPENROUTER_API_KEY. Get a key at https://openrouter.ai/settings/keys."

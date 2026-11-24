@@ -1,4 +1,6 @@
-from eac import Judge, Score
+from typing import Any
+
+from eac import Case, Judge, Score
 
 
 class FoundCauseJudge(Judge):
@@ -6,7 +8,7 @@ class FoundCauseJudge(Judge):
 
     name = "found_cause"
 
-    def judge(self, case, *, seeds, agent_trace=None):
+    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
         expected = case.expected_output["function"]
         actual = case.output.get("function")
         

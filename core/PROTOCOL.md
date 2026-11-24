@@ -84,7 +84,6 @@ These types show up in the params and results of many methods:
 // same credential.
 {"path": "evals.auth:GitHub", "fields": {"repo": "getsentry/sentry"},
  "name": "github",                           // for status lines and prompts
- "setup_instructions": "Set GITHUB_TOKEN...",  // optional: shown when it isn't set up
  "manual": false}                            // true: it can only be set up by hand, so eac doesn't offer to log in
 
 // DatasetRef: where a dataset's code is. References are "module.path:attr"

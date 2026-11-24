@@ -18,7 +18,7 @@ class Incident(Seed):
     name = "incident"
     credentials = [SentryLogin()]
 
-    def setup(self):
+    def setup(self) -> dict[str, Any]:
         release = f"shop@1.4.{secrets.token_hex(3)}"
         dsn = cli("dsn", "list", PROJECT)["data"][0]["dsn"]
         sentry_sdk.init(dsn=dsn, release=release, default_integrations=False)
@@ -37,7 +37,7 @@ class Incident(Seed):
             "issues": {error: self.wait_for_issue(release, error) for error in REQUESTS},
         }
 
-    def cleanup(self, handle):
+    def cleanup(self, handle: dict[str, Any]) -> None:
         for short_id in handle["issues"].values():
             cli("issue", "resolve", f"{ORG}/{short_id}")
 ```
@@ -61,7 +61,7 @@ If instances of a seed differ by their constructor arguments, add those to the k
 <LanguageCode>
 
 ```python
-def key(self):
+def key(self) -> str:
     return stable_hash([super().key(), self.slug])
 ```
 
@@ -77,13 +77,13 @@ The cache lives on your machine by default. To share fixtures across CI jobs, st
 
 ```python
 class SharedSeed(Seed):
-    def load_cached(self, key):
+    def load_cached(self, key: str) -> dict[str, Any] | None:
         return bucket.get(f"seeds/{self.name}/{key}")
 
-    def save_cached(self, key, handle):
+    def save_cached(self, key: str, handle: dict[str, Any]) -> None:
         bucket.put(f"seeds/{self.name}/{key}", handle)
 
-    def delete_cached(self, key):
+    def delete_cached(self, key: str) -> None:
         bucket.delete(f"seeds/{self.name}/{key}")
 ```
 

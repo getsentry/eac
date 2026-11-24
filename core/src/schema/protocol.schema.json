@@ -265,7 +265,7 @@
           "type": "object"
         },
         "manual": {
-          "description": "Can only be set up by hand, so eac shows the instructions instead of offering to log in.",
+          "description": "Can only be set up by hand, so eac doesn't offer to log in.",
           "type": "boolean"
         },
         "name": {
@@ -274,10 +274,6 @@
         },
         "path": {
           "description": "The credential's class, as a code reference.",
-          "type": "string"
-        },
-        "setup_instructions": {
-          "description": "How to set it up by hand, shown when it isn't set up.",
           "type": "string"
         }
       },

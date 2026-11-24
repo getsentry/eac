@@ -20,3 +20,9 @@ path = "eac/_version.py"
 
 [tool.hatch.build.targets.wheel]
 packages = ["eac"]
+
+# `make typecheck` at the repo root.
+[tool.mypy]
+files = ["eac"]
+python_version = "3.11"
+strict = true

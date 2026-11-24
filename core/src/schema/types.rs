@@ -82,11 +82,7 @@ pub struct Credential {
     pub fields: Object,
     /// Shown in status lines and prompts, like "github".
     pub name: String,
-    /// How to set it up by hand, shown when it isn't set up.
-    #[serde(default, deserialize_with = "nullable", skip_serializing_if = "String::is_empty")]
-    pub setup_instructions: String,
-    /// Can only be set up by hand, so eac shows the instructions instead of
-    /// offering to log in.
+    /// Can only be set up by hand, so eac doesn't offer to log in.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub manual: bool,
 }

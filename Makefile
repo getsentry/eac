@@ -1,10 +1,11 @@
 CARGO ?= cargo
 PYTHON ?= python3
 PNPM ?= pnpm
+MYPY ?= uvx mypy==2.4.1
 MANIFEST := core/Cargo.toml
 
 .DEFAULT_GOAL := help
-.PHONY: help build install test lint fmt generate generate-check version version-check docs
+.PHONY: help build install test lint fmt typecheck generate generate-check version version-check docs
 
 help: ## list the targets
 	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "  %-15s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
@@ -24,6 +25,9 @@ lint: ## check formatting and run clippy on the CLI and its tests, failing on an
 
 fmt: ## format the CLI's code
 	$(CARGO) fmt --manifest-path $(MANIFEST)
+
+typecheck: ## type-check the Python SDK with mypy --strict
+	cd sdks/python && $(MYPY)
 
 generate: ## regenerate the protocol's and results' JSON Schemas and the Python SDK's protocol.py
 	$(PYTHON) scripts/generate.py

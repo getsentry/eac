@@ -37,6 +37,19 @@ jobs:
       - name: Lint
         run: make lint
 
+  typecheck:
+    name: make typecheck
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
+
+      # The SDK ships its types (eac/py.typed), so they must be right.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
+      - name: Type-check the Python SDK
+        run: make typecheck
+
   generate:
     name: make generate-check
     runs-on: ubuntu-latest

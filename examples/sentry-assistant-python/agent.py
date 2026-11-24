@@ -7,7 +7,6 @@ Every conversation is saved to .traces/ (see traces.py).
     uv run --env-file .env python agent.py "Checkout is failing since shop@1.4.0"
 """
 
-import asyncio
 import json
 import os
 import sys
@@ -39,7 +38,7 @@ of the function your fix changes, or null>", "root_cause": "<a sentence or two>"
 "fix": "<the change to make>"}"""
 
 
-async def triage(alert, *, conversation_id, model=DEFAULT_MODEL):
+def triage(alert, *, conversation_id, model=DEFAULT_MODEL):
     """Investigate `alert` and return the agent's answer, saving the conversation."""
     log(conversation_id, f"{model}: {alert}")
     
@@ -58,9 +57,9 @@ async def triage(alert, *, conversation_id, model=DEFAULT_MODEL):
     }
     started_at = datetime.now(UTC)
 
-    async with client() as openrouter:
+    with client() as openrouter:
         for _ in range(MAX_TURNS):
-            result = await openrouter.chat.send_async(
+            result = openrouter.chat.send(
                 model=model,
                 messages=messages,
                 tools=TOOLS,
@@ -243,5 +242,5 @@ def log(conversation_id, message):
 
 
 if __name__ == "__main__":
-    answer = asyncio.run(triage(" ".join(sys.argv[1:]), conversation_id=str(uuid.uuid4())))
+    answer = triage(" ".join(sys.argv[1:]), conversation_id=str(uuid.uuid4()))
     print(json.dumps(answer, indent=2))

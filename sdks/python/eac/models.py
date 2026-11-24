@@ -13,10 +13,6 @@ if TYPE_CHECKING:
     from eac.judge import Judge
     from eac.seed import Seed
 
-#: What a seed's setup() returned: plain JSON, like ids and URLs.
-Handle = dict[str, Any]
-
-
 @dataclass(frozen=True)
 class LLMMetrics:
     input_tokens: float = 0

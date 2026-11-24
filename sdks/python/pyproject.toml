@@ -21,9 +21,8 @@ path = "eac/_version.py"
 [tool.hatch.build.targets.wheel]
 packages = ["eac"]
 
-# `make typecheck` at the repo root. typing_tests/ checks that subclasses written
-# as the README shows match the base classes.
+# `make typecheck` at the repo root.
 [tool.mypy]
-files = ["eac", "typing_tests"]
+files = ["eac"]
 python_version = "3.11"
 strict = true

@@ -218,13 +218,9 @@ fn confirm(question: &str) -> Result<bool> {
     Ok(answer.is_empty() || answer == "y" || answer == "yes")
 }
 
-/// A credential that isn't set up, with how to set it up by hand.
+/// A credential that isn't set up, and why.
 fn failure(c: &Credential, why: &str) -> String {
-    let mut failure = format!("  {}: {why}", c.name);
-    if !c.setup_instructions.is_empty() {
-        failure += &format!("\n    {}", c.setup_instructions);
-    }
-    failure
+    format!("  {}: {why}", c.name)
 }
 
 /// Why logging in failed. An SDK's error leaves out its traceback, since

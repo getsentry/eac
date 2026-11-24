@@ -551,8 +551,6 @@ def _credentials(credentials: Iterable[Credential]) -> list[wire.Credential]:
         sent: wire.Credential = {"path": _class_ref(cls), "name": name}
         if fields:
             sent["fields"] = fields
-        if credential.setup_instructions:
-            sent["setup_instructions"] = credential.setup_instructions
         if cls.authenticate is Credential.authenticate:
             sent["manual"] = True
         out.setdefault(json.dumps([sent["path"], fields], sort_keys=True), sent)

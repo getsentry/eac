@@ -72,7 +72,6 @@ def needs(part):
             "path": "fixture:Token",
             "fields": {"var": var},
             "name": var.lower(),
-            "setup_instructions": f"Set {var}.",
             "manual": var.endswith("MANUAL"),
         }
         for var in names

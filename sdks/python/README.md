@@ -358,10 +358,6 @@ class GitHub(Credential):
         subprocess.run(["gh", "auth", "login"], check=True)
         token = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True).stdout.strip()
         return {"GITHUB_TOKEN": token}     # saved for later commands
-
-    @property
-    def setup_instructions(self) -> str:
-        return f"Set GITHUB_TOKEN in .env to a token that can read {self.repo}."
 ```
 
 Declare credentials on whatever needs them:
@@ -381,9 +377,10 @@ and arguments are the same. On a terminal, eac offers to log in to the ones that
 aren't set up. `authenticate()` runs on the terminal, so it can prompt or run
 a login command. Once the credential checks out, eac saves the variables it
 returned in `.eac/credentials/saved.json`, never your `.env`, and later
-commands use them ahead of `.env` and your shell. A credential without
-`authenticate()` can only be set up by hand, so eac shows its
-`setup_instructions` instead. CI, where `$CI` is set, skips the checks.
+commands use them ahead of `.env` and your shell. If `authenticate()` raises,
+eac shows the error, so say what to do by hand in it. A credential without
+`authenticate()` can only be set up by hand, so eac doesn't offer to log in.
+CI, where `$CI` is set, skips the checks.
 
 eac rebuilds credentials in other processes from their class and
 arguments, so build them with plain values like strings.

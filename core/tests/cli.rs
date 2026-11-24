@@ -724,10 +724,7 @@ fn every_dataset_needs_its_own_name() {
 fn credentials_are_checked_before_the_phases_that_need_them() {
     let p = Project::new(&base());
     p.write("needs.json", r#"{"seed": ["TOKEN_A"], "runner": ["TOKEN_B"]}"#);
-    p.eac(&["offline", "run"])
-        .code(2)
-        .says("✗ token_a")
-        .says("token_a: missing or invalid\n    Set TOKEN_A.");
+    p.eac(&["offline", "run"]).code(2).says("✗ token_a").says("token_a: missing or invalid");
     assert!(p.runs().is_empty(), "nothing is set up");
     // Both seeds need TOKEN_A, which is checked once.
     let checks = p.events("credentials_check");
@@ -789,7 +786,7 @@ fn logins_on_a_terminal_are_saved_for_later_commands() {
 }
 
 #[test]
-fn a_failed_login_says_how_to_set_up_by_hand() {
+fn a_failed_login_says_why() {
     let p = Project::new(&base());
     p.write("needs.json", r#"{"runner": ["TOKEN_REFUSED", "TOKEN_MANUAL"]}"#);
     let args = ["offline", "run", "--split", "smoke"];
@@ -801,8 +798,8 @@ fn a_failed_login_says_how_to_set_up_by_hand() {
 
     p.eac_on_terminal(&[], &args, &["y"])
         .code(2)
-        .says("token_refused: RuntimeError: the login was refused\n    Set TOKEN_REFUSED.")
-        .says("token_manual: missing or invalid\n    Set TOKEN_MANUAL.");
+        .says("token_refused: RuntimeError: the login was refused")
+        .says("token_manual: missing or invalid");
     // A credential that can only be set up by hand isn't logged in to.
     let logins = p.events("credentials_login");
     assert_eq!(names(&logins, "name"), ["token_refused"]);

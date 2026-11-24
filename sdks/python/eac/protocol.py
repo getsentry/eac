@@ -111,15 +111,12 @@ class Credential(TypedDict):
 
     #: The arguments its class is built with.
     fields: NotRequired[dict[str, Any]]
-    #: Can only be set up by hand, so eac shows the instructions instead of offering to
-    #: log in.
+    #: Can only be set up by hand, so eac doesn't offer to log in.
     manual: NotRequired[bool]
     #: Shown in status lines and prompts, like "github".
     name: str
     #: The credential's class, as a code reference.
     path: str
-    #: How to set it up by hand, shown when it isn't set up.
-    setup_instructions: NotRequired[str]
 
 
 class CredentialsCheckParams(TypedDict):

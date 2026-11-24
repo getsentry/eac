@@ -15,7 +15,3 @@ class OpenRouterKey(Credential):
     def authenticate(self) -> dict[str, str]:
         print("Create a key at https://openrouter.ai/settings/keys")
         return {"OPENROUTER_API_KEY": getpass.getpass("OpenRouter API key: ").strip()}
-
-    @property
-    def setup_instructions(self) -> str:
-        return "Set OPENROUTER_API_KEY. Get a key at https://openrouter.ai/settings/keys."

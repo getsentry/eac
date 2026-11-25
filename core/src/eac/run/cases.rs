@@ -37,7 +37,7 @@ pub struct Output {
     #[serde(default, skip_serializing_if = "is_empty")]
     pub input: Option<Object>,
     #[serde(default)]
-    pub output: Option<Object>,
+    pub run_results: Option<Object>,
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "String::is_empty")]
     pub error: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -62,24 +62,23 @@ pub struct TraceFile {
     pub metrics: Option<Metrics>,
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+/// A judged case, for the summary.
+#[derive(Clone, Debug)]
 pub struct Scored {
     pub dataset: String,
     pub case: String,
     pub status: Status,
-    #[serde(default, deserialize_with = "nullable")]
-    pub scores: Vec<Score>,
-    #[serde(default, deserialize_with = "nullable", skip_serializing_if = "String::is_empty")]
+    pub judge_results: Vec<Score>,
     pub error: String,
-    #[serde(default)]
     pub duration_seconds: f64,
 }
 
-/// An error always wins. A case with no non-null score is skipped, otherwise
-/// every non-null score must be 1.0 to pass.
-pub fn status_for(scores: &[Score], exec_err: &str) -> Status {
-    let scores: Vec<f64> = scores.iter().filter_map(|s| s.score).collect();
-    if !exec_err.is_empty() {
+/// An error, the runner's or a judge's, always wins. A case with no non-null
+/// score is skipped, otherwise every non-null score must be 1.0 to pass.
+pub fn status_for(judge_results: &[Score], exec_err: &str) -> Status {
+    let errored = judge_results.iter().any(|s| s.error.is_some());
+    let scores: Vec<f64> = judge_results.iter().filter_map(|s| s.score).collect();
+    if !exec_err.is_empty() || errored {
         Status::Error
     } else if scores.is_empty() {
         Status::Skipped
@@ -107,5 +106,7 @@ mod tests {
         assert_eq!(status_for(&[], ""), Status::Skipped);
         assert_eq!(status_for(&[], "boom"), Status::Error);
         assert_eq!(status_for(&[score(Some(1.0))], "boom"), Status::Error);
+        let raised = Score { error: Some("TimeoutError".into()), ..score(None) };
+        assert_eq!(status_for(&[score(Some(1.0)), raised], ""), Status::Error);
     }
 }

@@ -26,7 +26,7 @@ online:
 
 </LanguageCode>
 
-The runner's `collect_cases` returns what happened in a time window, as cases with their `output` already filled in. In [the Sentry triage example](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python), the agent saves each conversation to a local folder, standing in for production traces:
+The runner's `collect_cases` returns what happened in a time window, as cases with their `run_results` already filled in. In [the Sentry triage example](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python), the agent saves each conversation to a local folder, standing in for production traces:
 
 <LanguageCode>
 
@@ -47,7 +47,7 @@ class OnlineTriageRunner(OnlineRunner):
                 Case(
                     name=c["conversation_id"],
                     input={"alert": c["alert"]},
-                    output=c["answer"],
+                    run_results=c["answer"],
                     conversation_id=c["conversation_id"],  # lets judges fetch the agent trace
                 )
             )

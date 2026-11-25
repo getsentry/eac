@@ -15,14 +15,13 @@ use crate::schema::{schema_settings, Case, Metrics, Object, Score, Window};
 
 /// The results format's version. Bump it on any change a reader could trip
 /// over, like a removed or renamed field or a new status.
-pub const RESULTS_VERSION: u32 = 3;
+pub const RESULTS_VERSION: u32 = 1;
 
-/// The results of judging one dataset in one run, saved as
-/// results/<dataset>.json in the run's directory.
+/// One dataset's results from one run, saved as results/<dataset>.json.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 #[schemars(title = "eac results")]
 pub struct RunResult {
-    /// The version of this format. Changes that could break a reader bump it.
+    /// This format's version, bumped by any change that could break a reader.
     #[schemars(extend("const" = RESULTS_VERSION))]
     pub schema_version: u32,
     pub run_id: String,
@@ -34,7 +33,7 @@ pub struct RunResult {
     pub cases: Vec<CaseResult>,
     /// How long judging the dataset took.
     pub duration_seconds: f64,
-    /// The dataset.yml's `metadata`, with the run's --meta values over it.
+    /// The dataset.yml's `metadata`, overridden by --meta.
     pub metadata: Object,
     pub source: Source,
 }
@@ -51,7 +50,7 @@ pub enum Args {
 pub struct OfflineArgs {
     /// --args.
     pub runner_args: Object,
-    /// A comparison's judges, replaces each case's defined judges.
+    /// A comparison's judges, used instead of each case's own.
     pub judges: Vec<String>,
     /// --judge-args.
     pub judge_args: Object,
@@ -77,17 +76,15 @@ pub struct CaseResult {
     pub status: Status,
     pub input: Object,
     /// Null if the runner failed.
-    pub output: Option<Object>,
+    pub run_results: Option<Object>,
     pub expected_output: Option<Object>,
-    /// Why the case errored.
     pub error: Option<String>,
-    pub scores: Vec<Score>,
-    /// The case's LLM usage, taken from its agent trace when a judge fetched
-    /// one.
-    pub otel_metrics: Metrics,
-    /// The agent conversation, for looking up its trace.
+    pub judge_results: Vec<Score>,
+    /// The agent's LLM usage on the case.
+    pub llm_metrics: Metrics,
+    /// The agent's conversation ID used for agent trace retrieval.
     pub conversation_id: Option<String>,
-    /// The output's `attributes` object, plus the case's `splits`.
+    /// The run results' `attributes` object, plus the case's `splits`.
     pub attributes: Object,
     /// When the runner started. Null for online runs.
     pub start_time: Option<DateTime<Utc>>,
@@ -106,7 +103,7 @@ pub fn case_result(
 ) -> CaseResult {
     let metrics = trace_metrics.or_else(|| out.metrics.clone()).unwrap_or_default();
     let mut attributes = out
-        .output
+        .run_results
         .as_ref()
         .and_then(|o| o.get("attributes"))
         .and_then(Value::as_object)
@@ -119,11 +116,11 @@ pub fn case_result(
         name: case.name.clone(),
         status: scored.status,
         input: out.input.clone().unwrap_or_default(),
-        output: out.output.clone(),
+        run_results: out.run_results.clone(),
         expected_output: case.expected_output.clone(),
         error: Some(scored.error.clone()).filter(|e| !e.is_empty()),
-        scores: scored.scores.clone(),
-        otel_metrics: metrics,
+        judge_results: scored.judge_results.clone(),
+        llm_metrics: metrics,
         conversation_id: out.conversation_id.clone(),
         attributes,
         start_time: out.started_at,

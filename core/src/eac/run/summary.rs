@@ -1,12 +1,8 @@
-//! summary.json: a judged run's totals, and each judge's mean for online runs.
-
-use chrono::{DateTime, Utc};
-use schemars::JsonSchema;
-use serde::{Deserialize, Serialize};
+//! A judged run's totals, and each judge's mean for online runs, for printing.
 
 use super::cases::{Scored, Status};
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Default)]
 pub struct Summary {
     pub run_id: String,
     pub total: usize,
@@ -14,17 +10,12 @@ pub struct Summary {
     pub failed: usize,
     pub errors: usize,
     /// Cases no judge applied to.
-    #[serde(default)]
     pub skipped: usize,
     pub duration_seconds: f64,
-    pub created_at: DateTime<Utc>,
     /// Online runs report each judge's mean instead of a verdict.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub online: bool,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub judges: Vec<JudgeStat>,
-    /// Every scored case, in judge order, for printing.
-    #[serde(skip)]
+    /// Every scored case, in judge order.
     pub results: Vec<Scored>,
 }
 
@@ -44,12 +35,12 @@ impl Summary {
     /// The mean of every non-null score.
     pub fn mean_score(&self) -> Option<f64> {
         let scores: Vec<f64> =
-            self.results.iter().flat_map(|r| &r.scores).filter_map(|s| s.score).collect();
+            self.results.iter().flat_map(|r| &r.judge_results).filter_map(|s| s.score).collect();
         (!scores.is_empty()).then(|| scores.iter().sum::<f64>() / scores.len() as f64)
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug)]
 pub struct JudgeStat {
     pub name: String,
     pub mean: f64,
@@ -59,7 +50,7 @@ pub struct JudgeStat {
 /// Each judge's mean non-null score, in the order the judges first appear.
 pub fn aggregate(scored: &[Scored]) -> Vec<JudgeStat> {
     let mut stats: Vec<JudgeStat> = Vec::new();
-    for sc in scored.iter().flat_map(|s| &s.scores) {
+    for sc in scored.iter().flat_map(|s| &s.judge_results) {
         let Some(score) = sc.score else { continue };
         let i = match stats.iter().position(|s| s.name == sc.name) {
             Some(i) => i,
@@ -92,7 +83,7 @@ mod tests {
             dataset: "d".into(),
             case: "c".into(),
             status: Status::Passed,
-            scores: values.iter().map(|v| score(*v)).collect(),
+            judge_results: values.iter().map(|v| score(*v)).collect(),
             error: String::new(),
             duration_seconds: 0.0,
         };

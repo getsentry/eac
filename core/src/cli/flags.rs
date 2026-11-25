@@ -11,14 +11,12 @@ use crate::eac::{Config, Discovered, Engine, Selection};
 use crate::report;
 use crate::schema::{Mode, Object};
 
-/// TODO: Rename
 #[derive(Args)]
 pub struct Project {
     #[arg(short = 'C', value_name = "DIR", default_value = ".")]
     pub dir: PathBuf,
 }
 
-/// TODO
 #[derive(Args)]
 pub struct Scope {
     #[command(flatten)]
@@ -40,7 +38,7 @@ pub struct Select {
 /// What a new run records: its runner args and metadata.
 #[derive(Args)]
 pub struct RunFlags {
-    /// JSON args for the runner, checked by the dataset's SDK
+    /// JSON args for the runner, e.g. '{"model": "big"}'
     #[arg(long, value_name = "JSON", value_parser = parse_object)]
     pub args: Option<Object>,
     /// Extra metadata for results (repeatable)

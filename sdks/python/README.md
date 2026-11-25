@@ -96,9 +96,9 @@ CASES = [
 
 - `name` must be unique in the dataset. `--case` picks by it.
 - `input` and `expected_output` are dicts that your runner and judges read.
-- `output` and `conversation_id` are what the system produced. eac sets them
-  to what the runner returned before judging, and an online runner sets them
-  on the cases it collects.
+- `run_results` and `conversation_id` are what the system produced. eac sets
+  them to what the runner returned before judging, and an online runner sets
+  them on the cases it collects.
 - `enabled=False` leaves a case out unless it's picked by name or split.
 - `seeds` lists the fixtures the case needs. See [Seeds](#seeds).
 - `cache=False` sets the case's seeds up fresh and tears them down after the
@@ -110,33 +110,34 @@ files relative to the calling file.
 
 ## Offline runner
 
-The runner calls your system on one case and returns its raw output. Scoring
-is left to the judges.
+The runner calls your system on one case and returns its results. Scoring is
+left to the judges.
 
 ```python
 from eac import Case, OfflineRunner
 
 class ChatRunner(OfflineRunner):
-    def run_case(self, case: Case, *, seeds: dict[str, dict[str, Any]], conversation_id: str) -> dict[str, Any]:
+    def run_case(self, case: Case, *, seed_results: dict[str, dict[str, Any]], conversation_id: str) -> dict[str, Any]:
         model = self.args.get("model", "small")
         reply = my_chatbot(case.input["query"], model=model, tag=conversation_id)
         return {"response": reply}
 ```
 
-- `seeds` maps each of the case's seed names to its handle.
+- `seed_results` maps each of the case's seed names to what its `setup()`
+  returned.
 - Tag your agent's run with `conversation_id`, so a judge's
   `get_agent_trace()` can find the trace.
 - `self.args` is the run's `--args`, as a plain dict. eac doesn't check them,
   so check any you rely on yourself. Each distinct set of args gets its own
   copy of the runner, as in a comparison's arms.
 
-Return plain JSON data. eac writes the output to disk and the judge phase
-reads it back, maybe in another process.
+Return plain JSON data. eac writes the run results to disk and the judge
+phase reads them back, maybe in another process.
 
 ## Judges
 
 A judge scores one case's output from 0 to 1. Judges are your own code: subclass
-`Judge` and read `case.output`.
+`Judge` and read `case.run_results`.
 
 ```python
 from eac import Case, Judge, Score
@@ -144,11 +145,11 @@ from eac import Case, Judge, Score
 class Matches(Judge):
     name = "matches"                       # what its scores are called
 
-    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
         expected = case.expected_output.get("response")
         if expected is None:
             return None                    # doesn't apply, e.g. online
-        if case.output.get("response") == expected:
+        if case.run_results.get("response") == expected:
             return Score.passed(self.name)
         return Score.failed(self.name, "wrong reply")
 
@@ -158,21 +159,22 @@ class CalledTool(Judge):
     def __init__(self, tool: str):
         self.tool = tool
 
-    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
-        ok = self.tool in (case.output.get("tool_calls") or [])
+    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+        ok = self.tool in (case.run_results.get("tool_calls") or [])
         return Score(name=self.name, score=1.0 if ok else 0.0)
 ```
 
-- `seeds` maps each of the case's seed names to its handle.
+- `seed_results` maps each of the case's seed names to what its `setup()`
+  returned.
 - `agent_trace` is the case's agent trace, from a judge's
   `get_agent_trace()`, or `None`.
 - Return `None` when the judge doesn't apply to the case.
 - A score of `None` is recorded but doesn't count toward pass or fail.
 
 A case passes when every score is 1 and fails when any is lower. It's skipped
-when it has no scores, which counts as neither, and errors when the runner
-raised, in which case it isn't judged. A judge that raises scores 0, with an
-explanation starting "judge error".
+when it has no scores, which counts as neither, and errors when the runner or a
+judge raised. A case whose runner raised isn't judged. A judge that raises
+gets its error in place of a score.
 
 For settings that change per run, like a rubric, pass
 `--judge-args '{"called_tool": {...}}'`, keyed by the judge's name. The judge
@@ -203,7 +205,7 @@ class SentryJudge(Judge):
 class UsedTheRightTool(SentryJudge):
     name = "used_the_right_tool"
 
-    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
         ...
 ```
 
@@ -229,7 +231,6 @@ class Project(Seed):
     name = "project"                       # how runners and judges look it up
 
     def __init__(self, slug: str = "demo"):
-        super().__init__()
         self.slug = slug
 
     def key(self) -> str:
@@ -239,23 +240,18 @@ class Project(Seed):
         project = create_project(self.slug)
         return {"id": project.id, "slug": self.slug}
 
-    def cleanup(self, handle: dict[str, Any]) -> None:
-        delete_project(handle["id"])
+    def cleanup(self, seed_results: dict[str, Any]) -> None:
+        delete_project(seed_results["id"])
 ```
 
-- `setup()` returns a handle: plain JSON, like ids and URLs, never live
-  clients.
+- `setup()` returns the seed's results: plain JSON, like ids and URLs, never
+  live clients.
 - `key()` decides sharing. Cases whose seeds have the same key share one
   setup. The default hashes the seed's module source, so editing the seed
-  sets it up again. Override it when instances differ, as above, and add
-  `current_week_salt()` for data that should be refreshed weekly.
+  sets it up again. Override it when instances differ, as above.
 - Seeds are cached between runs until their key changes. `eac offline prune`
   tears down the ones no case uses anymore. Set `cacheable = False` on a seed
   that can never be reused.
-- A seed can hold others: pass them to `super().__init__(*children)`, and
-  they're set up after it, inside what it created, and cleaned up before it.
-  Each child gets the parent's `share(handle)` as `self.parent`, which by
-  default is the parent's handle.
 
 ### Sharing seeds between machines
 
@@ -267,19 +263,19 @@ class SharedSeed(Seed):
     """A base for seeds that machines share through a bucket."""
 
     def load_cached(self, key: str) -> dict[str, Any] | None:
-        return bucket.get(f"seeds/{self.name}/{key}")   # the handle, or None
+        return bucket.get(f"seeds/{self.name}/{key}")   # the seed's results, or None
 
-    def save_cached(self, key: str, handle: dict[str, Any]) -> None:
-        bucket.put(f"seeds/{self.name}/{key}", handle)
+    def save_cached(self, key: str, seed_results: dict[str, Any]) -> None:
+        bucket.put(f"seeds/{self.name}/{key}", seed_results)
 
     def delete_cached(self, key: str) -> None:
         bucket.delete(f"seeds/{self.name}/{key}")
 ```
 
 - For a cached seed its local cache doesn't have, eac calls `load_cached()`
-  first, and uses a handle it returns instead of setting the seed and its
-  children up. Otherwise it sets them up and calls `save_cached()` with the
-  handle, children's included. Either failing only warns.
+  first, and uses the results it returns instead of setting the seed up.
+  Otherwise it sets it up and calls `save_cached()` with its results. Either
+  failing only warns.
 - Before tearing a cached seed down, eac calls `delete_cached()` with the key
   it was set up with, which isn't `key()` once the seed has changed. If it
   raises, the seed isn't torn down.
@@ -303,7 +299,7 @@ class ProdChats(OnlineRunner):
             Case(
                 name=row.id,
                 input={"query": row.query},
-                output={"response": row.reply},
+                run_results={"response": row.reply},
                 conversation_id=row.trace_id,   # for get_agent_trace()
             )
             for row in query_traces(window.since, window.until, window.limit)
@@ -363,8 +359,8 @@ class GitHub(Credential):
 Declare credentials on whatever needs them:
 
 - A seed's `credentials`, e.g. `self.credentials = (GitHub(self.repo),)` in
-  `__init__`. eac checks them, and its children's, before seeding and tearing
-  down. Include what its shared cache needs.
+  `__init__`. eac checks them before seeding and tearing down. Include what
+  its shared cache needs.
 - A runner's `credentials`. eac checks them before executing.
 - A judge's `credentials`, checked before judging. Include what
   `get_agent_trace()` needs.

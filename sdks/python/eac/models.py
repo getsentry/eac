@@ -87,9 +87,9 @@ class Case:
     #: What the system produced, which judges score. An OnlineRunner sets it
     #: on the cases it collects. Offline, eac sets it to what the runner
     #: returned before judging.
-    output: dict[str, Any] = field(default_factory=dict)
+    run_results: dict[str, Any] = field(default_factory=dict)
     #: The ID the agent's run was tagged with, for get_agent_trace(). Set
-    #: like `output`.
+    #: like `run_results`.
     conversation_id: str | None = None
     #: Named groups `eac --split` picks cases by.
     splits: Sequence[str] = ()
@@ -102,10 +102,8 @@ class Case:
     cache: bool = True
 
     def __post_init__(self) -> None:
-        from eac.seed.seed import walk
-
-        # Runners and judges look seeds up by name, children included.
-        names = [seed.name for seed in walk(self.seeds)]
+        # Runners and judges look seeds up by name.
+        names = [seed.name for seed in self.seeds]
         if duplicates := sorted({name for name in names if names.count(name) > 1}):
             raise ValueError(f"case {self.name!r} has more than one seed named {', '.join(duplicates)}")
 

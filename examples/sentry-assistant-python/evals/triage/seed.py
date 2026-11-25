@@ -53,6 +53,6 @@ class Incident(Seed):
             time.sleep(2)
         raise TimeoutError(f"the {error} issue didn't show up in Sentry within 2 minutes")
 
-    def cleanup(self, handle: dict[str, Any]) -> None:
-        for short_id in handle["issues"].values():
+    def cleanup(self, seed_results: dict[str, Any]) -> None:
+        for short_id in seed_results["issues"].values():
             cli("issue", "resolve", f"{ORG}/{short_id}")

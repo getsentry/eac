@@ -4,11 +4,11 @@ use std::time::Instant;
 use anyhow::{Context, Result};
 use chrono::Utc;
 
-use super::seed::handles_for;
+use super::seed::seed_results_for;
 use crate::eac::{Dataset, Engine, Manifest, Output, Run, Seeds};
 use crate::report::first_line;
 use crate::schema::{
-    Case, CaseRunParams, CaseRunResult, Handle, OnlineExecuteParams, OnlineExecuteResult, Window,
+    Case, CaseRunParams, CaseRunResult, Object, OnlineExecuteParams, OnlineExecuteResult, Window,
 };
 use crate::worker::{each, Interrupted, Worker};
 
@@ -18,9 +18,8 @@ impl Engine {
     pub fn execute(&mut self, run: &Run, m: &Manifest, seeds: &Seeds) -> Result<()> {
         for d in &m.datasets {
             let n = self.concurrency(d);
-            let jobs = d.cases.iter().map(|c| Ok((c, handles_for(seeds, d, c, true)?)));
-            each(self.workers(&d.runtime, n)?, jobs, |worker, (c, handles)| {
-                run.write_output(&run_case(worker, d, c, handles)?)
+            each(self.workers(&d.runtime, n)?, d.cases.iter().collect(), |worker, c| {
+                run.write_output(&run_case(worker, d, c, seed_results_for(seeds, d, c, true)?)?)
             })?;
         }
         Ok(())
@@ -46,12 +45,12 @@ impl Engine {
                     dataset: d.name.clone(),
                     case: c.name.clone(),
                     input: c.input.clone(),
-                    output: c.output.clone(),
+                    run_results: c.run_results.clone(),
                     conversation_id: c.conversation_id.clone(),
                     ..Default::default()
                 });
                 // Outputs are saved on their own, so the manifest's cases leave them out.
-                d.cases.push(Case { output: None, conversation_id: None, ..c });
+                d.cases.push(Case { run_results: None, conversation_id: None, ..c });
             }
         }
         Ok(outputs)
@@ -64,7 +63,7 @@ fn run_case(
     worker: &mut Worker,
     d: &Dataset,
     c: &Case,
-    seeds: BTreeMap<&str, &Handle>,
+    seed_results: BTreeMap<&str, &Object>,
 ) -> Result<Output> {
     // Tags the agent run so its trace can be found later.
     let conversation_id = format!("eval-{}", &uuid::Uuid::new_v4().simple().to_string()[..12]);
@@ -73,7 +72,7 @@ fn run_case(
     let params = CaseRunParams {
         dataset: &d.code,
         case: c,
-        seeds,
+        seed_results,
         args: &d.args,
         conversation_id: &conversation_id,
     };
@@ -91,7 +90,7 @@ fn run_case(
     };
     match res {
         Ok(res) => {
-            out.output = res.output;
+            out.run_results = res.run_results;
             out.metrics = res.metrics;
             out.conversation_id = res.conversation_id.or(out.conversation_id);
             detail!("{}/{} ran in {:.2}s", d.name, c.name, out.duration_seconds);

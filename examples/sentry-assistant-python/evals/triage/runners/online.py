@@ -16,7 +16,7 @@ class OnlineTriageRunner(OnlineRunner):
                 Case(
                     name=c["conversation_id"],
                     input={"alert": c["alert"]},
-                    output=c["answer"],
+                    run_results=c["answer"],
                     conversation_id=c["conversation_id"],
                 )
             )

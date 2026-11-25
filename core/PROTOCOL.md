@@ -20,7 +20,7 @@ eac writes requests to the process's **fd 3** and reads responses from its **fd 
 
 **Ready line.** 
 
-The first line a process writes to fd 4 is its ready line, which says which protocol version it speaks. After that, every response carries the `id` of the request it answers.
+The first line a process writes to fd 4 is its ready line, which says which protocol version it speaks. After that, every line is the response to the request eac just sent, carrying that request's `id`. eac stops with an error on any other line.
 
 ```jsonc
 {"protocol": 1}                                       // ready line
@@ -70,14 +70,14 @@ These types show up in the params and results of many methods:
 ```jsonc
 // Case: an offline case, or a production run collected for online judging
 {"name": "get_dsn", "input": {}, "expected_output": {},
- "output": {}, "conversation_id": "abc",     // what the system produced: set by online.execute, and by eac when judging
+ "run_results": {}, "conversation_id": "abc", // what the system produced: set by online.execute, and by eac when judging
  "splits": ["smoke"], "enabled": true,       // disabled cases run only when picked by name or split
  "seeds": [Seed], "judges": ["regex"]}       // judge names are for display; judges run in the worker
 
 // Seed: key is a content hash, and seeds with the same key are set up once
 {"name": "project", "key": "4d950d98...",
  "cache": true,                              // false: torn down after each run (e.g. the agent mutates it)
- "credentials": [Credential]}                // optional: what setting it up and tearing it down need, children's included
+ "credentials": [Credential]}                // optional: what setting it up and tearing it down need
 
 // Credential: a token, CLI login and so on that something needs. The SDK
 // rebuilds it from path and fields, and the same path and fields are the
@@ -96,7 +96,8 @@ These types show up in the params and results of many methods:
 
 // Score: 0..1; null is a diagnostic that doesn't gate pass/fail
 {"name": "regex", "score": 1.0, "explanation": null, "metadata": {},
- "llm_judge_metrics": Metrics}               // optional: what an LLM judge spent on this score
+ "llm_judge_metrics": Metrics,               // optional: what an LLM judge spent on this score
+ "error": "TimeoutError: ..."}               // optional: why the judge raised instead of scoring, which errors the case
 
 // Metrics: every field optional, default 0
 {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "cache_read_tokens": 0,
@@ -133,32 +134,33 @@ eac calls this before setting anything up. `judges` is an online run's chosen ju
 
 ### `seed.setup` / `seed.teardown`
 
-- `seed.setup` takes `{"dataset", "seed"}` and returns `{"handle": {...}}`. The handle must be JSON, since later phases read it back from `seeds.json`.
-- `seed.teardown` takes `{"dataset", "seed", "handle"}`.
+- `seed.setup` takes `{"dataset", "seed"}` and returns `{"seed_results": {...}}`, whatever the seed's setup returned. It must be JSON, since later phases read it back from `seeds.json`.
+- `seed.teardown` takes `{"dataset", "seed", "seed_results"}`.
 
 eac keeps cached seeds (`cache: true`) in `<artifacts>/seed-cache.json` and only sends `seed.setup` for one it doesn't have there. A seed can also have a cache of its own, shared between machines, like a bucket:
 
-- In `seed.setup` for a cached seed, look the seed's `key` up in its own cache first. If it's there, return `{"handle": {...}, "from_cache": true}` without setting anything up. Otherwise set it up and save the handle to its cache. A cache that fails to load or save should only warn.
+- In `seed.setup` for a cached seed, look the seed's `key` up in its own cache first. If it's there, return `{"seed_results": {...}, "from_cache": true}` without setting anything up. Otherwise set it up and save its results to its cache. A cache that fails to load or save should only warn.
 - In `seed.teardown` for a cached seed, remove `key` from its own cache before tearing the seed down, and fail without tearing it down if that fails, so no machine loads a fixture that's gone. `key` is the one the seed was set up with, which may not be the seed's current key, as when pruning.
 
 `eac offline prune` tears down the seeds in eac's local seed cache that no case uses. Seeds in a seed's own cache that no machine has locally are the seed's to clean up.
 
 ### `case.run`
 
-Params: `{"dataset", "case", "seeds": {name: handle}, "args", "conversation_id"}`.
+Params: `{"dataset", "case", "seed_results": {name: seed_results}, "args", "conversation_id"}`.
 
 Runs the system under test on one case.
 
 - Tag the agent run with `conversation_id`, so a judge can fetch its trace later.
-- Return `{"output": {...}, "conversation_id"?, "metrics"?}`. If the agent used its own conversation id, return it and it replaces eac's.
+- Return `{"run_results": {...}, "conversation_id"?, "metrics"?}`. If the agent used its own conversation id, return it and it replaces eac's.
 
 ### `case.judge`
 
-Params: `{"dataset", "case", "judges"?, "error"?, "seeds": {name: handle}, "judge_args"?, "trace"?, "started_at"?, "ended_at"?}`.
+Params: `{"dataset", "case", "judges"?, "error"?, "seed_results": {name: seed_results}, "judge_args"?, "trace"?, "started_at"?, "ended_at"?}`.
 
-Scores one case's output and returns `{"scores": [Score]}`.
+Scores one case's run results and returns `{"judge_results": [Score]}`.
 
-- `case` carries the runner's `output` and `conversation_id`. If the runner failed, it has no `output`, `error` says why, and there's nothing to score.
+- A judge that raises gets a Score with its `error` and no `score`.
+- `case` carries its `run_results` and `conversation_id`. If the runner failed, it has no `run_results`, `error` says why, and there's nothing to score.
 - `judges`, when given, names judges to score with instead of the case's own, as in a comparison. Build each one from the class of the case's judge with that name.
 - `judge_args` is `--judge-args`, keyed by judge name.
 - `trace` is the case's agent trace, if an earlier judge phase saved one.
@@ -169,7 +171,7 @@ Scores one case's output and returns `{"scores": [Score]}`.
 
 Params: `{"dataset", "window", "args"}`.
 
-Returns `{"cases": [Case]}`, at most `limit` of the window's runs. Each case has its `output`, and its `conversation_id` if it has one.
+Returns `{"cases": [Case]}`, at most `limit` of the window's runs. Each case has its `run_results`, and its `conversation_id` if it has one.
 
 Return only sampled runs: those whose id's SHA-256 has its first 8 bytes, as a big-endian integer, below `sample_rate × 2^64`. SDKs should give runners a helper for this, so every SDK picks the same runs.
 
@@ -177,7 +179,7 @@ Return only sampled runs: those whose id's SHA-256 has its first 8 bytes, as a b
 
 Params: `{"dataset", "case", "judges", "judge_args"?, "trace"?}`.
 
-Scores a collected case, with its `output` and `conversation_id`, with the named online judges and returns `{"scores": [Score]}`. The names are the ones in the DatasetRef, and `judge_args` is keyed by them. Agent traces work as in `case.judge`, and collected cases have no run times.
+Scores a collected case, with its `run_results` and `conversation_id`, with the named online judges and returns `{"judge_results": [Score]}`. The names are the ones in the DatasetRef, and `judge_args` is keyed by them. Judge errors and agent traces work as in `case.judge`, and collected cases have no run times.
 
 ### `credentials.check` / `credentials.login`
 

@@ -8,7 +8,7 @@ use super::fields::{is_empty, is_true, nullable, yes};
 
 pub type Object = Map<String, Value>;
 
-/// An offline case, or a production run collected for online judging.
+/// An offline case's name.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Case {
     /// Unique in its dataset. An online case's id.
@@ -21,9 +21,8 @@ pub struct Case {
     /// or the runner's output when eac sends the case to be judged. Absent
     /// otherwise, including when the runner failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub output: Option<Object>,
-    /// The ID the agent's run was tagged with, for judges to fetch its trace
-    /// by. Set like `output`.
+    pub run_results: Option<Object>,
+    /// The agent's conversation ID used for agent trace retrieval.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation_id: Option<String>,
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Vec::is_empty")]
@@ -33,7 +32,6 @@ pub struct Case {
     pub enabled: bool,
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Vec::is_empty")]
     pub seeds: Vec<Seed>,
-    /// The judges' names, for display. The worker runs the judges itself.
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Vec::is_empty")]
     pub judges: Vec<String>,
 }
@@ -44,7 +42,7 @@ impl Default for Case {
             name: String::new(),
             input: None,
             expected_output: None,
-            output: None,
+            run_results: None,
             conversation_id: None,
             splits: vec![],
             enabled: true,
@@ -60,23 +58,20 @@ impl Default for Case {
 pub struct Seed {
     pub name: String,
     pub key: String,
-    /// Whether to reuse the seed across runs while its key matches. Turn it off
-    /// for seeds the agent changes, so they're torn down after each run.
+    /// Whether to keep the seed for later runs, instead of tearing it down after
+    /// this one.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub cache: bool,
-    /// The credentials setting it up or tearing it down needs, including its
-    /// children's.
+    /// The credentials setting it up or tearing it down needs.
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Vec::is_empty")]
     pub credentials: Vec<Credential>,
 }
 
-/// A credential a seed, runner or judge needs, like a token or a CLI login. The
-/// SDK rebuilds it from `path` and `fields`, so eac can check each distinct one
-/// once.
+/// A credential a seed, runner or judge needs, like a token or a CLI login.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Credential {
     /// The credential's class, as a code reference.
-    pub path: CodeRef,
+    pub path: String,
     /// The arguments its class is built with.
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Object::is_empty")]
     pub fields: Object,
@@ -94,35 +89,21 @@ impl Credential {
     }
 }
 
-/// What a seed's setup returned. Saved to seeds.json for later phases, so it
-/// must be JSON.
-pub type Handle = Object;
-
-// An alias can't derive JsonSchema. Handle fields use this schema so the
-// generated types keep the name.
-/// What a seed's setup returned. Saved to seeds.json for later phases, so it
-/// must be JSON.
-#[derive(JsonSchema)]
-#[schemars(rename = "Handle")]
-pub(super) struct HandleSchema(#[allow(dead_code)] Object);
-
-/// A judge's score from 0 to 1. A null score is recorded but doesn't count
-/// toward pass or fail.
+/// A judge's score from 0 to 1. Null doesn't count toward pass or fail.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Score {
-    /// The judge's name.
     pub name: String,
     #[serde(default)]
     pub score: Option<f64>,
-    /// Why the judge gave this score.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub explanation: Option<String>,
-    /// Anything else the judge recorded.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub metadata: Option<Object>,
     /// The judge's own LLM usage.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub llm_judge_metrics: Option<Metrics>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub error: Option<String>,
 }
 
 /// LLM usage: tokens, calls, time and cost.
@@ -141,7 +122,7 @@ pub struct Metrics {
     pub cost_usd: f64,
 }
 
-/// The params to select cases from production
+/// Which production runs to collect.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Window {
     #[schemars(extend("format" = "date-time"))]
@@ -158,22 +139,17 @@ fn full_sample() -> f64 {
     1.0
 }
 
-/// A code reference, either `module.path:attr` or `./file.py:attr` relative
-/// to the project root.
-pub type CodeRef = String;
-
-/// Where a dataset's code is, from its dataset.yml. Sent with every method that
-/// needs the dataset, so any worker can import it.
+/// Where a dataset's code is, from its dataset.yml. Code references are
+/// `module.path:attr` or `./file.py:attr`, relative to the project root.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct DatasetRef {
-    /// The dataset's name, from its dataset.yml.
     pub name: String,
     pub mode: Mode,
     /// The OfflineRunner or OnlineRunner, as a class or a configured instance.
-    pub runner: CodeRef,
+    pub runner: String,
     /// The dataset's cases. Offline only.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub cases: Option<CodeRef>,
+    pub cases: Option<String>,
     /// The judges --judge picks from. Online only.
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Vec::is_empty")]
     pub judges: Vec<JudgeRef>,
@@ -182,11 +158,10 @@ pub struct DatasetRef {
 /// A judge named in a dataset.yml's online.judges.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct JudgeRef {
-    /// The name --judge and --judge-args use. Scores still carry the judge's
-    /// own name.
+    /// The name --judge and --judge-args use.
     pub name: String,
     /// A Judge class, built with no arguments, or a configured instance.
-    pub path: CodeRef,
+    pub path: String,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

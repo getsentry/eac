@@ -66,7 +66,7 @@ Offline evals run evals on cases you wrote, in three phases:
 ```
 eac offline seed       pick the cases, create a run, set up its seeds                 -> seeds.json
 eac offline execute    run the system under test on each case & save its output       -> outputs/
-eac offline judge      score each output                                              -> scores/ traces/ results/ summary.json
+eac offline judge      score each output                                              -> traces/ results/
 ```
 
 **Seed**
@@ -89,7 +89,7 @@ Online evals judge what your system already did in production. There are no seed
 
 ```
 eac online execute     collect production runs from a time window as cases            -> outputs/
-eac online judge       score each case with the picked judges                         -> scores/ traces/ results/ summary.json
+eac online judge       score each case with the picked judges                         -> traces/ results/
 ```
 
 **Execute**
@@ -211,12 +211,10 @@ online:
 .eac/credentials/saved.json     values from credential logins, owner-only and git-ignored
 .eac/runs/<id>/
   manifest.json                 what was selected, the args, the source (git or CI)
-  seeds.json                    handles of every seed the run used
+  seeds.json                    results of every seed the run used
   outputs/<ds>/<case>.json
   traces/<ds>/<case>.json       agent traces the judges fetched
-  scores/<ds>/<case>.json
   results/<ds>.json             each dataset's results, see schemas/results.schema.json
-  summary.json
 ```
 
 To store or upload results, run your own script on the run's directory after the judge phase. Read only `results/`, whose format [`schemas/results.schema.json`](../schemas/results.schema.json) describes. The other files are eac's own and may change. Every command that judges, `run` included, prints the run's id to stdout, even when cases fail (`compare` prints one per arm). Judging exits with `1` when a case fails, so run the script whatever eac's exit code is:

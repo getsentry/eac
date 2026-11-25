@@ -9,11 +9,11 @@ class FoundIssueJudge(Judge):
 
     name = "found_issue"
 
-    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
         error = case.expected_output["error"]
         
-        expected = seeds["incident"]["issues"][error] if error else None
-        actual = case.output.get("issue")
+        expected = seed_results["incident"]["issues"][error] if error else None
+        actual = case.run_results.get("issue")
         
         if actual == expected:
             return Score.passed(self.name)

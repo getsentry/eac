@@ -26,7 +26,7 @@ from eac.credential import Credential
 from eac.judge import Judge
 from eac.models import AgentRun, AgentTrace, Case, LLMMetrics, Score, Window, stable_hash
 from eac.runner import OfflineRunner, OnlineRunner, Runner
-from eac.seed.seed import Seed, walk
+from eac.seed.seed import Seed
 
 REQUEST_FD, RESPONSE_FD = 3, 4
 
@@ -82,7 +82,7 @@ class Worker:
             case "seed.setup":
                 return dataset.seed_setup(params["seed"])
             case "seed.teardown":
-                return dataset.seed_teardown(params["seed"], params.get("handle") or {})
+                return dataset.seed_teardown(params["seed"], params.get("seed_results") or {})
             case "case.run":
                 return dataset.run_case(params)
             case "online.execute":
@@ -172,7 +172,7 @@ class LoadedDataset:
             self._seeds = {(seed.name, _seed_key(case, seed)): seed for case in self.cases for seed in case.seeds}
         if (name, key) in self._seeds:
             return self._seeds[(name, key)]
-        # Cleanup needs only the seed's code and handle, so a seed whose key
+        # Cleanup needs only the seed's code and results, so a seed whose key
         # changed since setup, like one being pruned, is matched by name.
         if cleanup:
             for (seed_name, _), seed in self._seeds.items():
@@ -225,31 +225,31 @@ class LoadedDataset:
         key = sent["key"]
         seed = self.seed(sent["name"], key)
         cached = sent.get("cache", True)
-        if cached and (handle := _load_cached(seed, key)) is not None:
-            return {"handle": handle, "from_cache": True}
-        handle = _set_up(seed)
+        if cached and (seed_results := _load_cached(seed, key)) is not None:
+            return {"seed_results": seed_results, "from_cache": True}
+        seed_results = _json_dict(_call(seed.setup), f"{type(seed).__name__}.setup()")
         if cached:
             try:
-                _call(seed.save_cached, key, handle)
+                _call(seed.save_cached, key, seed_results)
             except Exception as exc:
                 _warn(f"saving {seed.name} to its cache", exc)
-        return {"handle": handle}
+        return {"seed_results": seed_results}
 
-    def seed_teardown(self, sent: wire.Seed, handle: dict[str, Any]) -> dict[str, Any]:
+    def seed_teardown(self, sent: wire.Seed, seed_results: dict[str, Any]) -> dict[str, Any]:
         seed = self.seed(sent["name"], sent["key"], cleanup=True)
         # Forgotten first, so the cache never points at a fixture that's gone.
         # If forgetting fails, the fixture stays.
         if sent.get("cache", True):
             _call(seed.delete_cached, sent["key"])
-        _clean_up(seed, handle)
+        _call(seed.cleanup, seed_results)
         return {}
 
     def run_case(self, params: wire.CaseRunParams) -> wire.CaseRunResult:
         case = self.case(params["case"]["name"])
         runner = self.with_args(self.runner, params.get("args") or {})
-        seeds = _seed_handles(case, params.get("seeds") or {})
-        output = _call(runner.run_case, case, seeds=seeds, conversation_id=params["conversation_id"])
-        return {"output": _json_dict(output, f"{type(runner).__name__}.run_case()")}
+        seed_results = params.get("seed_results") or {}
+        run_results = _call(runner.run_case, case, seed_results=seed_results, conversation_id=params["conversation_id"])
+        return {"run_results": _json_dict(run_results, f"{type(runner).__name__}.run_case()")}
 
     def collect_cases(self, params: wire.OnlineExecuteParams) -> wire.OnlineExecuteResult:
         sent = params["window"]
@@ -268,7 +268,7 @@ class LoadedDataset:
                 break
             if not isinstance(case, Case):
                 raise WorkerError(f"{what} must return Cases, got {type(case).__name__}")
-            collected: wire.Case = {"name": case.name, "input": case.input, "output": case.output}
+            collected: wire.Case = {"name": case.name, "input": case.input, "run_results": case.run_results}
             if case.conversation_id is not None:
                 collected["conversation_id"] = case.conversation_id
             _require_serializable(collected, what)
@@ -280,12 +280,12 @@ class LoadedDataset:
         Without the trace eac saved, the judges fetch it, and it's returned for
         eac to save."""
         sent = params["case"]
-        output = sent.get("output")
-        # A case whose runner raised has no output, and gets no scores.
-        if output is None:
-            return {"scores": []}
+        run_results = sent.get("run_results")
+        # A case whose runner raised has no run results, and isn't judged.
+        if run_results is None:
+            return {"judge_results": []}
         own = self.case(sent["name"]) if self.offline else Case(name=sent["name"], input=sent.get("input") or {})
-        case = dataclasses.replace(own, output=output, conversation_id=sent.get("conversation_id"))
+        case = dataclasses.replace(own, run_results=run_results, conversation_id=sent.get("conversation_id"))
         judge_args = params.get("judge_args") or {}
         names = params.get("judges") or []
         judges = self.judges_named(names) if names else [(judge.name, judge) for judge in case.judges]
@@ -306,24 +306,24 @@ class LoadedDataset:
                 if fetched.metrics is not None:
                     result["trace_metrics"] = _wire_metrics(fetched.metrics)
 
-        seeds = _seed_handles(case, params.get("seeds") or {})
-        scores = [_score(judge, case, seeds, agent_trace) for _, judge in judges]
-        result["scores"] = [score for score in scores if score is not None]
+        seed_results = params.get("seed_results") or {}
+        judge_results = [_score(judge, case, seed_results, agent_trace) for _, judge in judges]
+        result["judge_results"] = [score for score in judge_results if score is not None]
         return result
 
 
-def _score(judge: Judge, case: Case, seeds: dict[str, dict[str, Any]], agent_trace: Any) -> wire.Score | None:
+def _score(judge: Judge, case: Case, seed_results: dict[str, dict[str, Any]], agent_trace: Any) -> wire.Score | None:
     """The judge's score, or None if it doesn't apply. A judge that raises
-    scores 0."""
+    gets its error instead of a score, which errors the case."""
     try:
-        score = _call(judge.judge, case, seeds=seeds, agent_trace=agent_trace)
+        score = _call(judge.judge, case, seed_results=seed_results, agent_trace=agent_trace)
         if score is None:
             return None
         if not isinstance(score, Score):
             raise WorkerError(f"returned {type(score).__name__}, not a Score or None")
     except Exception as exc:
         name = getattr(judge, "name", type(judge).__name__)
-        return {"name": name, "score": 0.0, "explanation": f"judge error: {type(exc).__name__}: {exc}"}
+        return {"name": name, "error": f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"}
     result: wire.Score = {
         "name": score.name,
         "score": score.score,
@@ -451,84 +451,22 @@ def _seed_key(case: Case, seed: Seed) -> str:
 
 
 def _protocol_seed(case: Case, seed: Seed) -> wire.Seed:
-    """A case's top-level seed as the CLI sees it, children included."""
-    cache = case.cache and all(s.cacheable for s in walk([seed]))
-    out: wire.Seed = {"name": seed.name, "key": _seed_key(case, seed), "cache": cache}
-    if credentials := _credentials(c for s in walk([seed]) for c in s.credentials):
+    """A case's seed as the CLI sees it."""
+    out: wire.Seed = {"name": seed.name, "key": _seed_key(case, seed), "cache": case.cache and seed.cacheable}
+    if credentials := _credentials(seed.credentials):
         out["credentials"] = credentials
     return out
 
 
 def _load_cached(seed: Seed, key: str) -> dict[str, Any] | None:
-    """The handle the seed's own cache has, or None. A cache that fails only
+    """The results the seed's own cache has, or None. A cache that fails only
     warns, so the seed is set up instead."""
     try:
-        handle = _call(seed.load_cached, key)
+        seed_results = _call(seed.load_cached, key)
     except Exception as exc:
         _warn(f"loading {seed.name} from its cache", exc)
         return None
-    return None if handle is None else _json_dict(handle, f"{type(seed).__name__}.load_cached()")
-
-
-def _set_up(seed: Seed) -> dict[str, Any]:
-    """Set up the seed, then its children. A seed with children gets the
-    handle {"handle": its own, "children": {name: child's handle}}. If a child
-    fails, what was already set up is cleaned up before raising."""
-    handle = _json_dict(_call(seed.setup), f"{type(seed).__name__}.setup()")
-    if not seed.children:
-        return handle
-
-    tree: dict[str, Any] = {"handle": handle, "children": {}}
-    try:
-        shared = seed.share(handle)
-        for child in seed.children:
-            child.parent = shared
-            tree["children"][child.name] = _set_up(child)
-    except BaseException:
-        try:
-            _clean_up(seed, tree)
-        except Exception as exc:
-            _warn(f"cleaning up {seed.name} after its setup failed", exc)
-        raise
-    return tree
-
-
-def _clean_up(seed: Seed, handle: dict[str, Any]) -> None:
-    """Clean up the seed's children in reverse order, then the seed."""
-    if seed.children:
-        tree, handle = handle, handle["handle"]
-        children = tree["children"]
-        if unknown := set(children) - {child.name for child in seed.children}:
-            raise WorkerError(
-                f"can't clean up {seed.name}: it no longer has the children "
-                f"{', '.join(sorted(unknown))} that it was set up with"
-            )
-        if children:
-            shared = seed.share(handle)
-            for child in reversed(seed.children):
-                if child.name in children:
-                    child.parent = shared
-                    _clean_up(child, children[child.name])
-    _call(seed.cleanup, handle)
-
-
-def _seed_handles(case: Case, handles: dict[str, dict[str, Any]]) -> dict[str, dict[str, Any]]:
-    """Flatten the handle trees into one handle per seed name."""
-    out: dict[str, dict[str, Any]] = {}
-
-    def add(seed: Seed, handle: dict[str, Any]) -> None:
-        if not seed.children:
-            out[seed.name] = handle
-            return
-        out[seed.name] = handle["handle"]
-        for child in seed.children:
-            if child.name in handle["children"]:
-                add(child, handle["children"][child.name])
-
-    for seed in case.seeds:
-        if seed.name in handles:
-            add(seed, handles[seed.name])
-    return out
+    return None if seed_results is None else _json_dict(seed_results, f"{type(seed).__name__}.load_cached()")
 
 
 # Credentials.

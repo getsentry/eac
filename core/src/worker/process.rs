@@ -9,7 +9,7 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 
 use super::responses::Responses;
-use super::{logs, pipes, Interrupted};
+use super::{check_interrupted, logs, pipes, Interrupted};
 use crate::schema::{Ready, Request, Response, VERSION};
 
 /// How long a closing worker gets to exit before it is killed.
@@ -81,12 +81,9 @@ impl Worker {
         Ok(())
     }
 
-    pub fn label(&self) -> &str {
-        &self.label
-    }
-
     /// Sends one request and decodes its result. A missing or null result
-    /// decodes as T's default.
+    /// decodes as T's default. Fails if the worker sends anything but the
+    /// response.
     pub fn call<T: DeserializeOwned + Default>(
         &mut self,
         method: &str,
@@ -99,29 +96,45 @@ impl Worker {
         let requests = self.requests.as_mut().expect("open until dropped");
         requests.write_all(&line).with_context(|| format!("sending {method} to {}", self.label))?;
 
-        loop {
-            let line = match self.responses.next_line() {
-                Ok(Some(line)) => line,
-                Ok(None) => bail!("{} exited during {method}", self.label),
-                Err(e) if e.is::<Interrupted>() => return Err(e),
-                Err(e) => bail!("{} exited during {method}: {e}", self.label),
-            };
-            // Skip anything that isn't this call's response, such as a stale
-            // reply to a call that stopped waiting.
-            let Ok(resp) = serde_json::from_str::<Response>(&line) else {
-                continue;
-            };
-            if resp.id != id {
-                continue;
+        let line = match self.responses.next_line() {
+            Ok(Some(line)) => line,
+            Ok(None) => bail!("{} exited during {method}", self.label),
+            Err(e) if e.is::<Interrupted>() => return Err(e),
+            Err(e) => bail!("{} exited during {method}: {e}", self.label),
+        };
+        // Requests go one at a time, so the next line is this one's response.
+        let resp = match serde_json::from_str::<Response>(&line) {
+            Ok(resp) if resp.id == id => resp,
+            parsed => {
+                // After Ctrl-C, this can be the late reply to the call that
+                // was interrupted.
+                check_interrupted()?;
+                let why = match parsed {
+                    Ok(resp) => format!("it answers request {}, not {id}", resp.id),
+                    Err(e) => e.to_string(),
+                };
+                bail!(
+                    "{} sent an invalid response to {method} ({why}): {}",
+                    self.label,
+                    excerpt(&line)
+                );
             }
-            if let Some(err) = resp.error {
-                return Err(err.into());
-            }
-            if resp.result.is_null() {
-                return Ok(T::default());
-            }
-            return Ok(serde_json::from_value(resp.result)?);
+        };
+        if let Some(err) = resp.error {
+            return Err(err.into());
         }
+        if resp.result.is_null() {
+            return Ok(T::default());
+        }
+        Ok(serde_json::from_value(resp.result)?)
+    }
+}
+
+/// The start of a line, short enough for an error message.
+fn excerpt(line: &str) -> String {
+    match line.char_indices().nth(200) {
+        Some((end, _)) => format!("{}...", &line[..end]),
+        None => line.to_string(),
     }
 }
 

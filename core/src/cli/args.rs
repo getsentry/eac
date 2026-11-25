@@ -48,7 +48,7 @@ pub enum Offline {
     /// Execute the AI system we want to test
     Execute(PhaseArgs),
     /// Score recorded outputs
-    Judge(PhaseArgs),
+    Judge(OfflineJudgeArgs),
     /// Seed, execute and judge in one go
     Run(RunArgs),
     /// Run a dataset comparison, one run per arm with shared seeds
@@ -61,7 +61,7 @@ pub enum Offline {
 pub enum Online {
     /// Collect production runs from a window as cases -> outputs/, printing the new run's id
     Execute(OnlineExecuteArgs),
-    /// Score a collected run's cases with --judge -> scores/, results/, summary.json
+    /// Score a collected run's cases with --judge -> results/
     Judge(OnlineJudgeArgs),
     /// Execute and judge in one go
     Run(OnlineRunArgs),
@@ -92,15 +92,9 @@ pub struct SeedArgs {
     pub run_flags: RunFlags,
     #[arg(long, value_name = "JSON", value_parser = parse_object, help = JUDGE_ARGS)]
     pub judge_args: Option<Object>,
-    /// Tear down an existing run's uncached seeds instead
-    #[arg(long)]
-    pub teardown: bool,
-    /// Run id to operate on
-    #[arg(long, value_name = "ID", default_value = LATEST)]
-    pub run: String,
 }
 
-// For the offline phases that work on an existing run.
+// For `eac offline execute`, which works on an existing run.
 #[derive(Args)]
 pub struct PhaseArgs {
     #[command(flatten)]
@@ -108,6 +102,19 @@ pub struct PhaseArgs {
     /// Run id to operate on
     #[arg(long, value_name = "ID", default_value = LATEST)]
     pub run: String,
+    #[arg(long, value_name = "N", value_parser = parse_count, help = CONCURRENCY)]
+    pub concurrency: Option<usize>,
+}
+
+#[derive(Args)]
+pub struct OfflineJudgeArgs {
+    #[command(flatten)]
+    pub project: Project,
+    /// Run id to operate on
+    #[arg(long, value_name = "ID", default_value = LATEST)]
+    pub run: String,
+    #[arg(long, value_name = "JSON", value_parser = parse_object, help = JUDGE_ARGS)]
+    pub judge_args: Option<Object>,
     #[arg(long, value_name = "N", value_parser = parse_count, help = CONCURRENCY)]
     pub concurrency: Option<usize>,
 }

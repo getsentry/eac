@@ -73,7 +73,7 @@ impl Engine {
             judge_args: &d.judge_args,
         };
         let res: ArgsValidateResult = (self.call(&d.runtime, "args.validate", params))
-            .with_context(|| format!("invalid --args or --judge-args for {}", d.name))?;
+            .with_context(|| format!("validating dataset {}", d.name))?;
         d.args = args.clone();
         d.runner_credentials = res.runner_credentials;
         d.judge_credentials = res.judge_credentials;

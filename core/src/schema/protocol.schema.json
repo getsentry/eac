@@ -13,7 +13,7 @@
           "type": "object"
         },
         "judges": {
-          "description": "For an online run, the judges picked with --judge. For an offline run, judges that replace every case's own, as in a comparison. Empty keeps each case's judges.",
+          "description": "Online: the judges picked with --judge. Offline: judges that replace every case's. Empty keeps each case's judges.",
           "items": {
             "type": "string"
           },
@@ -39,7 +39,7 @@
             },
             "type": "array"
           },
-          "description": "The credentials each of the run's judges needs, by judge name.",
+          "description": "The credentials each of the run's judges needs by judge name.",
           "type": "object"
         },
         "runner_credentials": {
@@ -53,10 +53,10 @@
       "type": "object"
     },
     "Case": {
-      "description": "An offline case, or a production run collected for online judging.",
+      "description": "An offline case's name.",
       "properties": {
         "conversation_id": {
-          "description": "The ID the agent's run was tagged with, for judges to fetch its trace by. Set like `output`.",
+          "description": "The agent's conversation ID used for agent trace retrieval.",
           "type": [
             "string",
             "null"
@@ -79,7 +79,6 @@
           ]
         },
         "judges": {
-          "description": "The judges' names, for display. The worker runs the judges itself.",
           "items": {
             "type": "string"
           },
@@ -89,7 +88,7 @@
           "description": "Unique in its dataset. An online case's id.",
           "type": "string"
         },
-        "output": {
+        "run_results": {
           "description": "What the system produced: a collected online case's production output, or the runner's output when eac sends the case to be judged. Absent otherwise, including when the runner failed.",
           "type": [
             "object",
@@ -117,8 +116,7 @@
     "CaseJudgeParams": {
       "properties": {
         "case": {
-          "$ref": "#/$defs/Case",
-          "description": "With the runner's `output` and `conversation_id`."
+          "$ref": "#/$defs/Case"
         },
         "dataset": {
           "$ref": "#/$defs/DatasetRef"
@@ -131,7 +129,6 @@
           ]
         },
         "error": {
-          "description": "Why the runner failed, in which case there's no output.",
           "type": [
             "string",
             "null"
@@ -142,15 +139,15 @@
           "type": "object"
         },
         "judges": {
-          "description": "Judges to use instead of the case's own, as in a comparison. Empty keeps the case's judges.",
+          "description": "Judges to use instead of the case's own. Empty defaults to the case's judges.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
-        "seeds": {
+        "seed_results": {
           "additionalProperties": {
-            "$ref": "#/$defs/Handle"
+            "type": "object"
           },
           "type": "object"
         },
@@ -175,7 +172,7 @@
     "CaseJudgeResult": {
       "description": "What case.judge and online.judge return.",
       "properties": {
-        "scores": {
+        "judge_results": {
           "items": {
             "$ref": "#/$defs/Score"
           },
@@ -213,11 +210,11 @@
         "dataset": {
           "$ref": "#/$defs/DatasetRef"
         },
-        "seeds": {
+        "seed_results": {
           "additionalProperties": {
-            "$ref": "#/$defs/Handle"
+            "type": "object"
           },
-          "description": "Each seed's handle, by seed name.",
+          "description": "Each seed's results, by seed name.",
           "type": "object"
         }
       },
@@ -247,7 +244,7 @@
             }
           ]
         },
-        "output": {
+        "run_results": {
           "description": "Saved for the judge phase, so it must be JSON.",
           "type": [
             "object",
@@ -258,7 +255,7 @@
       "type": "object"
     },
     "Credential": {
-      "description": "A credential a seed, runner or judge needs, like a token or a CLI login. The SDK rebuilds it from `path` and `fields`, so eac can check each distinct one once.",
+      "description": "A credential a seed, runner or judge needs, like a token or a CLI login.",
       "properties": {
         "fields": {
           "description": "The arguments its class is built with.",
@@ -326,14 +323,14 @@
           "additionalProperties": {
             "type": "string"
           },
-          "description": "Environment variables the credential sets. eac passes them to every process it starts and saves them once the credential checks out.",
+          "description": "Environment variables the credential sets. eac saves them for later commands.",
           "type": "object"
         }
       },
       "type": "object"
     },
     "DatasetRef": {
-      "description": "Where a dataset's code is, from its dataset.yml. Sent with every method that needs the dataset, so any worker can import it.",
+      "description": "Where a dataset's code is, from its dataset.yml. Code references are `module.path:attr` or `./file.py:attr`, relative to the project root.",
       "properties": {
         "cases": {
           "description": "The dataset's cases. Offline only.",
@@ -353,7 +350,6 @@
           "$ref": "#/$defs/Mode"
         },
         "name": {
-          "description": "The dataset's name, from its dataset.yml.",
           "type": "string"
         },
         "runner": {
@@ -380,7 +376,7 @@
       "type": "object"
     },
     "DiscoverResult": {
-      "description": "What eac learns by importing the dataset's code. Its dataset.yml covers the rest.",
+      "description": "What eac learns by importing the dataset's code.",
       "properties": {
         "cases": {
           "description": "Every case. Offline only.",
@@ -406,15 +402,11 @@
       ],
       "type": "object"
     },
-    "Handle": {
-      "description": "What a seed's setup returned. Saved to seeds.json for later phases, so it must be JSON.",
-      "type": "object"
-    },
     "JudgeRef": {
       "description": "A judge named in a dataset.yml's online.judges.",
       "properties": {
         "name": {
-          "description": "The name --judge and --judge-args use. Scores still carry the judge's own name.",
+          "description": "The name --judge and --judge-args use.",
           "type": "string"
         },
         "path": {
@@ -492,7 +484,7 @@
     "OnlineExecuteResult": {
       "properties": {
         "cases": {
-          "description": "One case per production run, each with its `output` and, if it has one, its `conversation_id`.",
+          "description": "One case per production run, with its `run_results` and `conversation_id`.",
           "items": {
             "$ref": "#/$defs/Case"
           },
@@ -504,8 +496,7 @@
     "OnlineJudgeParams": {
       "properties": {
         "case": {
-          "$ref": "#/$defs/Case",
-          "description": "A collected case, with its `output` and `conversation_id`."
+          "$ref": "#/$defs/Case"
         },
         "dataset": {
           "$ref": "#/$defs/DatasetRef"
@@ -515,14 +506,14 @@
           "type": "object"
         },
         "judges": {
-          "description": "The judges picked, by their YAML names.",
+          "description": "The judges picked with --judge.",
           "items": {
             "type": "string"
           },
           "type": "array"
         },
         "trace": {
-          "description": "As in case.judge. The case's conversation_id identifies the trace."
+          "description": "The agent trace an earlier judge phase saved. Without one, the judges may fetch it by the case's conversation_id."
         }
       },
       "required": [
@@ -586,10 +577,15 @@
       "type": "object"
     },
     "Score": {
-      "description": "A judge's score from 0 to 1. A null score is recorded but doesn't count toward pass or fail.",
+      "description": "A judge's score from 0 to 1. Null doesn't count toward pass or fail.",
       "properties": {
+        "error": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "explanation": {
-          "description": "Why the judge gave this score.",
           "type": [
             "string",
             "null"
@@ -607,14 +603,12 @@
           "description": "The judge's own LLM usage."
         },
         "metadata": {
-          "description": "Anything else the judge recorded.",
           "type": [
             "object",
             "null"
           ]
         },
         "name": {
-          "description": "The judge's name.",
           "type": "string"
         },
         "score": {
@@ -633,11 +627,11 @@
       "description": "A fixture. Seeds with the same `key`, a content hash, are set up once and shared.",
       "properties": {
         "cache": {
-          "description": "Whether to reuse the seed across runs while its key matches. Turn it off for seeds the agent changes, so they're torn down after each run.",
+          "description": "Whether to keep the seed for later runs, instead of tearing it down after this one.",
           "type": "boolean"
         },
         "credentials": {
-          "description": "The credentials setting it up or tearing it down needs, including its children's.",
+          "description": "The credentials setting it up or tearing it down needs.",
           "items": {
             "$ref": "#/$defs/Credential"
           },
@@ -677,34 +671,35 @@
           "description": "The seed's own cache had it, so nothing was set up.",
           "type": "boolean"
         },
-        "handle": {
-          "$ref": "#/$defs/Handle"
+        "seed_results": {
+          "description": "What the seed's setup returned. Saved for later phases, so it must be JSON.",
+          "type": "object"
         }
       },
       "type": "object"
     },
     "SeedTeardownParams": {
-      "description": "A cached seed is also removed from its own cache before it's torn down.",
       "properties": {
         "dataset": {
           "$ref": "#/$defs/DatasetRef"
         },
-        "handle": {
-          "$ref": "#/$defs/Handle"
-        },
         "seed": {
           "$ref": "#/$defs/Seed"
+        },
+        "seed_results": {
+          "description": "What seed.setup returned.",
+          "type": "object"
         }
       },
       "required": [
         "dataset",
         "seed",
-        "handle"
+        "seed_results"
       ],
       "type": "object"
     },
     "Window": {
-      "description": "The params to select cases from production",
+      "description": "Which production runs to collect.",
       "properties": {
         "limit": {
           "type": "integer"
@@ -736,7 +731,7 @@
       "properties": {
         "args.validate": {
           "additionalProperties": false,
-          "description": "Returns what the run's runner and judges need, before anything is set up. Return an error to reject the args.",
+          "description": "Returns the credentials the run's runner and judges need.",
           "properties": {
             "params": {
               "$ref": "#/$defs/ArgsValidateParams"
@@ -753,7 +748,7 @@
         },
         "case.judge": {
           "additionalProperties": false,
-          "description": "Scores a recorded output with the case's judges, or with the judges in params if any are named. Without a saved trace, the judges may fetch one.",
+          "description": "Scores a case's run results with its judges, or the judges in params.",
           "properties": {
             "params": {
               "$ref": "#/$defs/CaseJudgeParams"
@@ -770,7 +765,7 @@
         },
         "case.run": {
           "additionalProperties": false,
-          "description": "Runs the system under test on a case and returns its raw output, unscored.",
+          "description": "Runs the system under test on a case and returns its run results.",
           "properties": {
             "params": {
               "$ref": "#/$defs/CaseRunParams"
@@ -804,7 +799,7 @@
         },
         "credentials.login": {
           "additionalProperties": false,
-          "description": "Logs in to a credential. Sent to a worker started on the terminal, so login can prompt.",
+          "description": "Logs in to a credential. Runs on the terminal, so it can prompt.",
           "properties": {
             "params": {
               "$ref": "#/$defs/CredentialsLoginParams"
@@ -821,7 +816,7 @@
         },
         "discover": {
           "additionalProperties": false,
-          "description": "Imports the dataset's code and describes it, with no side effects beyond the import.",
+          "description": "Imports the dataset's code and describes it.",
           "properties": {
             "params": {
               "$ref": "#/$defs/DiscoverParams"
@@ -838,7 +833,7 @@
         },
         "online.execute": {
           "additionalProperties": false,
-          "description": "Returns at most limit production runs from the window, as cases with their outputs.",
+          "description": "Returns up to `limit` production runs from the window, as cases with their outputs.",
           "properties": {
             "params": {
               "$ref": "#/$defs/OnlineExecuteParams"
@@ -855,7 +850,7 @@
         },
         "online.judge": {
           "additionalProperties": false,
-          "description": "Scores a collected case with the named online judges.",
+          "description": "Scores a collected case with the judges picked with --judge.",
           "properties": {
             "params": {
               "$ref": "#/$defs/OnlineJudgeParams"
@@ -872,7 +867,7 @@
         },
         "seed.setup": {
           "additionalProperties": false,
-          "description": "Sets up a seed, or loads a cached one from its own cache. eac sends each seed key once.",
+          "description": "Sets up a seed, or loads a cached one from its own cache.",
           "properties": {
             "params": {
               "$ref": "#/$defs/SeedSetupParams"
@@ -889,7 +884,7 @@
         },
         "seed.teardown": {
           "additionalProperties": false,
-          "description": "Tears down a seed that seed.setup returned.",
+          "description": "Tears down a seed, removing a cached one from its own cache first.",
           "properties": {
             "params": {
               "$ref": "#/$defs/SeedTeardownParams"

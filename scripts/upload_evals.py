@@ -24,11 +24,9 @@ CASE_FIELDS = [
     "name",
     "status",
     "input",
-    "output",
     "error",
     "conversation_id",
     "attributes",
-    "otel_metrics",
     "duration_seconds",
 ]
 
@@ -104,10 +102,13 @@ def case_of(case):
     body = {}
     for field in CASE_FIELDS:
         body[field] = case.get(field)
+    # evals.sentry.dev takes these under its own names.
+    body["output"] = case.get("run_results")
+    body["otel_metrics"] = case.get("llm_metrics")
     body = without_nulls(body, keep=["error"])
 
     body["scores"] = []
-    for score in case["scores"]:
+    for score in case["judge_results"]:
         body["scores"].append(without_nulls(score, keep=["score", "explanation"]))
     return body
 

@@ -37,15 +37,15 @@ def reply(query: str) -> str:
 
 
 class ChatRunner(OfflineRunner):
-    def run_case(self, case: Case, *, seeds: dict[str, dict[str, Any]], conversation_id: str) -> dict[str, Any]:
+    def run_case(self, case: Case, *, seed_results: dict[str, dict[str, Any]], conversation_id: str) -> dict[str, Any]:
         return {"response": reply(case.input["query"])}
 
 
 class Greets(Judge):
     name = "greets_judge"
 
-    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
-        response = case.output.get("response", "")
+    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+        response = case.run_results.get("response", "")
         if "hello" in response:
             return Score(name=self.name, score=1.0)
 

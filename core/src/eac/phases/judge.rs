@@ -4,7 +4,7 @@ use std::time::Instant;
 
 use anyhow::{anyhow, Result};
 
-use super::seed::handles_for;
+use super::seed::seed_results_for;
 use crate::eac::{
     aggregate, case_result, run_result, status_for, CaseResult, Dataset, Engine, Manifest, Output,
     Run, RunResult, Scored, Seeds, Status, Summary, TraceFile,
@@ -19,32 +19,19 @@ impl Engine {
     /// time.
     pub fn judge(&mut self, run: &Run, m: &Manifest) -> Result<(Summary, Vec<RunResult>)> {
         let seeds = if m.online { Seeds::default() } else { run.read_seeds()? };
-        let mut summary = Summary {
-            run_id: run.id.clone(),
-            created_at: m.created_at,
-            online: m.online,
-            ..Default::default()
-        };
+        let mut summary =
+            Summary { run_id: run.id.clone(), online: m.online, ..Default::default() };
         let mut results = Vec::new();
         let start = Instant::now();
 
         for d in &m.datasets {
             let dataset_start = Instant::now();
             let n = self.concurrency(d);
-            let jobs = d.cases.iter().map(|c| {
-                let out = run.read_output(&d.name, &c.name).map_err(|_| {
-                    anyhow!(
-                        "no recorded output for {}/{}: run 'eac offline execute' first",
-                        d.name,
-                        c.name
-                    )
-                })?;
-                Ok((c, out, run.read_trace(&d.name, &c.name)))
-            });
             let judging = Judging { run, online: m.online, d, seeds: &seeds };
-            let judged = each(self.workers(&d.runtime, n)?, jobs, |worker, (c, out, trace)| {
-                judging.case(worker, c, out, trace)
-            })?;
+            let judged =
+                each(self.workers(&d.runtime, n)?, d.cases.iter().collect(), |worker, c| {
+                    judging.case(worker, c)
+                })?;
 
             let mut cases = Vec::new();
             for (scored, case) in judged {
@@ -56,7 +43,7 @@ impl Engine {
 
         summary.duration_seconds = start.elapsed().as_secs_f64();
         if summary.online {
-            summary.judges = aggregate(&run.read_scores()?);
+            summary.judges = aggregate(&summary.results);
         }
         Ok((summary, results))
     }
@@ -71,22 +58,20 @@ struct Judging<'a> {
 }
 
 impl Judging<'_> {
-    /// Judges one case's recorded output, and saves its scores and any trace
-    /// the judges fetched.
-    fn case(
-        &self,
-        worker: &mut Worker,
-        c: &Case,
-        out: Output,
-        mut trace: Option<TraceFile>,
-    ) -> Result<(Scored, CaseResult)> {
+    /// Judges one case's recorded output, and saves any trace the judges
+    /// fetched.
+    fn case(&self, worker: &mut Worker, c: &Case) -> Result<(Scored, CaseResult)> {
         let (run, d) = (self.run, self.d);
+        let out = run.read_output(&d.name, &c.name).map_err(|_| {
+            anyhow!("no recorded output for {}/{}: run 'eac offline execute' first", d.name, c.name)
+        })?;
+        let mut trace = run.read_trace(&d.name, &c.name);
         let res = self.call(worker, c, &out, trace.as_ref().map(|t| &t.trace));
         let mut scored = Scored {
             dataset: d.name.clone(),
             case: c.name.clone(),
             status: Status::Error,
-            scores: vec![],
+            judge_results: vec![],
             error: out.error.clone(),
             duration_seconds: out.duration_seconds,
         };
@@ -102,15 +87,14 @@ impl Judging<'_> {
                     run.write_trace(&d.name, &c.name, &fetched)?;
                     trace = Some(fetched);
                 }
-                scored.status = status_for(&res.scores, &out.error);
-                scored.scores = res.scores;
+                scored.status = status_for(&res.judge_results, &out.error);
+                scored.judge_results = res.judge_results;
             }
             Err(e) if e.is::<Interrupted>() => return Err(e),
             // A runner error is the more useful one to report.
             Err(e) if scored.error.is_empty() => scored.error = format!("judge failed: {e:#}"),
             Err(_) => {}
         }
-        run.write_scored(&scored)?;
         if !self.online {
             detail!("{}/{} judged", d.name, c.name);
         }
@@ -129,7 +113,7 @@ impl Judging<'_> {
     ) -> Result<CaseJudgeResult> {
         let d = self.d;
         let case = Case {
-            output: out.output.clone(),
+            run_results: out.run_results.clone(),
             conversation_id: out.conversation_id.clone(),
             ..c.clone()
         };
@@ -148,7 +132,7 @@ impl Judging<'_> {
             case,
             judges: &d.judges,
             error: Some(out.error.as_str()).filter(|e| !e.is_empty()),
-            seeds: handles_for(self.seeds, d, c, false)?,
+            seed_results: seed_results_for(self.seeds, d, c, false)?,
             judge_args: &d.judge_args,
             trace: saved_trace,
             started_at: out.started_at,

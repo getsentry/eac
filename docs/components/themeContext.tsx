@@ -24,7 +24,7 @@ function withFonts(theme: typeof lightTheme): typeof lightTheme {
   } as unknown as typeof lightTheme;
 }
 
-const THEMES = {
+export const THEMES = {
   light: withFonts(lightTheme),
   dark: withFonts(darkTheme as unknown as typeof lightTheme),
 };

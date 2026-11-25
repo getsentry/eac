@@ -16,6 +16,11 @@ pnpm typecheck  # TypeScript
 a short quick start and links into the docs, which start at `/introduction`.
 `components/docsShell.tsx` leaves out the sidebar on it.
 
+A toggle switches it between offline and online evals, each with its own
+example, steps and terminal (`components/terminal.tsx`). The terminal plays
+what the example prints, ANSI colors included. When the CLI's output changes,
+run each example and update its `output` in `EXAMPLES` to match.
+
 ## Adding a page
 
 1. Create `app/<slug>/page.mdx`, starting with `export const metadata = {title: '...'}`.

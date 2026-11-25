@@ -95,9 +95,7 @@ impl Judging<'_> {
             Err(e) if scored.error.is_empty() => scored.error = format!("judge failed: {e:#}"),
             Err(_) => {}
         }
-        if !self.online {
-            detail!("{}/{} judged", d.name, c.name);
-        }
+        detail!("{}/{} judged", d.name, c.name);
         let case = case_result(c, &out, &scored, trace.and_then(|t| t.metrics));
         Ok((scored, case))
     }

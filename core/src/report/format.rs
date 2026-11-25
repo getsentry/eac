@@ -1,27 +1,8 @@
-/// Three significant digits, like Go's %.3g: "1", "0.5", "0.667".
+/// A score to three decimals, without trailing zeros: "1", "0.5", "0.667".
 pub fn format_score(score: Option<f64>) -> String {
-    let Some(x) = score else {
-        return "—".to_string();
-    };
-    if x == 0.0 || !x.is_finite() {
-        return x.to_string();
-    }
-    // Rounds to three significant digits, e.g. "6.67e-1".
-    let sci = format!("{x:.2e}");
-    let (mantissa, exp) = sci.split_once('e').expect("exponent format");
-    let exp: i32 = exp.parse().expect("integer exponent");
-    if !(-4..3).contains(&exp) {
-        let sign = if exp < 0 { '-' } else { '+' };
-        return format!("{}e{sign}{:02}", trim_zeros(mantissa), exp.abs());
-    }
-    trim_zeros(&format!("{x:.*}", (2 - exp) as usize)).to_string()
-}
-
-fn trim_zeros(s: &str) -> &str {
-    if s.contains('.') {
-        s.trim_end_matches('0').trim_end_matches('.')
-    } else {
-        s
+    match score {
+        Some(x) => format!("{x:.3}").trim_end_matches('0').trim_end_matches('.').to_string(),
+        None => "—".to_string(),
     }
 }
 
@@ -67,8 +48,6 @@ mod tests {
         assert_eq!(format_score(Some(0.5)), "0.5");
         assert_eq!(format_score(Some(2.0 / 3.0)), "0.667");
         assert_eq!(format_score(Some(0.9999)), "1");
-        assert_eq!(format_score(Some(0.00012345)), "0.000123");
-        assert_eq!(format_score(Some(0.0000123)), "1.23e-05");
     }
 
     #[test]

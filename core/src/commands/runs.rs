@@ -102,7 +102,6 @@ pub fn teardown_uncached(engine: &mut Engine, seeds: &Seeds) -> Result<()> {
 pub fn judge_run(engine: &mut Engine, run: &Run, m: &Manifest) -> Result<Summary> {
     report::phase("judge");
     let (summary, results) = engine.judge(run, m)?;
-    run.write_summary(&summary)?;
     run.write_results(&results)?;
     for r in &results {
         report::saved(&run.results_file(&r.dataset_name));

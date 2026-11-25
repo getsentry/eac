@@ -8,7 +8,7 @@ use anyhow::Result;
 use serde::{Deserialize, Serialize};
 
 use super::dir::{read_json_or_default, write_json};
-use crate::schema::{nullable, DatasetRef, Handle, Seed};
+use crate::schema::{nullable, DatasetRef, Object, Seed};
 
 /// Keyed by seed_id, so cases needing the same fixture share one entry.
 #[derive(Clone, Debug, Default, Serialize, Deserialize)]
@@ -28,7 +28,7 @@ pub struct SeedEntry {
     /// Where the seed's code is, for tearing it down.
     pub code: DatasetRef,
     #[serde(default, deserialize_with = "nullable")]
-    pub handle: Handle,
+    pub seed_results: Object,
     /// Kept in the seed cache instead of torn down with the run.
     #[serde(default)]
     pub cached: bool,

@@ -24,8 +24,11 @@ fn print_offline(s: &Summary) {
         let name = format!("{}/{}", r.dataset, r.case);
         let status = r.status.as_str().to_uppercase();
         rows.push(vec![name.clone(), status, format_duration(r.duration_seconds)]);
-        for sc in &r.scores {
+        for sc in &r.judge_results {
             rows.push(vec![format!("  └ {}", sc.name), format_score(sc.score), String::new()]);
+            if let Some(error) = &sc.error {
+                errors.push(format!("{name} › {}: {}", sc.name, first_line(error)));
+            }
             let explanation = sc.explanation.as_deref().unwrap_or_default();
             if sc.score.is_some_and(|v| v < 1.0) && !explanation.is_empty() {
                 misses.push(format!("{name} › {}: {}", sc.name, first_line(explanation)));
@@ -63,7 +66,7 @@ fn print_online(s: &Summary) {
     print_table(&["Judge", "Mean score", "Cases"], &rows, None);
 
     let cases = paint(BOLD, &format!("{} {}", s.total, plural(s.total, "case", "cases")));
-    let below = paint(DIM, &format!("{} below 1 or errored; see scores/", s.failed + s.errors));
+    let below = paint(DIM, &format!("{} below 1 or errored; see results/", s.failed + s.errors));
     eprintln!("\n  {cases}  {below}");
     detail!("judged in {}", format_duration(s.duration_seconds));
 }

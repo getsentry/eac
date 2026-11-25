@@ -8,11 +8,10 @@ use chrono::Utc;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
-use super::cases::{Output, Scored, TraceFile};
+use super::cases::{Output, TraceFile};
 use super::manifest::Manifest;
 use super::results::RunResult;
 use super::seeds::Seeds;
-use super::summary::Summary;
 
 pub struct Run {
     pub id: String,
@@ -62,7 +61,7 @@ impl Run {
         Ok(Run { id, dir })
     }
 
-    /// What the seed phase saved: each seed's handle.
+    /// What the seed phase saved: each seed's results.
     pub fn seeds_file(&self) -> PathBuf {
         self.dir.join("seeds.json")
     }
@@ -90,20 +89,12 @@ impl Run {
         write_json(&self.seeds_file(), s)
     }
 
-    pub fn write_summary(&self, s: &Summary) -> Result<()> {
-        write_json(&self.dir.join("summary.json"), s)
-    }
-
     pub fn write_output(&self, o: &Output) -> Result<()> {
         write_json(&self.case_path("outputs", &o.dataset, &o.case), o)
     }
 
     pub fn write_trace(&self, dataset: &str, case: &str, t: &TraceFile) -> Result<()> {
         write_json(&self.case_path("traces", dataset, case), t)
-    }
-
-    pub fn write_scored(&self, s: &Scored) -> Result<()> {
-        write_json(&self.case_path("scores", &s.dataset, &s.case), s)
     }
 
     pub fn write_results(&self, results: &[RunResult]) -> Result<()> {
@@ -130,33 +121,6 @@ impl Run {
     /// None if the trace was never fetched.
     pub fn read_trace(&self, dataset: &str, case: &str) -> Option<TraceFile> {
         read_json(&self.case_path("traces", dataset, case)).ok()
-    }
-
-    pub fn read_scores(&self) -> Result<Vec<Scored>> {
-        let mut out = read_all::<Scored>(&self.dir.join("scores"))?;
-        out.sort_by(|a, b| (&a.dataset, &a.case).cmp(&(&b.dataset, &b.case)));
-        Ok(out)
-    }
-}
-
-/// Reads every .json file under dir, which may not exist.
-fn read_all<T: DeserializeOwned>(dir: &Path) -> Result<Vec<T>> {
-    let mut paths = Vec::new();
-    find_json(dir, &mut paths);
-    paths.iter().map(|p| read_json(p)).collect()
-}
-
-fn find_json(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
-    for entry in entries.flatten() {
-        let path = entry.path();
-        if entry.file_type().is_ok_and(|t| t.is_dir()) {
-            find_json(&path, out);
-        } else if path.extension().is_some_and(|ext| ext == "json") {
-            out.push(path);
-        }
     }
 }
 

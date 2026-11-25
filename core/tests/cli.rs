@@ -238,7 +238,7 @@ fn run_writes_results_and_fails_on_a_wrong_case() {
     let greets = &results["cases"][0];
     assert_eq!(greets["status"], "passed");
     assert_eq!(results["cases"][1]["status"], "failed");
-    assert_eq!(greets["otel_metrics"]["total_tokens"], 10.0);
+    assert_eq!(greets["llm_metrics"]["total_tokens"], 10.0);
     assert_eq!(greets["expected_output"], json!({"reply": "hello"}));
     assert_eq!(greets["attributes"], json!({"turns": 1, "splits": ["smoke"]}));
     assert!(greets["conversation_id"].as_str().unwrap().starts_with("eval-"));
@@ -255,7 +255,7 @@ fn run_writes_results_and_fails_on_a_wrong_case() {
         })
     );
     assert_eq!(results["metadata"], json!({"team": "chat", "tier": 1}));
-    assert_eq!(results["schema_version"], 3);
+    assert_eq!(results["schema_version"], 1);
     assert_eq!(results["source"]["trigger"], "local");
     assert!(results.get("summary").is_none(), "totals come from the cases");
 
@@ -267,7 +267,7 @@ fn run_writes_results_and_fails_on_a_wrong_case() {
         json!({"name": "chat", "mode": "offline", "runner": "./evals/chat_eval.py:Runner", "cases": "./evals/chat_eval.py:CASES"})
     );
     let judged = p.events("judge");
-    assert_eq!(judged[1]["seeds"], json!(["project", "scratch"]));
+    assert_eq!(judged[1]["seed_results"], json!(["project", "scratch"]));
     // The uncached seed is torn down with the run and the cached one stays.
     assert_eq!(names(&p.events("seed_teardown"), "name"), ["scratch"]);
     let cache = p.json(&p.path(".eac/seed-cache.json"));
@@ -286,8 +286,26 @@ fn phases_run_separately() {
     judged.code(1);
     assert_eq!(judged.stdout.trim(), id, "judge prints the id of the run it judged");
     assert!(p.events("seed_teardown").is_empty());
-    p.eac(&["offline", "seed", "--teardown", "--run", &id]).code(0);
-    assert_eq!(names(&p.events("seed_teardown"), "name"), ["scratch"]);
+}
+
+#[test]
+fn judging_again_can_change_the_judge_args() {
+    let p = Project::new(&base());
+    p.eac(&["offline", "run", "--case", "greets"]).code(0);
+    let strict = json!({"matches": {"strict": true}});
+    p.eac(&["offline", "judge", "--judge-args", &strict.to_string()]).code(0);
+    // The SDK checks them, and the run records them for its results and the
+    // next re-judge.
+    assert_eq!(p.events("validate").last().unwrap()["judge_args"], strict);
+    let judge_args =
+        |p: &Project| p.json(&p.latest().join("results/chat.json"))["args"]["judge_args"].clone();
+    assert_eq!(judge_args(&p), strict);
+    p.eac(&["offline", "judge"]).code(0);
+    assert_eq!(judge_args(&p), strict);
+
+    p.eac(&["offline", "judge", "--judge-args", r#"{"politeness": {}}"#])
+        .code(2)
+        .says("--judge-args names politeness");
 }
 
 #[test]
@@ -406,7 +424,7 @@ fn invalid_args_fail_before_anything_is_set_up() {
     let p = Project::new(&base());
     p.eac(&["offline", "run", "--args", r#"{"temperature": 1}"#])
         .code(2)
-        .says("invalid --args or --judge-args for chat: ValueError: unknown args: temperature");
+        .says("validating dataset chat: ValueError: unknown args: temperature");
     assert!(p.runs().is_empty());
     assert!(p.events("seed_setup").is_empty());
 }
@@ -433,7 +451,31 @@ fn cases_without_a_score_are_skipped_and_dont_fail_the_run() {
     let results = p.json(&p.latest().join("results/chat.json"));
     assert_eq!(results["cases"][0]["status"], "skipped");
     assert_eq!(results["cases"][1]["status"], "skipped");
-    assert_eq!(p.json(&p.latest().join("summary.json"))["skipped"], 2);
+}
+
+#[test]
+fn a_judge_that_raises_errors_its_case() {
+    let p = Project::new(&base());
+    p.write("broken-judge", "");
+    p.eac(&["offline", "run", "--case", "greets"])
+        .code(1)
+        .says("chat/greets › flaky: TimeoutError: the LLM timed out")
+        .says("1 errored");
+    let greets = &p.json(&p.latest().join("results/chat.json"))["cases"][0];
+    assert_eq!(greets["status"], "error");
+    assert_eq!(greets["judge_results"][0]["score"], 1.0);
+    assert_eq!(greets["judge_results"][1]["error"], "TimeoutError: the LLM timed out");
+}
+
+#[test]
+fn a_worker_that_breaks_the_protocol_fails_instead_of_hanging() {
+    let p = Project::new(&base());
+    p.write("bad-response", r#"{"id": "1", "result": {}}"#);
+    p.eac(&["list"])
+        .code(2)
+        .says(r#"python worker sent an invalid response to discover (invalid type: string "1""#);
+    p.write("bad-response", r#"{"id": 7, "result": {}}"#);
+    p.eac(&["list"]).code(2).says("(it answers request 7, not 1)");
 }
 
 #[test]
@@ -498,7 +540,7 @@ fn judges_fetch_traces_that_are_saved_for_judging_again() {
     let metrics = |p: &Project| {
         let results = p.json(&run.join("results/chat.json"));
         let greets = &results["cases"][0];
-        (greets["otel_metrics"]["total_tokens"].clone(), greets["otel_metrics"]["cost_usd"].clone())
+        (greets["llm_metrics"]["total_tokens"].clone(), greets["llm_metrics"]["cost_usd"].clone())
     };
     assert_eq!(metrics(&p), (json!(99.0), json!(0.5)));
 
@@ -516,7 +558,7 @@ fn a_seed_can_come_from_its_own_cache() {
     p.eac(&["offline", "run", "--split", "smoke"]).code(0).says("project came from its own cache");
     assert!(p.events("seed_setup").is_empty());
     let cache = p.json(&p.path(".eac/seed-cache.json"));
-    assert_eq!(cache["seeds"]["python:project-1"]["handle"], json!({"id": "shared"}));
+    assert_eq!(cache["seeds"]["python:project-1"]["seed_results"], json!({"id": "shared"}));
 
     // It's in the local seed cache now, so the next run doesn't ask for it.
     p.eac(&["offline", "run", "--split", "smoke"]).code(0).says("project (project-) cached");
@@ -634,8 +676,8 @@ fn online_run_fetches_the_window_with_judge_args() {
         })
     );
     // Only conv-0 has a trace.
-    assert_eq!(results["cases"][0]["otel_metrics"]["total_tokens"], 99.0);
-    assert_eq!(results["cases"][1]["otel_metrics"]["total_tokens"], 0.0);
+    assert_eq!(results["cases"][0]["llm_metrics"]["total_tokens"], 99.0);
+    assert_eq!(results["cases"][1]["llm_metrics"]["total_tokens"], 0.0);
 
     p.eac(&["online", "run", "--judge", "rude"]).code(2).says("has no online judge rude");
 }

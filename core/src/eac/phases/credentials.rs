@@ -21,9 +21,6 @@ pub enum Phase {
 
 pub const ALL_PHASES: &[Phase] = &[Phase::Seed, Phase::Execute, Phase::Judge];
 
-/// A credential to check, with the runtime whose SDK checks it.
-type Needed = (String, Credential);
-
 impl Engine {
     /// Checks what the datasets need for phases before any phase starts. On a
     /// terminal, offers to log in to the credentials that aren't set up. CI
@@ -51,9 +48,10 @@ impl Engine {
         self.ensure(needed)
     }
 
-    /// Checks each credential and, on a terminal, offers to log in to the ones
-    /// that aren't set up. Fails listing the ones that still aren't.
-    fn ensure(&mut self, needed: Vec<Needed>) -> Result<()> {
+    /// Checks each credential, which comes with the runtime whose SDK checks
+    /// it, and on a terminal offers to log in to the ones that aren't set up.
+    /// Fails listing the ones that still aren't.
+    fn ensure(&mut self, needed: Vec<(String, Credential)>) -> Result<()> {
         if needed.is_empty() {
             return Ok(());
         }
@@ -65,7 +63,7 @@ impl Engine {
 
         let mut failures = Vec::new();
         // Each credential logged in to, with the variables its login set.
-        let mut logins: Vec<(Needed, BTreeMap<String, String>)> = Vec::new();
+        let mut logins: Vec<((String, Credential), BTreeMap<String, String>)> = Vec::new();
         for ((runtime, c), ok) in needed.into_iter().zip(checked) {
             if ok {
                 continue;
@@ -86,7 +84,8 @@ impl Engine {
         if !logins.is_empty() {
             // Workers restart once, after every login, since imports can be slow.
             self.add_login_env(logins.iter().flat_map(|(_, env)| env.clone()).collect());
-            let logged_in: Vec<Needed> = logins.iter().map(|(n, _)| n.clone()).collect();
+            let logged_in: Vec<(String, Credential)> =
+                logins.iter().map(|(n, _)| n.clone()).collect();
             let rechecked = self.check(&logged_in)?;
             let mut working = BTreeMap::new();
             for (((_, c), env), ok) in logins.into_iter().zip(rechecked) {
@@ -107,7 +106,7 @@ impl Engine {
     }
 
     /// Whether each credential works, asking the SDK of each one's runtime.
-    fn check(&mut self, needed: &[Needed]) -> Result<Vec<bool>> {
+    fn check(&mut self, needed: &[(String, Credential)]) -> Result<Vec<bool>> {
         let mut ok = vec![false; needed.len()];
         let runtimes: BTreeSet<&str> = needed.iter().map(|(r, _)| r.as_str()).collect();
         for runtime in runtimes {
@@ -163,7 +162,7 @@ impl Engine {
 }
 
 /// What the datasets need for phases, each credential once.
-fn needed(datasets: &[Dataset], phases: &[Phase]) -> Vec<Needed> {
+fn needed(datasets: &[Dataset], phases: &[Phase]) -> Vec<(String, Credential)> {
     let mut needed = Vec::new();
     for d in datasets {
         if phases.contains(&Phase::Seed) {
@@ -184,7 +183,7 @@ fn needed(datasets: &[Dataset], phases: &[Phase]) -> Vec<Needed> {
 /// Adds the credentials needed doesn't have yet. Credentials with the same
 /// key are the same, and each runtime checks its own.
 fn add<'a>(
-    needed: &mut Vec<Needed>,
+    needed: &mut Vec<(String, Credential)>,
     runtime: &str,
     credentials: impl IntoIterator<Item = &'a Credential>,
 ) {

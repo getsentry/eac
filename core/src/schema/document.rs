@@ -17,36 +17,35 @@ pub fn document() -> Value {
 
     m.add::<DiscoverParams, DiscoverResult>(
         "discover",
-        "Imports the dataset's code and describes it, with no side effects beyond the import.",
+        "Imports the dataset's code and describes it.",
     );
     m.add::<ArgsValidateParams, ArgsValidateResult>(
         "args.validate",
-        "Returns what the run's runner and judges need, before anything is set up. Return an error to reject the args.",
+        "Returns the credentials the run's runner and judges need.",
     );
     m.add::<SeedSetupParams, SeedSetupResult>(
         "seed.setup",
-        "Sets up a seed, or loads a cached one from its own cache. eac sends each seed key once.",
+        "Sets up a seed, or loads a cached one from its own cache.",
     );
     m.add::<SeedTeardownParams, Value>(
         "seed.teardown",
-        "Tears down a seed that seed.setup returned.",
+        "Tears down a seed, removing a cached one from its own cache first.",
     );
     m.add::<CaseRunParams, CaseRunResult>(
         "case.run",
-        "Runs the system under test on a case and returns its raw output, unscored.",
+        "Runs the system under test on a case and returns its run results.",
     );
     m.add::<CaseJudgeParams, CaseJudgeResult>(
         "case.judge",
-        "Scores a recorded output with the case's judges, or with the judges in params if any are named. \
-         Without a saved trace, the judges may fetch one.",
+        "Scores a case's run results with its judges, or the judges in params.",
     );
     m.add::<OnlineExecuteParams, OnlineExecuteResult>(
         "online.execute",
-        "Returns at most limit production runs from the window, as cases with their outputs.",
+        "Returns up to `limit` production runs from the window, as cases with their outputs.",
     );
     m.add::<OnlineJudgeParams, CaseJudgeResult>(
         "online.judge",
-        "Scores a collected case with the named online judges.",
+        "Scores a collected case with the judges picked with --judge.",
     );
     m.add::<CredentialsCheckParams, CredentialsCheckResult>(
         "credentials.check",
@@ -54,7 +53,7 @@ pub fn document() -> Value {
     );
     m.add::<CredentialsLoginParams, CredentialsLoginResult>(
         "credentials.login",
-        "Logs in to a credential. Sent to a worker started on the terminal, so login can prompt.",
+        "Logs in to a credential. Runs on the terminal, so it can prompt.",
     );
 
     json!({

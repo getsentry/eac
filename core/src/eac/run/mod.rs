@@ -2,12 +2,10 @@
 //! run as a separate command:
 //!
 //!     manifest.json             what was discovered and selected
-//!     seeds.json                seed id -> handle, for every seed the run used
+//!     seeds.json                seed id -> seed results, for every seed the run used
 //!     outputs/<ds>/<case>.json  raw output, no scores
 //!     traces/<ds>/<case>.json   agent traces the judges fetched
-//!     scores/<ds>/<case>.json   scores and status
-//!     results/<ds>.json         each dataset's results, for scripts to upload
-//!     summary.json              totals
+//!     results/<ds>.json         each dataset's scores, for scripts to upload
 //!
 //! Cached seeds outlive runs, in <artifacts>/seed-cache.json.
 

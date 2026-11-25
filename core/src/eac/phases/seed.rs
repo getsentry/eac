@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::eac::{
     read_seed_cache, seed_id, write_seed_cache, Dataset, Engine, Manifest, SeedEntry, Seeds,
 };
-use crate::schema::{Case, Handle, SeedSetupParams, SeedSetupResult, SeedTeardownParams};
+use crate::schema::{Case, Object, SeedSetupParams, SeedSetupResult, SeedTeardownParams};
 
 impl Engine {
     /// Sets up every seed the run's cases need, once per seed id. Cached seeds
@@ -48,7 +48,7 @@ impl Engine {
                     runtime: d.runtime.clone(),
                     dataset: d.name.clone(),
                     code: d.code.clone(),
-                    handle: res.handle,
+                    seed_results: res.seed_results,
                     cached: seed.cache,
                 };
                 if seed.cache {
@@ -104,8 +104,11 @@ impl Engine {
     }
 
     fn teardown_one(&mut self, entry: &SeedEntry) -> Result<()> {
-        let params =
-            SeedTeardownParams { dataset: &entry.code, seed: &entry.seed, handle: &entry.handle };
+        let params = SeedTeardownParams {
+            dataset: &entry.code,
+            seed: &entry.seed,
+            seed_results: &entry.seed_results,
+        };
         match self.call::<Value>(&entry.runtime, "seed.teardown", params) {
             Ok(_) => detail!("tore down {} ({})", entry.seed.name, entry.dataset),
             Err(e) => {
@@ -117,19 +120,19 @@ impl Engine {
     }
 }
 
-/// The case's seed handles by seed name. Executing needs every one, but
+/// The case's seed results by seed name. Executing needs every one, but
 /// judging makes do with what the run has.
-pub(super) fn handles_for<'a>(
+pub(super) fn seed_results_for<'a>(
     seeds: &'a Seeds,
     d: &Dataset,
     c: &'a Case,
     required: bool,
-) -> Result<BTreeMap<&'a str, &'a Handle>> {
-    let mut handles = BTreeMap::new();
+) -> Result<BTreeMap<&'a str, &'a Object>> {
+    let mut seed_results = BTreeMap::new();
     for seed in &c.seeds {
         match seeds.seeds.get(&seed_id(&d.runtime, seed)) {
             Some(entry) => {
-                handles.insert(seed.name.as_str(), &entry.handle);
+                seed_results.insert(seed.name.as_str(), &entry.seed_results);
             }
             None if required => bail!(
                 "case {}/{} needs seed {:?} but it is missing from seeds.json: run 'eac offline seed' first",
@@ -140,5 +143,5 @@ pub(super) fn handles_for<'a>(
             None => {}
         }
     }
-    Ok(handles)
+    Ok(seed_results)
 }

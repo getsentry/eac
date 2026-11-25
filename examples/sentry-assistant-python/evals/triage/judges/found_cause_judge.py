@@ -8,9 +8,9 @@ class FoundCauseJudge(Judge):
 
     name = "found_cause"
 
-    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
         expected = case.expected_output["function"]
-        actual = case.output.get("function")
+        actual = case.run_results.get("function")
         
         # Accepts "checkout.apply_coupon()" for "apply_coupon".
         if (actual or "").split(".")[-1].removesuffix("()") == (expected or ""):

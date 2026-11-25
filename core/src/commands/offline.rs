@@ -6,9 +6,8 @@ use anyhow::Result;
 
 use super::runs::{
     check_judge_args, create_run, fail_on, judge_run, open_run, seed_execute_judge, seed_run,
-    teardown_uncached,
 };
-use crate::cli::{PhaseArgs, PruneArgs, RunArgs, RunFlags, SeedArgs};
+use crate::cli::{OfflineJudgeArgs, PhaseArgs, PruneArgs, RunArgs, RunFlags, SeedArgs};
 use crate::eac::{
     seed_id, select, Discovered, Engine, Manifest, Phase, Run, Selection, ALL_PHASES,
 };
@@ -29,19 +28,6 @@ pub fn seed(a: &SeedArgs) -> Result<()> {
     Ok(())
 }
 
-/// Tears down a run's uncached seeds. Cached ones are kept for later runs.
-pub fn teardown(a: &SeedArgs) -> Result<()> {
-    let mut engine = a.scope.project.engine()?;
-    let run = Run::open(&engine.config().artifacts, &a.run)?;
-    let seeds = run.read_seeds()?;
-    if seeds.seeds.values().all(|e| e.cached) {
-        info!("run {} has no uncached seeds; 'eac offline prune' tears down cached ones", run.id);
-        return Ok(());
-    }
-    engine.check_seed_credentials(seeds.seeds.values().filter(|e| !e.cached))?;
-    teardown_uncached(&mut engine, &seeds)
-}
-
 /// Executes a seeded run: runs the system under test on each case and saves
 /// its output.
 pub fn execute(a: &PhaseArgs) -> Result<()> {
@@ -57,11 +43,22 @@ pub fn execute(a: &PhaseArgs) -> Result<()> {
     Ok(())
 }
 
-/// Re-scores a run's recorded outputs without re-running the system.
-pub fn judge(a: &PhaseArgs) -> Result<()> {
+/// Re-scores a run's recorded outputs without re-running the system, with
+/// the judge args the run recorded unless --judge-args replaces them.
+pub fn judge(a: &OfflineJudgeArgs) -> Result<()> {
     let mut engine = a.project.engine()?;
     engine.set_concurrency(a.concurrency);
-    let (run, m) = open_run(&engine, &a.run, Mode::Offline, "judge")?;
+    let (run, mut m) = open_run(&engine, &a.run, Mode::Offline, "judge")?;
+    if let Some(judge_args) = &a.judge_args {
+        check_judge_args(judge_args, m.datasets.iter().flat_map(|d| d.used_judges()))?;
+        for d in &mut m.datasets {
+            d.judge_args = judge_args.clone();
+            let args = d.args.clone();
+            engine.validate_args(d, &args)?;
+        }
+        // Recorded, so results and a later re-judge use them.
+        run.write_manifest(&m)?;
+    }
     engine.check_credentials(&m.datasets, &[Phase::Judge])?;
     fail_on(judge_run(&mut engine, &run, &m)?)
 }

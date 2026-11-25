@@ -35,7 +35,7 @@ Reply with JSON: {"grounded": <true or false>, "fix_works": <true or false>, \
             return None
         return AgentTrace(trace=conversation["messages"], metrics=LLMMetrics(**conversation["usage"]))
 
-    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
         if agent_trace is None:
             return None
         with client() as openrouter:

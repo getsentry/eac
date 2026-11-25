@@ -7,9 +7,10 @@ A needs.json in the project root lists the variables of the stand-in
 credentials that the seeds, runner and judges need, e.g. {"seed": ["TOKEN_A"]}.
 Those whose names end in MANUAL can only be set up by hand.
 
-A shared-seeds.json maps seed keys to the handles the seeds' own cache has, and
+A shared-seeds.json maps seed keys to the results the seeds' own cache has, and
 a `traces` file lets the judges fetch traces, which every conversation but
-conv-1 has.
+conv-1 has. A `broken-judge` file adds a judge named flaky that raises on every
+case.
 """
 
 import copy
@@ -130,13 +131,13 @@ def seed_setup(seed):
         shared = {}
     if seed.get("cache", True) and seed["key"] in shared:
         log("seed_load", name=seed["name"])
-        return {"handle": shared[seed["key"]], "from_cache": True}
+        return {"seed_results": shared[seed["key"]], "from_cache": True}
     log("seed_setup", name=seed["name"])
-    return {"handle": {"id": seed["key"]}}
+    return {"seed_results": {"id": seed["key"]}}
 
 
-def seed_teardown(seed, handle):
-    log("seed_teardown", name=seed["name"], key=seed["key"], cache=seed.get("cache", True), handle=handle)
+def seed_teardown(seed, seed_results):
+    log("seed_teardown", name=seed["name"], key=seed["key"], cache=seed.get("cache", True), seed_results=seed_results)
 
 
 def fetch_trace(conversation_id):
@@ -150,51 +151,53 @@ def fetch_trace(conversation_id):
     }
 
 
-def run_case(case, seeds, args, conversation_id):
+def run_case(case, seed_results, args, conversation_id):
     log(
         "run",
         case=case["name"],
-        seeds=sorted(seeds),
+        seed_results=sorted(seed_results),
         args=args,
         conversation_id=conversation_id,
         together=together("run", case["name"]),
     )
-    output = {"reply": case["input"]["reply"], "model": args.get("model"), "attributes": {"turns": 1}}
-    return {"output": output, "metrics": {"total_tokens": 10, "cost_usd": 0.001, "llm_calls": 1}}
+    run_results = {"reply": case["input"]["reply"], "model": args.get("model"), "attributes": {"turns": 1}}
+    return {"run_results": run_results, "metrics": {"total_tokens": 10, "cost_usd": 0.001, "llm_calls": 1}}
 
 
-def judge(case, output, judges, seeds, trace, run):
-    fetched = fetch_trace(run.get("conversation_id")) if trace is None and output is not None else None
+def judge(case, run_results, judges, seed_results, trace, run):
+    fetched = fetch_trace(run.get("conversation_id")) if trace is None and run_results is not None else None
     if fetched:
         trace = fetched["trace"]
     log(
         "judge",
         case=case["name"],
         judges=judges,
-        seeds=sorted(seeds),
+        seed_results=sorted(seed_results),
         trace=trace,
         conversation_id=run.get("conversation_id"),
         timed="started_at" in run and "ended_at" in run,
         together=together("judge", case["name"]),
     )
-    ok = output is not None and output["reply"] == case["expected_output"]["reply"]
-    scores = [
+    ok = run_results is not None and run_results["reply"] == case["expected_output"]["reply"]
+    judge_results = [
         {
             "name": name,
             "score": 1.0 if ok else 0.0,
-            "explanation": None if ok else f"replied {output['reply']!r}",
-            "metadata": {"saw_trace": trace is not None, "seeds": sorted(seeds)},
+            "explanation": None if ok else f"replied {run_results['reply']!r}",
+            "metadata": {"saw_trace": trace is not None, "seed_results": sorted(seed_results)},
         }
         for name in judges or ["matches"]
     ]
-    return {"scores": scores, **(fetched or {})}
+    if os.path.exists("broken-judge"):
+        judge_results.append({"name": "flaky", "error": "TimeoutError: the LLM timed out"})
+    return {"judge_results": judge_results, **(fetched or {})}
 
 
 def collect(since, until, limit, sample_rate, args):
     log("collect", since=since, until=until, limit=limit, sample_rate=sample_rate, args=args)
     cases = [
-        {"name": "trace_0", "conversation_id": "conv-0", "input": {"q": "hi"}, "output": {"reply": "thanks!"}},
-        {"name": "trace_1", "conversation_id": "conv-1", "input": {"q": "hey"}, "output": {"reply": ""}},
+        {"name": "trace_0", "conversation_id": "conv-0", "input": {"q": "hi"}, "run_results": {"reply": "thanks!"}},
+        {"name": "trace_1", "conversation_id": "conv-1", "input": {"q": "hey"}, "run_results": {"reply": ""}},
     ]
     return cases[:limit]
 
@@ -208,6 +211,6 @@ def online_judge(case, judges, judge_args, trace):
         judge_args=judge_args,
         together=together("online_judge", case["name"]),
     )
-    reply = (case.get("output") or {}).get("reply", "")
+    reply = (case.get("run_results") or {}).get("reply", "")
     checks = {"nonempty": bool(reply), "polite": "thanks" in reply}
-    return {"scores": [{"name": j, "score": 1.0 if checks[j] else 0.0} for j in judges], **(fetched or {})}
+    return {"judge_results": [{"name": j, "score": 1.0 if checks[j] else 0.0} for j in judges], **(fetched or {})}

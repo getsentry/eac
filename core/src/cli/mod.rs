@@ -15,7 +15,6 @@ pub fn dispatch(command: Command) -> Result<()> {
     match command {
         Command::List(a) => commands::list(&a),
         Command::Schema { which } => commands::schema(which),
-        Command::Offline(Offline::Seed(a)) if a.teardown => offline::teardown(&a),
         Command::Offline(Offline::Seed(a)) => offline::seed(&a),
         Command::Offline(Offline::Execute(a)) => offline::execute(&a),
         Command::Offline(Offline::Judge(a)) => offline::judge(&a),

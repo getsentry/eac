@@ -2,7 +2,7 @@ export const metadata = {title: 'Judges'};
 
 # Judges
 
-A judge looks at one case's output and gives it a score between 0 and 1. Judges are your own code: subclass `Judge`, read `case.output`, and return a `Score`.
+A judge looks at one case's output and gives it a score between 0 and 1. Judges are your own code: subclass `Judge`, read `case.run_results`, and return a `Score`.
 
 <LanguageCode>
 
@@ -18,10 +18,10 @@ class FoundIssueJudge(Judge):
 
     name = "found_issue"
 
-    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
         error = case.expected_output["error"]
-        expected = seeds["incident"]["issues"][error] if error else None
-        actual = case.output.get("issue")
+        expected = seed_results["incident"]["issues"][error] if error else None
+        actual = case.run_results.get("issue")
 
         if actual == expected:
             return Score.passed(self.name)
@@ -32,9 +32,9 @@ class FoundIssueJudge(Judge):
 
 </LanguageCode>
 
-`seeds` holds the case's fixtures by name, the same ones the runner got. This judge needs them because the issue's ID only exists once the seed has created it.
+`seed_results` holds what the case's seeds set up, by name, the same as the runner got. This judge needs them because the issue's ID only exists once the seed has created it.
 
-If the judge doesn't apply to a case, return `None`. A score of `None` is saved but doesn't count toward pass or fail. If a judge throws, it scores 0, with an explanation starting "judge error".
+If the judge doesn't apply to a case, return `None`. A score of `None` is saved but doesn't count toward pass or fail. If a judge throws, its score records the error instead, and the case errors.
 
 ## Reading agent traces
 
@@ -73,7 +73,7 @@ An LLM judge asks a model to grade the trace. This one asks two true-or-false qu
 <CodeFile filename="evals/triage/judges/triage_llm_judge.py" source="examples/sentry-assistant-python/evals/triage/judges/triage_llm_judge.py">
 
 ```python
-    def judge(self, case: Case, *, seeds: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
         if agent_trace is None:
             return None
         with client() as openrouter:
@@ -115,3 +115,5 @@ eac offline run --judge-args '{"triage_llm_judge": {"model": "openai/gpt-6.2-sol
 ```
 
 The judge gets its entry as `self.args`, a plain dict, or `{}` without one. eac doesn't check what's inside, so check anything you rely on. It does reject a name that no judge in the run has, to catch typos.
+
+To try new settings without running the cases again, re-judge the last run with them: `eac offline judge --judge-args '...'`.

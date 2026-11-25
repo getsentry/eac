@@ -4,7 +4,7 @@ from eac.judge import Judge
 from eac.models import AgentRun, AgentTrace, Case, LLMMetrics, Score, Window, from_jsonl, stable_hash
 from eac.protocol import PROTOCOL_VERSION
 from eac.runner import OfflineRunner, OnlineRunner
-from eac.seed import Seed, current_week_salt
+from eac.seed import Seed
 
 __all__ = [
     "__version__",
@@ -20,7 +20,6 @@ __all__ = [
     "Score",
     "Seed",
     "Window",
-    "current_week_salt",
     "from_jsonl",
     "stable_hash",
 ]

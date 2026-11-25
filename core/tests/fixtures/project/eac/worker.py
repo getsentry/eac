@@ -7,6 +7,9 @@ control behavior from there.
 Its stand-in credentials are set up when the variable their fields name is
 "good". Logging in prints a line and returns that, unless the variable's name
 ends in REFUSED.
+
+A `bad-response` file in its cwd makes it answer with that file's line
+instead, then exit.
 """
 
 import importlib
@@ -56,16 +59,16 @@ def handle(method, p):
     if method == "seed.setup":
         return ds.seed_setup(p["seed"])
     if method == "seed.teardown":
-        ds.seed_teardown(p["seed"], p.get("handle", {}))
+        ds.seed_teardown(p["seed"], p.get("seed_results", {}))
         return {}
     if method == "case.run":
-        return ds.run_case(p["case"], p.get("seeds", {}), p.get("args", {}), p["conversation_id"])
+        return ds.run_case(p["case"], p.get("seed_results", {}), p.get("args", {}), p["conversation_id"])
     if method == "case.judge":
         case = p["case"]
         run = {k: p[k] for k in ("started_at", "ended_at") if k in p}
         if "conversation_id" in case:
             run["conversation_id"] = case["conversation_id"]
-        return ds.judge(case, case.get("output"), p.get("judges", []), p.get("seeds", {}), p.get("trace"), run)
+        return ds.judge(case, case.get("run_results"), p.get("judges", []), p.get("seed_results", {}), p.get("trace"), run)
     if method == "online.execute":
         w = p["window"]
         return {"cases": ds.collect(w["since"], w["until"], w["limit"], w["sample_rate"], p.get("args", {}))}
@@ -84,6 +87,13 @@ def main():
     send({"protocol": 1})
     for line in os.fdopen(3):
         request = json.loads(line)
+        if os.path.exists("bad-response"):
+            # Exits after, so a CLI that skipped the line fails the test
+            # instead of hanging it.
+            with open("bad-response") as f:
+                out.write(f.read().strip() + "\n")
+            out.flush()
+            return
         try:
             send({"id": request["id"], "result": handle(request["method"], request.get("params") or {})})
         except Exception as exc:

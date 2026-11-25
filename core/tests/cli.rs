@@ -410,7 +410,7 @@ fn online_cases_are_judged_at_once_with_concurrency() {
     let p = Project::new(&base());
     p.write("rendezvous", "2");
     let args = ["online", "run", "--judge", "nonempty", "--concurrency", "2"];
-    p.eac(&args).code(0);
+    p.eac(&args).code(0).says("chat/trace_0 judged").says("chat/trace_1 judged");
     let calls = p.events("online_judge");
     assert_eq!(calls.len(), 2);
     assert!(calls.iter().all(|c| c["together"] == true), "{calls:?}");

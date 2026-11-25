@@ -1,5 +1,6 @@
 'use client';
 
+import {useState} from 'react';
 import styled from '@emotion/styled';
 import {IconArrow} from '@sentry/icons/arrow';
 import {IconGithub} from '@sentry/icons/github';
@@ -7,7 +8,10 @@ import {LinkButton} from '@sentry/scraps/button';
 import {InlineCode} from '@sentry/scraps/code';
 import {CodeBlock} from '@sentry/scraps/codeBlock';
 import {Flex, Stack} from '@sentry/scraps/layout';
+import {SegmentedControl} from '@sentry/scraps/segmentedControl';
 import {Heading, Text} from '@sentry/scraps/text';
+
+import {Terminal} from './terminal';
 
 const REPO_URL = 'https://github.com/getsentry/eac';
 
@@ -16,13 +20,30 @@ brew install getsentry/tap/eac
 
 pip install -e sdks/python               # needs Python 3.11+`;
 
-const DATASET_YML = `name: chat
+// eac's colors (core/src/report/mod.rs), for the outputs below.
+const [B, D, R, G, Y, X] = ['1', '2', '31', '32', '33', '0'].map(c => `\x1b[${c}m`);
+
+const EXAMPLES = {
+  offline: {
+    summary: 'Offline evals run your AI system on cases you write, and judge what it does.',
+    write: {
+      title: 'Write an eval',
+      description: (
+        <>
+          Add a <InlineCode>dataset.yml</InlineCode> anywhere in your repo, with an{' '}
+          <InlineCode>offline</InlineCode> section: the runner that calls your system, and
+          the cases to run it on.
+        </>
+      ),
+    },
+    datasetYml: `name: chat
 runtime: python
 offline:
   runner: ./dataset.py:ChatRunner
-  cases: ./dataset.py:CASES`;
+  cases: ./dataset.py:CASES`,
+    datasetPy: `from typing import Any
 
-const DATASET_PY = `from eac import Case, Judge, OfflineRunner, Score
+from eac import Case, Judge, OfflineRunner, Score
 
 
 def reply(query: str) -> str:
@@ -52,42 +73,163 @@ class GreetsJudge(Judge):
 CASES = [
     Case(name="greeting", input={"query": "hi"}, judges=[GreetsJudge()]),
     Case(name="goodbye", input={"query": "bye"}, judges=[GreetsJudge()]),
-]`;
+]`,
+    run: {
+      description:
+        'eac seeds fixtures, runs each case, judges the output and prints the results.',
+      result: (
+        <>
+          It prints the run at the top of this page: <InlineCode>greeting</InlineCode>{' '}
+          passes, <InlineCode>goodbye</InlineCode> fails.
+        </>
+      ),
+    },
+    command: 'eac offline run --dataset chat',
+    output: `
+${B}DISCOVER${X}
+  chat                     2/2 cases  evals/chat/dataset.yml
 
-const RUN = 'eac offline run --dataset chat';
+${B}SEED${X}
+  ${D}no seeds${X}
 
-const RUN_OUTPUT = `RESULTS
+${B}EXECUTE${X}
+  ${D}chat/greeting ran in 0.00s${X}
+  ${D}chat/goodbye ran in 0.00s${X}
+
+${B}JUDGE${X}
+  ${D}chat/greeting judged${X}
+  ${D}chat/goodbye judged${X}
+
+${B}RESULTS${X}
   +------------------+----------------+----------+
   | Case             | Status / score | Duration |
   +==================+================+==========+
-  | chat/greeting    | PASSED         | 0.00s    |
+  | chat/greeting    | ${G}PASSED        ${X} | 0.00s    |
   |   └ greets_judge | 1              |          |
-  | chat/goodbye     | FAILED         | 0.00s    |
+  | chat/goodbye     | ${R}FAILED        ${X} | 0.00s    |
   |   └ greets_judge | 0              |          |
   +------------------+----------------+----------+
 
-  Below 1
-    chat/goodbye › greets_judge: no greeting in 'see you later'
+  ${B}Below 1${X}
+    ${D}chat/goodbye › greets_judge: no greeting in 'see you later'${X}
 
-  2 cases  1 passed  1 failed  0 errored`;
+  ${B}2 cases${X}  ${G}1 passed${X}  ${R}1 failed${X}  ${Y}0 errored${X}`,
+  },
+  online: {
+    summary:
+      'Online evals judge what your AI system already did in production. Nothing is re-run.',
+    write: {
+      title: 'Collect production runs',
+      description: (
+        <>
+          Add a <InlineCode>dataset.yml</InlineCode> with an <InlineCode>online</InlineCode>{' '}
+          section: the runner that collects what your system did in production, and the
+          judges that score it.
+        </>
+      ),
+    },
+    datasetYml: `name: chat
+runtime: python
+online:
+  runner: ./dataset.py:ChatRunner
+  judges:
+    - name: greets_judge
+      path: ./dataset.py:GreetsJudge`,
+    datasetPy: `from datetime import datetime
+from typing import Any
+
+from eac import Case, Judge, OnlineRunner, Score, Window
+
+
+def recent_conversations(since: datetime, until: datetime) -> list[dict[str, Any]]:
+    return [  # query your production logs or traces here
+        {"id": "conv-1", "query": "hi", "response": "hello there"},
+        {"id": "conv-2", "query": "hey", "response": "hello!"},
+        {"id": "conv-3", "query": "bye", "response": "see you later"},
+    ]
+
+
+class ChatRunner(OnlineRunner):
+    def collect_cases(self, window: Window) -> list[Case]:
+        conversations = recent_conversations(window.since, window.until)
+        return [
+            Case(
+                name=c["id"],
+                input={"query": c["query"]},
+                run_results={"response": c["response"]},
+                conversation_id=c["id"],
+            )
+            for c in conversations[: window.limit]
+            if window.samples(c["id"])
+        ]
+
+
+class GreetsJudge(Judge):
+    name = "greets_judge"
+
+    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+        response = case.run_results.get("response", "")
+        if "hello" in response:
+            return Score(name=self.name, score=1.0)
+
+        return Score(
+            name=self.name,
+            score=0.0,
+            explanation=f"no greeting in {response!r}",
+        )`,
+    run: {
+      description:
+        'eac collects the last day of production runs, judges each one and prints the average scores. Online runs never fail.',
+      result: (
+        <>
+          It prints the run at the top of this page: <InlineCode>greets_judge</InlineCode>{' '}
+          averages 0.667, as one of the three conversations doesn&apos;t greet.
+        </>
+      ),
+    },
+    command: 'eac online run --judge greets_judge --since 24h',
+    output: `
+${B}EXECUTE${X}
+  chat                     3 cases
+
+${B}JUDGE${X}
+  ${D}chat/conv-1 judged${X}
+  ${D}chat/conv-2 judged${X}
+  ${D}chat/conv-3 judged${X}
+
+${B}RESULTS${X}
+  +--------------+------------+-------+
+  | Judge        | Mean score | Cases |
+  +==============+============+=======+
+  | greets_judge | 0.667      | 3     |
+  +--------------+------------+-------+
+
+  ${B}3 cases${X}  ${D}1 below 1 or errored${X}`,
+  },
+};
+
+type Mode = keyof typeof EXAMPLES;
 
 export function Landing() {
+  const [mode, setMode] = useState<Mode>('offline');
+  const example = EXAMPLES[mode];
+
   return (
     <Wrapper>
       <Hero>
-        <Stack gap="xl" align="center">
+        <HeroCopy>
           <HeroTitle as="h1" size="4xl">
             Evals-as-Code (eac)
           </HeroTitle>
-          <Stack gap="md" align="center">
-            <Text as="p" size="xl" align="center">
+          <Stack gap="md">
+            <Text as="p" size="xl">
               EAC is a command line tool & SDKs to write evals for AI systems.
             </Text>
-            <Text as="p" size="lg" align="center">
+            <Text as="p" size="lg" variant="muted">
               It handles fixtures, running and judging your AI system, all configurable through code.
             </Text>
           </Stack>
-          <Flex gap="md" wrap="wrap" justify="center">
+          <HeroRow>
             <LinkButton
               to="/introduction"
               variant="primary"
@@ -98,50 +240,48 @@ export function Landing() {
             <LinkButton href={REPO_URL} external icon={<IconGithub />}>
               GitHub
             </LinkButton>
-          </Flex>
+          </HeroRow>
+        </HeroCopy>
+        <Stack gap="md" minWidth="0">
+          <HeroRow>
+            <ModeToggle mode={mode} onChange={setMode} />
+          </HeroRow>
+          {/* Keyed, so switching plays the new run from the start. */}
+          <Terminal key={mode} command={example.command} output={example.output} />
         </Stack>
       </Hero>
 
       <Section aria-labelledby="get-started">
-        <Heading as="h2" size="2xl" id="get-started">
-          Get started
-        </Heading>
+        <Stack gap="md">
+          <Flex gap="md" wrap="wrap" align="center" justify="between">
+            <Heading as="h2" size="2xl" id="get-started">
+              Get started
+            </Heading>
+            <ModeToggle mode={mode} onChange={setMode} />
+          </Flex>
+          <Text as="p" variant="muted" size="md" density="comfortable">
+            {example.summary}
+          </Text>
+        </Stack>
 
         <Steps>
           <Step number={1} title="Install">
             <CodeBlock language="bash">{INSTALL}</CodeBlock>
           </Step>
-          <Step
-            number={2}
-            title="Write an eval"
-            description={
-              <>
-                Add a <InlineCode>dataset.yml</InlineCode> anywhere in your repo.
-              </>
-            }
-          >
+          <Step number={2} title={example.write.title} description={example.write.description}>
             <Stack gap="md">
               <CodeBlock filename="evals/chat/dataset.yml" language="yaml">
-                {DATASET_YML}
+                {example.datasetYml}
               </CodeBlock>
               <CodeBlock filename="evals/chat/dataset.py" language="python">
-                {DATASET_PY}
+                {example.datasetPy}
               </CodeBlock>
             </Stack>
           </Step>
-          <Step
-            number={3}
-            title="Run it"
-            description="eac seeds fixtures, runs each case, judges the output and prints the results."
-          >
-            <Stack gap="md">
-              <CodeBlock language="bash">{RUN}</CodeBlock>
-              <CodeBlock filename="Output" hideCopyButton>
-                {RUN_OUTPUT}
-              </CodeBlock>
-            </Stack>
+          <Step number={3} title="Run it" description={example.run.description}>
+            <CodeBlock language="bash">{example.command}</CodeBlock>
             <Text variant="muted" size="md" density="comfortable">
-              <InlineCode>greeting</InlineCode> passes, <InlineCode>goodbye</InlineCode> fails.
+              {example.run.result}
             </Text>
           </Step>
         </Steps>
@@ -167,6 +307,15 @@ export function Landing() {
         </CtaBand>
       </Section>
     </Wrapper>
+  );
+}
+
+function ModeToggle({mode, onChange}: {mode: Mode; onChange: (mode: Mode) => void}) {
+  return (
+    <SegmentedControl value={mode} onChange={onChange} size="sm">
+      <SegmentedControl.Item key="offline">Offline evals</SegmentedControl.Item>
+      <SegmentedControl.Item key="online">Online evals</SegmentedControl.Item>
+    </SegmentedControl>
   );
 }
 
@@ -202,7 +351,7 @@ function Step({
 }
 
 const Wrapper = styled('main')`
-  max-width: 960px;
+  max-width: 1100px;
   margin: 0 auto;
   padding: 0 ${p => p.theme.space['2xl']} 96px;
 
@@ -216,20 +365,45 @@ const Wrapper = styled('main')`
 `;
 
 const Hero = styled('section')`
-  padding: 84px 0 24px;
-  text-align: center;
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
+  gap: 56px;
+  align-items: center;
+  padding: 72px 0 24px;
 
   p {
     margin: 0;
   }
 
-  @media (max-width: ${p => p.theme.breakpoints.sm}) {
-    padding: 64px 0 40px;
+  @media (max-width: ${p => p.theme.breakpoints.md}) {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 40px;
+    padding: 56px 0 24px;
+  }
+`;
+
+const HeroCopy = styled('div')`
+  display: flex;
+  flex-direction: column;
+  gap: ${p => p.theme.space.xl};
+
+  @media (max-width: ${p => p.theme.breakpoints.md}) {
+    text-align: center;
+  }
+`;
+
+const HeroRow = styled('div')`
+  display: flex;
+  flex-wrap: wrap;
+  gap: ${p => p.theme.space.md};
+
+  @media (max-width: ${p => p.theme.breakpoints.md}) {
+    justify-content: center;
   }
 `;
 
 const HeroTitle = styled(Heading)`
-  font-size: clamp(2.5rem, 7vw, 4rem);
+  font-size: clamp(2.5rem, 5vw, 3.5rem);
   line-height: 1.1;
   letter-spacing: -0.02em;
 `;

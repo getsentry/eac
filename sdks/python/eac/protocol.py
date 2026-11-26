@@ -211,6 +211,7 @@ class Ready(TypedDict):
     """The first line a worker sends."""
 
     protocol: Literal[1]
+    sdk: NotRequired[Sdk | None]
 
 
 class Request(TypedDict):
@@ -235,6 +236,14 @@ class Score(TypedDict):
     metadata: NotRequired[dict[str, Any] | None]
     name: str
     score: NotRequired[float | None]
+
+
+class Sdk(TypedDict):
+    """The SDK package a worker runs on."""
+
+    #: As shown to users, e.g. "Python".
+    language: str
+    version: str
 
 
 class Seed(TypedDict):

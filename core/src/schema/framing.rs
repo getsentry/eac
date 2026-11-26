@@ -52,4 +52,15 @@ impl std::error::Error for Error {}
 pub struct Ready {
     #[schemars(extend("const" = VERSION))]
     pub protocol: i64,
+    /// For the CLI's notice when a newer eac release is out.
+    #[serde(default)]
+    pub sdk: Option<Sdk>,
+}
+
+/// The SDK package a worker runs on.
+#[derive(Deserialize, JsonSchema)]
+pub struct Sdk {
+    /// As shown to users, e.g. "Python".
+    pub language: String,
+    pub version: String,
 }

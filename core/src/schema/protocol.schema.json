@@ -528,6 +528,17 @@
       "properties": {
         "protocol": {
           "const": 1
+        },
+        "sdk": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sdk"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For the CLI's notice when a newer eac release is out."
         }
       },
       "required": [
@@ -620,6 +631,23 @@
       },
       "required": [
         "name"
+      ],
+      "type": "object"
+    },
+    "Sdk": {
+      "description": "The SDK package a worker runs on.",
+      "properties": {
+        "language": {
+          "description": "As shown to users, e.g. \"Python\".",
+          "type": "string"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "language",
+        "version"
       ],
       "type": "object"
     },

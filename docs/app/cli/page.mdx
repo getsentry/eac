@@ -48,3 +48,7 @@ Run `eac --help` any time for the full list.
 ## Exit codes
 
 `0` means no case failed or errored, `1` means one did, and `2` means eac itself hit a problem. `eac --version` prints the version.
+
+## Updates
+
+When a newer eac release is out than your CLI or the SDK your evals run on, eac says so after a command's output. It looks up the latest [GitHub release](https://github.com/getsentry/eac/releases). `EAC_NO_UPDATE_CHECK=1` turns this check off.

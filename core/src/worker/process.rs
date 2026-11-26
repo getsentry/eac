@@ -61,7 +61,7 @@ impl Worker {
         Ok(worker)
     }
 
-    /// Waits for the ready line and checks its protocol version.
+    /// Waits for the ready line, checks its protocol version and notes its SDK.
     fn ready(&self) -> Result<()> {
         let ready = match self.responses.next_line() {
             Ok(line) => line.and_then(|l| serde_json::from_str::<Ready>(&l).ok()),
@@ -71,6 +71,11 @@ impl Worker {
         let Some(ready) = ready else {
             bail!("{} exited before it was ready; see its output above", self.label);
         };
+        // Before the protocol check, since an SDK on another protocol most
+        // needs the notice that a newer release is out.
+        if let Some(sdk) = &ready.sdk {
+            crate::update::saw_sdk(sdk);
+        }
         if ready.protocol != VERSION {
             bail!(
                 "{} speaks protocol v{}, CLI speaks v{VERSION}: upgrade it",

@@ -22,6 +22,7 @@ from types import ModuleType
 from typing import Any, BinaryIO, Callable, Iterable, Sequence, cast
 
 from eac import protocol as wire
+from eac._version import __version__
 from eac.credential import Credential
 from eac.judge import Judge
 from eac.models import AgentRun, AgentTrace, Case, LLMMetrics, Score, Window, stable_hash
@@ -46,7 +47,7 @@ class Worker:
         self._datasets: dict[str, LoadedDataset] = {}
 
     def serve(self) -> None:
-        self._send({"protocol": wire.PROTOCOL_VERSION})
+        self._send({"protocol": wire.PROTOCOL_VERSION, "sdk": {"language": "Python", "version": __version__}})
         for line in self._requests:
             self._respond(line)
 

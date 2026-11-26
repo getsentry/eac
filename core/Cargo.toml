@@ -22,9 +22,12 @@ dotenvy = { git = "https://github.com/allan2/dotenvy", rev = "cf125ddeb263c234ad
 humantime = "2"
 libc = "0.2"
 schemars = { version = "1", features = ["chrono04"] }
+semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 serde_yaml = "0.9"
 tempfile = "3"
+# For the notice when a newer release is out.
+ureq = { version = "3", default-features = false, features = ["rustls"] }
 uuid = { version = "1", features = ["v4"] }
 which = "8"

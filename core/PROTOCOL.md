@@ -20,12 +20,12 @@ eac writes requests to the process's **fd 3** and reads responses from its **fd 
 
 **Ready line.** 
 
-The first line a process writes to fd 4 is its ready line, which says which protocol version it speaks. After that, every line is the response to the request eac just sent, carrying that request's `id`. eac stops with an error on any other line.
+The first line a process writes to fd 4 is its ready line, which says which protocol version it speaks. It can also give the SDK's language and version, so eac can say when a newer release is out. After that, every line is the response to the request eac just sent, carrying that request's `id`. eac stops with an error on any other line.
 
 ```jsonc
-{"protocol": 1}                                       // ready line
-{"id": 1, "method": "discover", "params": {...}}      // request
-{"id": 1, "result": {...}}                            // response
+{"protocol": 1, "sdk": {"language": "Python", "version": "0.0.1"}}   // ready line
+{"id": 1, "method": "discover", "params": {...}}                  // request
+{"id": 1, "result": {...}}                                        // response
 {"id": 1, "error": {"message": "...", "traceback": "..."}}
 ```
 

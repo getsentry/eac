@@ -52,7 +52,6 @@ impl std::error::Error for Error {}
 pub struct Ready {
     #[schemars(extend("const" = VERSION))]
     pub protocol: i64,
-    /// For the CLI's notice when a newer eac release is out.
     #[serde(default)]
     pub sdk: Option<Sdk>,
 }

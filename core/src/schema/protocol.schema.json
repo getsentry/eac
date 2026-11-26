@@ -537,8 +537,7 @@
             {
               "type": "null"
             }
-          ],
-          "description": "For the CLI's notice when a newer eac release is out."
+          ]
         }
       },
       "required": [

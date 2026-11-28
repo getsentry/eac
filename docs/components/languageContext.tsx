@@ -40,10 +40,13 @@ export function LanguageProvider({
   return <LanguageContext value={{language, setLanguage}}>{children}</LanguageContext>;
 }
 
-export function LanguageSelect() {
+/** Picks the site's language. `fullWidth` fills the sidebar. */
+export function LanguageSelect({fullWidth = false}: {fullWidth?: boolean}) {
   const {language, setLanguage} = useLanguage();
+  const Select = fullWidth ? FullWidthSelect : CompactSelect;
+  const Trigger = fullWidth ? FullWidthTrigger : OverlayTrigger.Button;
   return (
-    <FullWidthSelect
+    <Select
       size="sm"
       aria-label="Language"
       // The sidebar scrolls, which would clip an absolutely positioned menu and
@@ -61,9 +64,9 @@ export function LanguageSelect() {
         }
       }}
       trigger={triggerProps => (
-        <FullWidthTrigger {...triggerProps} size="sm">
+        <Trigger {...triggerProps} size="sm">
           {language.label}
-        </FullWidthTrigger>
+        </Trigger>
       )}
     />
   );

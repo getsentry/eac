@@ -11,14 +11,13 @@ import {Flex, Stack} from '@sentry/scraps/layout';
 import {SegmentedControl} from '@sentry/scraps/segmentedControl';
 import {Heading, Text} from '@sentry/scraps/text';
 
+import {LanguageSelect, useLanguage} from './languageContext';
+import type {LanguageId} from './languages';
 import {Terminal} from './terminal';
 
 const REPO_URL = 'https://github.com/getsentry/eac';
 
-const INSTALL = `brew tap getsentry/tap
-brew install getsentry/tap/eac
-
-pip install -e sdks/python               # needs Python 3.11+`;
+const INSTALL_CLI = 'curl -fsSL https://eac.sentry.dev/install | bash';
 
 // eac's colors (core/src/report/mod.rs), for the outputs below.
 const [B, D, R, G, Y, X] = ['1', '2', '31', '32', '33', '0'].map(c => `\x1b[${c}m`);
@@ -36,44 +35,6 @@ const EXAMPLES = {
         </>
       ),
     },
-    datasetYml: `name: chat
-runtime: python
-offline:
-  runner: ./dataset.py:ChatRunner
-  cases: ./dataset.py:CASES`,
-    datasetPy: `from typing import Any
-
-from eac import Case, Judge, OfflineRunner, Score
-
-
-def reply(query: str) -> str:
-    return "hello there" if query == "hi" else "see you later"  # call your AI agent here
-
-
-class ChatRunner(OfflineRunner):
-    def run_case(self, case: Case, *, seed_results: dict[str, dict[str, Any]], conversation_id: str) -> dict[str, Any]:
-        return {"response": reply(case.input["query"])}
-
-
-class GreetsJudge(Judge):
-    name = "greets_judge"
-
-    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
-        response = case.run_results.get("response", "")
-        if "hello" in response:
-            return Score(name=self.name, score=1.0)
-
-        return Score(
-            name=self.name,
-            score=0.0,
-            explanation=f"no greeting in {response!r}",
-        )
-
-
-CASES = [
-    Case(name="greeting", input={"query": "hi"}, judges=[GreetsJudge()]),
-    Case(name="goodbye", input={"query": "bye"}, judges=[GreetsJudge()]),
-]`,
     run: {
       description:
         'eac seeds fixtures, runs each case, judges the output and prints the results.',
@@ -93,8 +54,8 @@ ${B}SEED${X}
   ${D}no seeds${X}
 
 ${B}EXECUTE${X}
-  ${D}chat/greeting ran in 0.00s${X}
-  ${D}chat/goodbye ran in 0.00s${X}
+  ${D}chat/greeting ran in 0.84s${X}
+  ${D}chat/goodbye ran in 0.61s${X}
 
 ${B}JUDGE${X}
   ${D}chat/greeting judged${X}
@@ -104,14 +65,14 @@ ${B}RESULTS${X}
   +------------------+----------------+----------+
   | Case             | Status / score | Duration |
   +==================+================+==========+
-  | chat/greeting    | ${G}PASSED        ${X} | 0.00s    |
+  | chat/greeting    | ${G}PASSED        ${X} | 0.84s    |
   |   └ greets_judge | 1              |          |
-  | chat/goodbye     | ${R}FAILED        ${X} | 0.00s    |
+  | chat/goodbye     | ${R}FAILED        ${X} | 0.61s    |
   |   └ greets_judge | 0              |          |
   +------------------+----------------+----------+
 
   ${B}Below 1${X}
-    ${D}chat/goodbye › greets_judge: no greeting in 'see you later'${X}
+    ${D}chat/goodbye › greets_judge: no greeting in 'Goodbye! Take care.'${X}
 
   ${B}2 cases${X}  ${G}1 passed${X}  ${R}1 failed${X}  ${Y}0 errored${X}`,
   },
@@ -128,55 +89,6 @@ ${B}RESULTS${X}
         </>
       ),
     },
-    datasetYml: `name: chat
-runtime: python
-online:
-  runner: ./dataset.py:ChatRunner
-  judges:
-    - name: greets_judge
-      path: ./dataset.py:GreetsJudge`,
-    datasetPy: `from datetime import datetime
-from typing import Any
-
-from eac import Case, Judge, OnlineRunner, Score, Window
-
-
-def recent_conversations(since: datetime, until: datetime) -> list[dict[str, Any]]:
-    return [  # query your production logs or traces here
-        {"id": "conv-1", "query": "hi", "response": "hello there"},
-        {"id": "conv-2", "query": "hey", "response": "hello!"},
-        {"id": "conv-3", "query": "bye", "response": "see you later"},
-    ]
-
-
-class ChatRunner(OnlineRunner):
-    def collect_cases(self, window: Window) -> list[Case]:
-        conversations = recent_conversations(window.since, window.until)
-        return [
-            Case(
-                name=c["id"],
-                input={"query": c["query"]},
-                run_results={"response": c["response"]},
-                conversation_id=c["id"],
-            )
-            for c in conversations[: window.limit]
-            if window.samples(c["id"])
-        ]
-
-
-class GreetsJudge(Judge):
-    name = "greets_judge"
-
-    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
-        response = case.run_results.get("response", "")
-        if "hello" in response:
-            return Score(name=self.name, score=1.0)
-
-        return Score(
-            name=self.name,
-            score=0.0,
-            explanation=f"no greeting in {response!r}",
-        )`,
     run: {
       description:
         'eac collects the last day of production runs, judges each one and prints the average scores. Online runs never fail.',
@@ -208,11 +120,144 @@ ${B}RESULTS${X}
   },
 };
 
+// What each SDK's steps show, for the language picked on the page (the same
+// setting as the docs' sidebar).
+const SDKS: Record<
+  LanguageId,
+  {
+    install: string;
+    file: string;
+    offline: {datasetYml: string; code: string};
+    online: {datasetYml: string; code: string};
+  }
+> = {
+  python: {
+    install: `# needs Python 3.11+
+pip install "eac-sdk @ git+${REPO_URL}#subdirectory=sdks/python"`,
+    file: 'dataset.py',
+    offline: {
+      datasetYml: `name: chat
+runtime: python
+offline:
+  runner: ./dataset.py:ChatRunner
+  cases: ./dataset.py:CASES`,
+      code: `from typing import Any
+
+from eac import Case, Judge, OfflineRunner, Score
+from openai import OpenAI
+
+
+class ChatRunner(OfflineRunner):
+
+    def run_case(
+        self,
+        case: Case,
+        *,
+        seed_results: dict[str, dict[str, Any]],
+        conversation_id: str,
+    ) -> dict[str, Any]:
+        response = OpenAI().responses.create(
+            model="gpt-6-luna",
+            instructions="You're a friendly assistant. Reply in one short sentence.",
+            input=case.input["query"],
+        )
+        return {"response": response.output_text}
+
+
+class GreetsJudge(Judge):
+    name = "greets_judge"
+
+    def judge(
+        self,
+        case: Case,
+        *,
+        seed_results: dict[str, dict[str, Any]],
+        agent_trace: Any = None,
+    ) -> Score | None:
+        response = case.run_results.get("response", "")
+        if response.lower().startswith(("hello", "hi", "hey")):
+            return Score(name=self.name, score=1.0)
+
+        return Score(
+            name=self.name,
+            score=0.0,
+            explanation=f"no greeting in {response!r}",
+        )
+
+
+CASES = [
+    Case(name="greeting", input={"query": "hi"}, judges=[GreetsJudge()]),
+    Case(name="goodbye", input={"query": "bye"}, judges=[GreetsJudge()]),
+]`,
+    },
+    online: {
+      datasetYml: `name: chat
+runtime: python
+online:
+  runner: ./dataset.py:ChatRunner
+  judges:
+    - name: greets_judge
+      path: ./dataset.py:GreetsJudge`,
+      code: `from datetime import datetime
+from typing import Any
+
+from eac import Case, Judge, OnlineRunner, Score, Window
+
+
+def recent_conversations(since: datetime, until: datetime) -> list[dict[str, Any]]:
+    return [  # query your production logs or traces here
+        {"id": "conv-1", "query": "hi", "response": "hello there"},
+        {"id": "conv-2", "query": "hey", "response": "hello!"},
+        {"id": "conv-3", "query": "bye", "response": "see you later"},
+    ]
+
+
+class ChatRunner(OnlineRunner):
+
+    def collect_cases(self, window: Window) -> list[Case]:
+        conversations = recent_conversations(window.since, window.until)
+        return [
+            Case(
+                name=c["id"],
+                input={"query": c["query"]},
+                run_results={"response": c["response"]},
+                conversation_id=c["id"],
+            )
+            for c in conversations[: window.limit]
+            if window.samples(c["id"])
+        ]
+
+
+class GreetsJudge(Judge):
+    name = "greets_judge"
+
+    def judge(
+        self,
+        case: Case,
+        *,
+        seed_results: dict[str, dict[str, Any]],
+        agent_trace: Any = None,
+    ) -> Score | None:
+        response = case.run_results.get("response", "")
+        if "hello" in response:
+            return Score(name=self.name, score=1.0)
+
+        return Score(
+            name=self.name,
+            score=0.0,
+            explanation=f"no greeting in {response!r}",
+        )`,
+    },
+  },
+};
+
 type Mode = keyof typeof EXAMPLES;
 
 export function Landing() {
   const [mode, setMode] = useState<Mode>('offline');
+  const {language} = useLanguage();
   const example = EXAMPLES[mode];
+  const sdk = SDKS[language.id];
 
   return (
     <Wrapper>
@@ -257,7 +302,10 @@ export function Landing() {
             <Heading as="h2" size="2xl" id="get-started">
               Get started
             </Heading>
-            <ModeToggle mode={mode} onChange={setMode} />
+            <Flex gap="md" wrap="wrap" align="center">
+              <LanguageSelect />
+              <ModeToggle mode={mode} onChange={setMode} />
+            </Flex>
           </Flex>
           <Text as="p" variant="muted" size="md" density="comfortable">
             {example.summary}
@@ -265,20 +313,27 @@ export function Landing() {
         </Stack>
 
         <Steps>
-          <Step number={1} title="Install">
-            <CodeBlock language="bash">{INSTALL}</CodeBlock>
+          <Step number={1} title="Install the CLI" description="On macOS or Linux.">
+            <CodeBlock language="bash">{INSTALL_CLI}</CodeBlock>
           </Step>
-          <Step number={2} title={example.write.title} description={example.write.description}>
+          <Step
+            number={2}
+            title={`Install the ${language.label} SDK`}
+            description="Into the environment your evals run in."
+          >
+            <CodeBlock language="bash">{sdk.install}</CodeBlock>
+          </Step>
+          <Step number={3} title={example.write.title} description={example.write.description}>
             <Stack gap="md">
               <CodeBlock filename="evals/chat/dataset.yml" language="yaml">
-                {example.datasetYml}
+                {sdk[mode].datasetYml}
               </CodeBlock>
-              <CodeBlock filename="evals/chat/dataset.py" language="python">
-                {example.datasetPy}
+              <CodeBlock filename={`evals/chat/${sdk.file}`} language={language.fences[0]}>
+                {sdk[mode].code}
               </CodeBlock>
             </Stack>
           </Step>
-          <Step number={3} title="Run it" description={example.run.description}>
+          <Step number={4} title="Run it" description={example.run.description}>
             <CodeBlock language="bash">{example.command}</CodeBlock>
             <Text variant="muted" size="md" density="comfortable">
               {example.run.result}

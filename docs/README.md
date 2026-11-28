@@ -21,6 +21,16 @@ example, steps and terminal (`components/terminal.tsx`). The terminal plays
 what the example prints, ANSI colors included. When the CLI's output changes,
 run each example and update its `output` in `EXAMPLES` to match.
 
+A language dropdown, the same setting as the sidebar's, picks the SDK whose
+install command and eval code the steps show, from `SDKS`. When you add a
+language, give it an entry there.
+
+## Installer
+
+`public/install` is the CLI's install script, served at `/install` for
+`curl -fsSL https://eac.sentry.dev/install | bash`. It downloads the binaries
+`.craft.yml` attaches to each GitHub release, by name. CI runs ShellCheck on it.
+
 ## Adding a page
 
 1. Create `app/<slug>/page.mdx`, starting with `export const metadata = {title: '...'}`.

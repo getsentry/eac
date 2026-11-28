@@ -18,7 +18,13 @@ class FoundIssueJudge(Judge):
 
     name = "found_issue"
 
-    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+    def judge(
+        self,
+        case: Case,
+        *,
+        seed_results: dict[str, dict[str, Any]],
+        agent_trace: Any = None,
+    ) -> Score | None:
         error = case.expected_output["error"]
         expected = seed_results["incident"]["issues"][error] if error else None
         actual = case.run_results.get("issue")
@@ -55,7 +61,10 @@ class TriageLLMJudge(Judge):
         conversation = load_conversation(run.conversation_id)
         if conversation is None:
             return None
-        return AgentTrace(trace=conversation["messages"], metrics=LLMMetrics(**conversation["usage"]))
+        return AgentTrace(
+            trace=conversation["messages"],
+            metrics=LLMMetrics(**conversation["usage"]),
+        )
 ```
 
 </CodeFile>
@@ -73,7 +82,13 @@ An LLM judge asks a model to grade the trace. This one asks two true-or-false qu
 <CodeFile filename="evals/triage/judges/triage_llm_judge.py" source="examples/sentry-assistant-python/evals/triage/judges/triage_llm_judge.py">
 
 ```python
-    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+    def judge(
+        self,
+        case: Case,
+        *,
+        seed_results: dict[str, dict[str, Any]],
+        agent_trace: Any = None,
+    ) -> Score | None:
         if agent_trace is None:
             return None
         with client() as openrouter:

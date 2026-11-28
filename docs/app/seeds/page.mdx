@@ -77,6 +77,7 @@ The cache lives on your machine by default. To share fixtures across CI jobs, st
 
 ```python
 class SharedSeed(Seed):
+
     def load_cached(self, key: str) -> dict[str, Any] | None:
         return bucket.get(f"seeds/{self.name}/{key}")
 

@@ -56,8 +56,7 @@ uv add --editable path/to/eac/sdks/python      # the SDK, in your project
 Install the CLI and the SDK from a GitHub release, here `0.0.1`:
 
 ```sh
-gh release download 0.0.1 -R getsentry/eac -p eac-Darwin-universal -O ~/.local/bin/eac
-chmod +x ~/.local/bin/eac
+EAC_VERSION=0.0.1 bash docs/public/install    # the installer at eac.sentry.dev/install
 gh release download 0.0.1 -R getsentry/eac -p 'eac_sdk-*.whl' -D /tmp/eac
 uv pip install /tmp/eac/eac_sdk-0.0.1-py3-none-any.whl    # in your project
 ```

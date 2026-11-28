@@ -17,6 +17,11 @@ const nextConfig: NextConfig = {
   redirects: async () => [
     {source: '/quick-start', destination: '/introduction#quick-start', permanent: true},
   ],
+  // The installer (public/install) has no extension, so say it's text: browsers
+  // show it instead of downloading it.
+  headers: async () => [
+    {source: '/install', headers: [{key: 'Content-Type', value: 'text/plain; charset=utf-8'}]},
+  ],
 };
 
 const withMDX = createMDX();

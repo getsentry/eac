@@ -1,0 +1,62 @@
+#!/bin/bash
+# eac installer, served at https://eac.sentry.dev/install.
+#
+#   curl -fsSL https://eac.sentry.dev/install | bash
+#
+# Installs this machine's eac binary from the latest GitHub release, or the one
+# in EAC_VERSION, into ~/.local/bin, or EAC_INSTALL_DIR.
+#
+# main runs on the last line, so if this script's download is cut off, bash
+# runs nothing instead of half an installer.
+set -euo pipefail
+
+main() {
+  local repo="getsentry/eac"
+  local version="${EAC_VERSION:-}"
+  local dir="${EAC_INSTALL_DIR:-${HOME}/.local/bin}"
+
+  # The releases have one universal binary for macOS and static ones for Linux.
+  local os arch
+  os="$(uname -s)"
+  arch="$(uname -m)"
+  if [[ "$os" == Darwin ]]; then arch=universal; fi
+  local asset="eac-${os}-${arch}"
+  case "$asset" in
+    eac-Darwin-universal|eac-Linux-x86_64|eac-Linux-aarch64) ;;
+    *) die "No eac build for ${os} ${arch}. Build it from source: https://github.com/${repo}" ;;
+  esac
+
+  local url="https://github.com/${repo}/releases/latest/download/${asset}"
+  if [[ -n "$version" ]]; then
+    url="https://github.com/${repo}/releases/download/${version}/${asset}"
+  fi
+
+  # Downloads next to the final path, so installing it is a rename. Global, so
+  # the EXIT trap can still see it after main returns.
+  mkdir -p "$dir"
+  download="${dir}/.eac-download-$$"
+  trap 'rm -f "$download"' EXIT
+
+  echo "Downloading ${asset} ${version:-(latest)}..."
+  # While the repo is private, curl gets a 404, so try the GitHub CLI's login.
+  curl -fsL --retry 3 -o "$download" "$url" \
+    || gh release download ${version:+"$version"} -R "$repo" -p "$asset" -O "$download" --clobber 2>/dev/null \
+    || die "Couldn't download ${url}"
+
+  chmod +x "$download"
+  "$download" --version >/dev/null || die "The downloaded ${asset} doesn't run on this machine."
+  mv -f "$download" "${dir}/eac"
+  echo "Installed $("${dir}/eac" --version) to ${dir}/eac"
+
+  case ":${PATH}:" in
+    *":${dir}:"*) ;;
+    *) echo "Add it to your PATH, for example in ~/.zshrc or ~/.bashrc: export PATH=\"${dir}:\$PATH\"" ;;
+  esac
+}
+
+die() {
+  echo "$1" >&2
+  exit 1
+}
+
+main

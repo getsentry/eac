@@ -9,10 +9,13 @@ EAC is a command line tool & SDKs to write evals for AI systems. It handles fixt
 ### 1. Install
 
 ```sh
-git clone https://github.com/getsentry/eac.git && cd eac
-make install                 # needs Rust 1.87+
-pip install -e sdks/python   # needs Python 3.11+
+curl -fsSL https://eac.sentry.dev/install | bash   # the CLI, on macOS or Linux
+
+git clone https://github.com/getsentry/eac.git
+pip install -e eac/sdks/python                     # the SDK, needs Python 3.11+
 ```
+
+To build the CLI from source instead, run `make install` in the repo (needs Rust 1.87+).
 
 ### 2. Write an eval
 
@@ -37,14 +40,27 @@ def reply(query: str) -> str:
 
 
 class ChatRunner(OfflineRunner):
-    def run_case(self, case: Case, *, seed_results: dict[str, dict[str, Any]], conversation_id: str) -> dict[str, Any]:
+
+    def run_case(
+        self,
+        case: Case,
+        *,
+        seed_results: dict[str, dict[str, Any]],
+        conversation_id: str,
+    ) -> dict[str, Any]:
         return {"response": reply(case.input["query"])}
 
 
 class Greets(Judge):
     name = "greets_judge"
 
-    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+    def judge(
+        self,
+        case: Case,
+        *,
+        seed_results: dict[str, dict[str, Any]],
+        agent_trace: Any = None,
+    ) -> Score | None:
         response = case.run_results.get("response", "")
         if "hello" in response:
             return Score(name=self.name, score=1.0)

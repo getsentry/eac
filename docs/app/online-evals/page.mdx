@@ -37,6 +37,7 @@ from eac import Case, OnlineRunner, Window
 
 
 class OnlineTriageRunner(OnlineRunner):
+
     def collect_cases(self, window: Window) -> list[Case]:
         conversations = recent_conversations(window.since, window.until)
         sampled = [c for c in conversations if window.samples(c["conversation_id"])]

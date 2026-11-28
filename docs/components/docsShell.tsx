@@ -41,7 +41,7 @@ export function DocsShell({children}: {children: React.ReactNode}) {
               <Text size="xs" variant="muted" uppercase bold>
                 Language
               </Text>
-              <LanguageSelect />
+              <LanguageSelect fullWidth />
             </Stack>
             {NAV.map(section => (
               <Stack key={section.title} gap="sm">

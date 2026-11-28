@@ -117,7 +117,14 @@ left to the judges.
 from eac import Case, OfflineRunner
 
 class ChatRunner(OfflineRunner):
-    def run_case(self, case: Case, *, seed_results: dict[str, dict[str, Any]], conversation_id: str) -> dict[str, Any]:
+
+    def run_case(
+        self,
+        case: Case,
+        *,
+        seed_results: dict[str, dict[str, Any]],
+        conversation_id: str,
+    ) -> dict[str, Any]:
         model = self.args.get("model", "small")
         reply = my_chatbot(case.input["query"], model=model, tag=conversation_id)
         return {"response": reply}
@@ -145,7 +152,13 @@ from eac import Case, Judge, Score
 class Matches(Judge):
     name = "matches"                       # what its scores are called
 
-    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+    def judge(
+        self,
+        case: Case,
+        *,
+        seed_results: dict[str, dict[str, Any]],
+        agent_trace: Any = None,
+    ) -> Score | None:
         expected = case.expected_output.get("response")
         if expected is None:
             return None                    # doesn't apply, e.g. online
@@ -159,7 +172,13 @@ class CalledTool(Judge):
     def __init__(self, tool: str):
         self.tool = tool
 
-    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+    def judge(
+        self,
+        case: Case,
+        *,
+        seed_results: dict[str, dict[str, Any]],
+        agent_trace: Any = None,
+    ) -> Score | None:
         ok = self.tool in (case.run_results.get("tool_calls") or [])
         return Score(name=self.name, score=1.0 if ok else 0.0)
 ```
@@ -200,12 +219,21 @@ class SentryJudge(Judge):
         trace = fetch_trace(run.conversation_id, since=run.started_at)
         if trace is None:
             return None
-        return AgentTrace(trace=trace.spans, metrics=LLMMetrics(total_tokens=trace.tokens))
+        return AgentTrace(
+            trace=trace.spans,
+            metrics=LLMMetrics(total_tokens=trace.tokens),
+        )
 
 class UsedTheRightTool(SentryJudge):
     name = "used_the_right_tool"
 
-    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+    def judge(
+        self,
+        case: Case,
+        *,
+        seed_results: dict[str, dict[str, Any]],
+        agent_trace: Any = None,
+    ) -> Score | None:
         ...
 ```
 
@@ -294,6 +322,7 @@ re-run.
 from eac import Case, OnlineRunner, Window
 
 class ProdChats(OnlineRunner):
+
     def collect_cases(self, window: Window) -> list[Case]:
         return [
             Case(
@@ -352,7 +381,11 @@ class GitHub(Credential):
 
     def authenticate(self) -> dict[str, str]:
         subprocess.run(["gh", "auth", "login"], check=True)
-        token = subprocess.run(["gh", "auth", "token"], capture_output=True, text=True).stdout.strip()
+        token = subprocess.run(
+            ["gh", "auth", "token"],
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
         return {"GITHUB_TOKEN": token}     # saved for later commands
 ```
 

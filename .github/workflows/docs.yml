@@ -39,3 +39,7 @@ jobs:
 
       - name: Typecheck
         run: pnpm typecheck
+
+      # The runner image has ShellCheck.
+      - name: Check the installer
+        run: shellcheck public/install

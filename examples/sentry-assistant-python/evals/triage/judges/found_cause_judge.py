@@ -8,7 +8,13 @@ class FoundCauseJudge(Judge):
 
     name = "found_cause"
 
-    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+    def judge(
+        self,
+        case: Case,
+        *,
+        seed_results: dict[str, dict[str, Any]],
+        agent_trace: Any = None,
+    ) -> Score | None:
         expected = case.expected_output["function"]
         actual = case.run_results.get("function")
         

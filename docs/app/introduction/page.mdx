@@ -35,11 +35,19 @@ Set up a project and run a first eval. It takes about five minutes.
 
 ### Install
 
-eac doesn't have packaged releases yet, so build the CLI from the repo. You'll need Rust 1.87+.
+Install the CLI on macOS or Linux:
 
 ```sh
-make install   # puts eac on your PATH
+curl -fsSL https://eac.sentry.dev/install | bash
 ```
+
+It puts `eac` in `~/.local/bin`. To pick another directory or a specific release:
+
+```sh
+curl -fsSL https://eac.sentry.dev/install | EAC_INSTALL_DIR=/usr/local/bin EAC_VERSION=0.1.0 bash
+```
+
+To build from source instead, run `make install` in the repo (needs Rust 1.87+).
 
 Then install the SDK into the environment your evals run in:
 
@@ -106,14 +114,27 @@ def reply(query: str) -> str:
 
 
 class ChatRunner(OfflineRunner):
-    def run_case(self, case: Case, *, seed_results: dict[str, dict[str, Any]], conversation_id: str) -> dict[str, Any]:
+
+    def run_case(
+        self,
+        case: Case,
+        *,
+        seed_results: dict[str, dict[str, Any]],
+        conversation_id: str,
+    ) -> dict[str, Any]:
         return {"response": reply(case.input["query"])}
 
 
 class Greets(Judge):
     name = "greets"
 
-    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+    def judge(
+        self,
+        case: Case,
+        *,
+        seed_results: dict[str, dict[str, Any]],
+        agent_trace: Any = None,
+    ) -> Score | None:
         ok = "hello" in case.run_results.get("response", "")
         return Score(name=self.name, score=1.0 if ok else 0.0)
 

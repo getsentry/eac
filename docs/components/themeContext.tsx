@@ -6,27 +6,22 @@ import {darkTheme, lightTheme} from '@sentry/scraps/theme';
 
 import {isExplicitChoice, modeFromCookie, THEME_COOKIE, type ThemeMode} from './themeMode';
 
-// Scraps' theme names its fonts directly, while next/font serves them under
-// generated names, so point the theme at the CSS variables next/font sets.
-// The theme types each family as a string literal, hence the cast.
-function withFonts(theme: typeof lightTheme): typeof lightTheme {
+// 'Mono Box Drawing' (app/globals.css) supplies the box-drawing glyphs Roboto
+// Mono lacks, at the same width, so diagrams line up. The theme types each
+// family as a string literal, hence the cast.
+function withBoxDrawing(theme: typeof lightTheme): typeof lightTheme {
   return {
     ...theme,
     font: {
       ...theme.font,
-      family: {
-        sans: `var(--font-rubik), ${theme.font.family.sans}`,
-        // 'Mono Box Drawing' (app/globals.css) supplies the box-drawing
-        // glyphs Roboto Mono lacks, at the same width, so diagrams line up.
-        mono: `'Mono Box Drawing', var(--font-roboto-mono), Menlo, ${theme.font.family.mono}`,
-      },
+      family: {...theme.font.family, mono: `'Mono Box Drawing', ${theme.font.family.mono}`},
     },
   } as unknown as typeof lightTheme;
 }
 
 export const THEMES = {
-  light: withFonts(lightTheme),
-  dark: withFonts(darkTheme as unknown as typeof lightTheme),
+  light: withBoxDrawing(lightTheme),
+  dark: withBoxDrawing(darkTheme as unknown as typeof lightTheme),
 };
 
 const ThemeModeContext = createContext<{mode: ThemeMode; toggle: () => void}>({
@@ -86,6 +81,8 @@ export function ThemeModeProvider({
               colorScheme: mode,
               background: theme.tokens.background.primary,
             },
+            body: {fontFamily: theme.font.family.sans},
+            'pre, code, kbd': {fontFamily: theme.font.family.mono},
           }}
         />
         {children}

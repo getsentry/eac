@@ -1,14 +1,15 @@
 /*
- * Roboto Mono has no box-drawing characters (│ └ ─ ...). next/font puts its
- * generated "Roboto Mono Fallback" (a resized Arial) right after it, so that
- * would draw them, too wide for the grid. This face covers only that range,
- * from a system monospace font at the same width, and goes first in the mono
- * stack. Everything else falls through to Roboto Mono.
+ * Roboto Mono has no box-drawing characters (│ └ ─ ...), and Scraps' mono
+ * fallback only has them where Andale Mono or Courier New is installed. This
+ * face covers only that range, from a system monospace font at Roboto Mono's
+ * width (Scraps sizes it to 98.46%), and goes first in the theme's mono stack
+ * (components/themeContext.tsx), so diagrams line up everywhere.
  */
 @font-face {
   font-family: 'Mono Box Drawing';
   src: local('Menlo Regular'), local('Menlo-Regular'), local('Menlo'), local('Monaco'),
     local('DejaVu Sans Mono'), local('Consolas');
+  size-adjust: 98.46154%;
   unicode-range: U+2500-257F;
 }
 
@@ -25,12 +26,5 @@ html {
 
 body {
   margin: 0;
-  font-family: var(--font-rubik), 'Avenir Next', sans-serif;
   font-size: 14px;
-}
-
-pre,
-code,
-kbd {
-  font-family: 'Mono Box Drawing', var(--font-roboto-mono), Monaco, Consolas, monospace;
 }

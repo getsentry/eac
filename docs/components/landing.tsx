@@ -268,7 +268,7 @@ export function Landing() {
           </HeroTitle>
           <Stack gap="md">
             <Text as="p" size="xl">
-              EAC is a command line tool & SDKs to write evals for AI systems.
+              eac is a command line tool & SDKs to write evals for AI systems.
             </Text>
             <Text as="p" size="lg" variant="muted">
               It handles fixtures, running and judging your AI system, all configurable through code.
@@ -406,7 +406,7 @@ function Step({
 }
 
 const Wrapper = styled('main')`
-  max-width: 1100px;
+  max-width: 1320px;
   margin: 0 auto;
   padding: 0 ${p => p.theme.space['2xl']} 96px;
 

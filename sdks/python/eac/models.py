@@ -91,6 +91,9 @@ class Case:
     #: The ID the agent's run was tagged with, for get_agent_trace(). Set
     #: like `run_results`.
     conversation_id: str | None = None
+    #: What each of the case's seeds' setup() returned, by seed name. eac
+    #: sets it before running and judging. Empty online.
+    seed_results: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: Named groups `eac --split` picks cases by.
     splits: Sequence[str] = ()
     #: A disabled case runs only when picked by name or by one of its splits.

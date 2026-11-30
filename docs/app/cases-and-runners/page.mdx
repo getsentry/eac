@@ -39,7 +39,7 @@ OFFLINE_CASES = [
 
 </LanguageCode>
 
-A case also has `run_results`, which is what your system returned. eac fills them in after your runner runs, so your judges can read them.
+A case also has `run_results`, which is what your system returned, and `seed_results`, what each of its seeds' `setup()` returned, by seed name. eac fills in `seed_results` before your runner runs and `run_results` after, so your runner and judges can read them.
 
 A few other options you might want:
 
@@ -70,10 +70,9 @@ class OfflineTriageRunner(OfflineRunner):
         self,
         case: Case,
         *,
-        seed_results: dict[str, dict[str, Any]],
         conversation_id: str,
     ) -> dict[str, Any]:
-        alert = case.input["alert"].format(release=seed_results["incident"]["release"])
+        alert = case.input["alert"].format(release=case.seed_results["incident"]["release"])
         model = self.args.get("model", DEFAULT_MODEL)
         return triage(alert, conversation_id=conversation_id, model=model)
 ```
@@ -82,9 +81,8 @@ class OfflineTriageRunner(OfflineRunner):
 
 </LanguageCode>
 
-Return plain JSON and leave the scoring to your judges. Along with the case, you get:
+Return plain JSON and leave the scoring to your judges. Here the seed made a new release, so the runner reads it from `case.seed_results` and puts it in the alert. Along with the case, you get:
 
-- `seed_results`, what each seed's `setup()` returned, by seed name. Here the seed made a new release, so the runner puts it in the alert.
 - `conversation_id` to tag your agent's run, so judges can find its trace later.
 - `self.args`, whatever was passed with `--args`, as a plain dict. eac doesn't check it, so check anything you rely on.
 

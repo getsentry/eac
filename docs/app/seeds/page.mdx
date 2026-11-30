@@ -46,7 +46,7 @@ class Incident(Seed):
 
 </LanguageCode>
 
-`setup()` returns the seed's **results**: plain JSON, like IDs and URLs, that says what it made. Attach the seed with `Case(seeds=[Incident()])`, then read its results in your runner and judges as `seed_results["incident"]`. `cleanup()` gets the same results back.
+`setup()` returns the seed's **results**: plain JSON, like IDs and URLs, that says what it made. Attach the seed with `Case(seeds=[Incident()])`, then read its results in your runner and judges as `case.seed_results["incident"]`. `cleanup()` gets the same results back.
 
 ## Caching
 

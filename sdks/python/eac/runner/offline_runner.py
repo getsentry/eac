@@ -15,10 +15,9 @@ class OfflineRunner(Runner):
     """
 
     @abstractmethod
-    def run_case(self, case: Case, *, seed_results: dict[str, dict[str, Any]], conversation_id: str) -> dict[str, Any]:
+    def run_case(self, case: Case, *, conversation_id: str) -> dict[str, Any]:
         """Run the case and return its results as a JSON-serializable dict.
 
-        `seed_results` maps each of the case's seed names to what its setup()
-        returned. Tag the agent's run with `conversation_id`, so a judge's
+        Tag the agent's run with `conversation_id`, so a judge's
         get_agent_trace() can find it.
         """

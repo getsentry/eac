@@ -25,14 +25,12 @@ class Judge(ABC):
     credentials: Sequence[Credential] = ()
 
     @abstractmethod
-    def judge(self, case: Case, *, seed_results: dict[str, dict[str, Any]], agent_trace: Any = None) -> Score | None:
+    def judge(self, case: Case, *, agent_trace: Any = None) -> Score | None:
         """Score `case.run_results`, or return None if this judge doesn't apply to
         the case, e.g. one without the expected output it compares against.
 
-        Cases whose runner raised are never judged. `seed_results` maps each
-        of the case's seed names to what its setup() returned, and is empty
-        online. `agent_trace` is the trace a judge's get_agent_trace() found,
-        or None.
+        Cases whose runner raised are never judged. `agent_trace` is the trace
+        a judge's get_agent_trace() found, or None.
         """
 
     def get_agent_trace(self, run: AgentRun) -> AgentTrace | None:

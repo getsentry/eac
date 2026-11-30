@@ -1,3 +1,5 @@
+<img src="docs/app/icon.svg" alt="" width="96">
+
 # eac (evals-as-code)
 
 eac is a command line tool & SDKs to write evals for AI systems. It handles fixtures, running and judging your AI system, all configurable through code.

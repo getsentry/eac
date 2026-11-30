@@ -12,7 +12,6 @@ class FoundCauseJudge(Judge):
         self,
         case: Case,
         *,
-        seed_results: dict[str, dict[str, Any]],
         agent_trace: Any = None,
     ) -> Score | None:
         expected = case.expected_output["function"]

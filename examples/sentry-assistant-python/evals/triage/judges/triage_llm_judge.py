@@ -42,7 +42,6 @@ Reply with JSON: {"grounded": <true or false>, "fix_works": <true or false>, \
         self,
         case: Case,
         *,
-        seed_results: dict[str, dict[str, Any]],
         agent_trace: Any = None,
     ) -> Score | None:
         if agent_trace is None:

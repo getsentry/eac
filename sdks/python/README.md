@@ -99,6 +99,8 @@ CASES = [
 - `run_results` and `conversation_id` are what the system produced. eac sets
   them to what the runner returned before judging, and an online runner sets
   them on the cases it collects.
+- `seed_results` maps each of the case's seed names to what its `setup()`
+  returned. eac sets it before running and judging. It's empty online.
 - `enabled=False` leaves a case out unless it's picked by name or split.
 - `seeds` lists the fixtures the case needs. See [Seeds](#seeds).
 - `cache=False` sets the case's seeds up fresh and tears them down after the
@@ -122,7 +124,6 @@ class ChatRunner(OfflineRunner):
         self,
         case: Case,
         *,
-        seed_results: dict[str, dict[str, Any]],
         conversation_id: str,
     ) -> dict[str, Any]:
         model = self.args.get("model", "small")
@@ -130,8 +131,7 @@ class ChatRunner(OfflineRunner):
         return {"response": reply}
 ```
 
-- `seed_results` maps each of the case's seed names to what its `setup()`
-  returned.
+- Read what the case's seeds set up from `case.seed_results`.
 - Tag your agent's run with `conversation_id`, so a judge's
   `get_agent_trace()` can find the trace.
 - `self.args` is the run's `--args`, as a plain dict. eac doesn't check them,
@@ -156,7 +156,6 @@ class Matches(Judge):
         self,
         case: Case,
         *,
-        seed_results: dict[str, dict[str, Any]],
         agent_trace: Any = None,
     ) -> Score | None:
         expected = case.expected_output.get("response")
@@ -176,15 +175,12 @@ class CalledTool(Judge):
         self,
         case: Case,
         *,
-        seed_results: dict[str, dict[str, Any]],
         agent_trace: Any = None,
     ) -> Score | None:
         ok = self.tool in (case.run_results.get("tool_calls") or [])
         return Score(name=self.name, score=1.0 if ok else 0.0)
 ```
 
-- `seed_results` maps each of the case's seed names to what its `setup()`
-  returned.
 - `agent_trace` is the case's agent trace, from a judge's
   `get_agent_trace()`, or `None`.
 - Return `None` when the judge doesn't apply to the case.
@@ -231,7 +227,6 @@ class UsedTheRightTool(SentryJudge):
         self,
         case: Case,
         *,
-        seed_results: dict[str, dict[str, Any]],
         agent_trace: Any = None,
     ) -> Score | None:
         ...

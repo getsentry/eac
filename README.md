@@ -45,7 +45,6 @@ class ChatRunner(OfflineRunner):
         self,
         case: Case,
         *,
-        seed_results: dict[str, dict[str, Any]],
         conversation_id: str,
     ) -> dict[str, Any]:
         return {"response": reply(case.input["query"])}
@@ -58,7 +57,6 @@ class Greets(Judge):
         self,
         case: Case,
         *,
-        seed_results: dict[str, dict[str, Any]],
         agent_trace: Any = None,
     ) -> Score | None:
         response = case.run_results.get("response", "")

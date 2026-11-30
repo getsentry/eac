@@ -16,8 +16,7 @@ class OfflineTriageRunner(OfflineRunner):
         self,
         case: Case,
         *,
-        seed_results: dict[str, dict[str, Any]],
         conversation_id: str,
     ) -> dict[str, Any]:
-        alert = case.input["alert"].format(release=seed_results["incident"]["release"])
+        alert = case.input["alert"].format(release=case.seed_results["incident"]["release"])
         return triage(alert, conversation_id=conversation_id, model=self.args.get("model", DEFAULT_MODEL))

@@ -246,10 +246,9 @@ class LoadedDataset:
         return {}
 
     def run_case(self, params: wire.CaseRunParams) -> wire.CaseRunResult:
-        case = self.case(params["case"]["name"])
+        case = dataclasses.replace(self.case(params["case"]["name"]), seed_results=params.get("seed_results") or {})
         runner = self.with_args(self.runner, params.get("args") or {})
-        seed_results = params.get("seed_results") or {}
-        run_results = _call(runner.run_case, case, seed_results=seed_results, conversation_id=params["conversation_id"])
+        run_results = _call(runner.run_case, case, conversation_id=params["conversation_id"])
         return {"run_results": _json_dict(run_results, f"{type(runner).__name__}.run_case()")}
 
     def collect_cases(self, params: wire.OnlineExecuteParams) -> wire.OnlineExecuteResult:
@@ -286,7 +285,12 @@ class LoadedDataset:
         if run_results is None:
             return {"judge_results": []}
         own = self.case(sent["name"]) if self.offline else Case(name=sent["name"], input=sent.get("input") or {})
-        case = dataclasses.replace(own, run_results=run_results, conversation_id=sent.get("conversation_id"))
+        case = dataclasses.replace(
+            own,
+            run_results=run_results,
+            conversation_id=sent.get("conversation_id"),
+            seed_results=params.get("seed_results") or {},
+        )
         judge_args = params.get("judge_args") or {}
         names = params.get("judges") or []
         judges = self.judges_named(names) if names else [(judge.name, judge) for judge in case.judges]
@@ -307,17 +311,16 @@ class LoadedDataset:
                 if fetched.metrics is not None:
                     result["trace_metrics"] = _wire_metrics(fetched.metrics)
 
-        seed_results = params.get("seed_results") or {}
-        judge_results = [_score(judge, case, seed_results, agent_trace) for _, judge in judges]
+        judge_results = [_score(judge, case, agent_trace) for _, judge in judges]
         result["judge_results"] = [score for score in judge_results if score is not None]
         return result
 
 
-def _score(judge: Judge, case: Case, seed_results: dict[str, dict[str, Any]], agent_trace: Any) -> wire.Score | None:
+def _score(judge: Judge, case: Case, agent_trace: Any) -> wire.Score | None:
     """The judge's score, or None if it doesn't apply. A judge that raises
     gets its error instead of a score, which errors the case."""
     try:
-        score = _call(judge.judge, case, seed_results=seed_results, agent_trace=agent_trace)
+        score = _call(judge.judge, case, agent_trace=agent_trace)
         if score is None:
             return None
         if not isinstance(score, Score):

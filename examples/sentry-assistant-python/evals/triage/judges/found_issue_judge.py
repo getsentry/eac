@@ -13,12 +13,11 @@ class FoundIssueJudge(Judge):
         self,
         case: Case,
         *,
-        seed_results: dict[str, dict[str, Any]],
         agent_trace: Any = None,
     ) -> Score | None:
         error = case.expected_output["error"]
         
-        expected = seed_results["incident"]["issues"][error] if error else None
+        expected = case.seed_results["incident"]["issues"][error] if error else None
         actual = case.run_results.get("issue")
         
         if actual == expected:

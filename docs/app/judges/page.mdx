@@ -22,11 +22,10 @@ class FoundIssueJudge(Judge):
         self,
         case: Case,
         *,
-        seed_results: dict[str, dict[str, Any]],
         agent_trace: Any = None,
     ) -> Score | None:
         error = case.expected_output["error"]
-        expected = seed_results["incident"]["issues"][error] if error else None
+        expected = case.seed_results["incident"]["issues"][error] if error else None
         actual = case.run_results.get("issue")
 
         if actual == expected:
@@ -38,7 +37,7 @@ class FoundIssueJudge(Judge):
 
 </LanguageCode>
 
-`seed_results` holds what the case's seeds set up, by name, the same as the runner got. This judge needs them because the issue's ID only exists once the seed has created it.
+`case.seed_results` holds what the case's seeds set up, by name, the same as the runner saw. This judge needs them because the issue's ID only exists once the seed has created it.
 
 If the judge doesn't apply to a case, return `None`. A score of `None` is saved but doesn't count toward pass or fail. If a judge throws, its score records the error instead, and the case errors.
 
@@ -86,7 +85,6 @@ An LLM judge asks a model to grade the trace. This one asks two true-or-false qu
         self,
         case: Case,
         *,
-        seed_results: dict[str, dict[str, Any]],
         agent_trace: Any = None,
     ) -> Score | None:
         if agent_trace is None:

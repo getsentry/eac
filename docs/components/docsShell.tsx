@@ -119,7 +119,7 @@ function SiteHeader() {
         <Link to="/" aria-label="eac home">
           <Stack gap="2xs">
             <Text size="xl" bold density="compressed">
-              EAC
+              eac
             </Text>
             <Text size="xs" variant="muted" density="compressed">
               Evals-as-Code

@@ -1,6 +1,7 @@
 'use client';
 
 import styled from '@emotion/styled';
+import Image from 'next/image';
 import {usePathname} from 'next/navigation';
 import {IconGithub} from '@sentry/icons/github';
 import {IconMoon} from '@sentry/icons/moon';
@@ -117,14 +118,12 @@ function SiteHeader() {
     <Header>
       <Flex align="center" gap="lg">
         <Link to="/" aria-label="eac home">
-          <Stack gap="2xs">
-            <Text size="xl" bold density="compressed">
-              eac
-            </Text>
-            <Text size="xs" variant="muted" density="compressed">
+          <Flex align="center" gap="md">
+            <Image src="/logo.svg" alt="" width={48} height={28} priority />
+            <Text size="sm" variant="muted">
               Evals-as-Code
             </Text>
-          </Stack>
+          </Flex>
         </Link>
         <Badge variant="muted" aria-label={`Latest version ${process.env.EAC_VERSION}`}>
           v{process.env.EAC_VERSION}

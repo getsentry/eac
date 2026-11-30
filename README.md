@@ -1,4 +1,4 @@
-<img src="docs/app/icon.svg" alt="" width="96">
+<img src="docs/public/logo.svg" alt="" height="96">
 
 # eac (evals-as-code)
 

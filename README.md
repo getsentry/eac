@@ -6,15 +6,16 @@ eac is a command line tool & SDKs to write evals for AI systems. It handles fixt
 
 📚 [Full Documentation](https://eac.sentry.dev)
 
+> [!WARNING]
+> eac is an early release, used internally at Sentry. There may be breaking changes in the futures.
+
 ## Get started
 
 ### 1. Install
 
 ```sh
 curl -fsSL https://eac.sentry.dev/install | bash   # the CLI, on macOS or Linux
-
-git clone https://github.com/getsentry/eac.git
-pip install -e eac/sdks/python                     # the SDK, needs Python 3.11+
+pip install eac-sdk                                # the SDK, needs Python 3.11+
 ```
 
 To build the CLI from source instead, run `make install` in the repo (needs Rust 1.87+).

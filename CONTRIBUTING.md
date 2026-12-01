@@ -30,8 +30,14 @@ Releases run through [Craft](https://craft.sentry.dev), configured in
    branch and a release issue in
    [`getsentry/publish`](https://github.com/getsentry/publish).
 3. Review the changelog on the release branch and wait for CI to pass.
-4. Ask someone else to add the `accepted` label to the issue. Craft then
+4. Check the issue's targets. A checked target is skipped, so leave `github`,
+   `pypi` and `sentry-pypi` unchecked.
+5. Ask someone else to add the `accepted` label to the issue. Craft then
    publishes everything and merges the branch back into `main`.
+
+The `sentry-pypi` target doesn't upload anything itself. It adds the version to
+`packages.ini` in [`getsentry/pypi`](https://github.com/getsentry/pypi), whose
+CI fetches it from public PyPI. So it only works once `pypi` has published.
 
 ### Testing locally
 
@@ -53,16 +59,18 @@ uv add --editable path/to/eac/sdks/python      # the SDK, in your project
 
 ### Trying a release in another project
 
-Install the CLI and the SDK from a GitHub release, here `0.0.1`:
+Install a release's CLI and SDK, here `0.0.2`:
 
 ```sh
-EAC_VERSION=0.0.1 bash docs/public/install    # the installer at eac.sentry.dev/install
-gh release download 0.0.1 -R getsentry/eac -p 'eac_sdk-*.whl' -D /tmp/eac
-uv pip install /tmp/eac/eac_sdk-0.0.1-py3-none-any.whl    # in your project
+EAC_VERSION=0.0.2 bash docs/public/install    # the installer at eac.sentry.dev/install
+uv add eac-sdk==0.0.2                         # in your project
 ```
 
-### Before the first PyPI release
+To install the SDK from Sentry's internal index instead, add it to the
+project's `pyproject.toml`. It lists a version once `getsentry/pypi`'s CI has
+built it:
 
-- Get approval to publish the SDK. PyPI is public, and the sdist includes its
-  source.
-- Onboard to `getsentry/publish` for the release bot and PyPI credentials.
+```toml
+[[tool.uv.index]]
+url = "https://pypi.devinfra.sentry.io/simple"
+```

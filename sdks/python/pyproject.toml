@@ -9,6 +9,7 @@ dependencies = []
 
 [project.urls]
 Homepage = "https://github.com/getsentry/eac"
+Documentation = "https://eac.sentry.dev"
 
 [build-system]
 requires = ["hatchling"]

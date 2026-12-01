@@ -1,8 +1,10 @@
 # eac Python SDK
 
-Write evals in Python and run them with the `eac` CLI.
-[`examples/sentry-assistant-python`](../../examples/sentry-assistant-python)
+Write evals in Python and run them with the [`eac` CLI](https://eac.sentry.dev).
+[`examples/sentry-assistant-python`](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python)
 uses most of what's below on a small, real agent.
+
+> **Early release:** eac is used internally at Sentry. There may be breaking changes in the future.
 
 ## Install
 
@@ -10,9 +12,9 @@ The SDK needs Python 3.11 or newer. Install it into the environment your evals
 run in:
 
 ```sh
-pip install -e path/to/eac/sdks/python
+pip install eac-sdk
 # or
-uv add --editable path/to/eac/sdks/python
+uv add eac-sdk
 ```
 
 It installs as `eac-sdk` and imports as `eac`.
@@ -430,4 +432,4 @@ create async clients inside it rather than keeping them on `self`. eac runs
 cases in parallel with `concurrency`, which starts more workers, so your code
 handles one case at a time.
 
-[`core/README.md`](../../core/README.md) is the CLI's full reference.
+[`core/README.md`](https://github.com/getsentry/eac/blob/main/core/README.md) is the CLI's full reference.

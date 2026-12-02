@@ -7,7 +7,7 @@ eac is a command line tool & SDKs to write evals for AI systems. It handles fixt
 📚 [Full Documentation](https://eac.sentry.dev)
 
 > [!WARNING]
-> eac is an early release, used internally at Sentry. There may be breaking changes in the futures.
+> eac is an early release, used internally at Sentry. There may be breaking changes in the future.
 
 ## Get started
 

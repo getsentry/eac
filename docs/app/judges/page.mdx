@@ -9,7 +9,7 @@ A judge looks at one case's output and gives it a score between 0 and 1. Judges 
 <CodeFile filename="evals/triage/judges/found_issue_judge.py" source="examples/sentry-assistant-python/evals/triage/judges/found_issue_judge.py">
 
 ```python
-from eac import Case, Judge, Score
+from eac import AgentTrajectory, Case, Judge, Score
 
 
 class FoundIssueJudge(Judge):
@@ -22,7 +22,7 @@ class FoundIssueJudge(Judge):
         self,
         case: Case,
         *,
-        agent_trace: Any = None,
+        agent_trajectory: AgentTrajectory,
     ) -> Score | None:
         error = case.expected_output["error"]
         expected = case.seed_results["incident"]["issues"][error] if error else None
@@ -41,40 +41,21 @@ class FoundIssueJudge(Judge):
 
 If the judge doesn't apply to a case, return `None`. A score of `None` is saved but doesn't count toward pass or fail. If a judge throws, its score records the error instead, and the case errors.
 
-## Reading agent traces
+## Reading agent trajectories
 
-Some judges need more than the final output, like the agent's full conversation or the tools it called. Implement `get_agent_trace()` to fetch it:
+Some judges need more than the final output, like the tools the agent called or what they returned. Every judge gets the case's agent trajectory as `agent_trajectory`, in [ATIF](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md), from the runner. See [Agent trajectories](/cases-and-runners#agent-trajectories).
 
-<LanguageCode>
-
-<CodeFile filename="evals/triage/judges/triage_llm_judge.py" source="examples/sentry-assistant-python/evals/triage/judges/triage_llm_judge.py">
+Its `steps` are the system prompt, the user's messages and each of the agent's turns, with the turn's reply, `tool_calls`, and the `observation` of what they returned:
 
 ```python
-from eac import AgentRun, AgentTrace, Case, Judge, LLMMetrics, Score
-
-
-class TriageLLMJudge(Judge):
-    name = "triage_llm_judge"
-
-    def get_agent_trace(self, run: AgentRun) -> AgentTrace | None:
-        conversation = load_conversation(run.conversation_id)
-        if conversation is None:
-            return None
-        return AgentTrace(
-            trace=conversation["messages"],
-            metrics=LLMMetrics(**conversation["usage"]),
-        )
+called = [call["function_name"] for step in agent_trajectory["steps"] for call in step.get("tool_calls", [])]
 ```
 
-</CodeFile>
-
-</LanguageCode>
-
-eac fetches the trace once per case and hands it to every judge as `agent_trace`. It's saved with the run, so re-judging doesn't fetch it again. Since it doesn't depend on the case's expected output, a judge like this works on [online evals](/online-evals) too.
+Since the trajectory doesn't depend on the case's expected output, a judge that reads it works on [online evals](/online-evals) too.
 
 ## LLM judges
 
-An LLM judge asks a model to grade the trace. This one asks two true-or-false questions, and each is worth half the score:
+An LLM judge asks a model to grade the trajectory. This one asks two true-or-false questions, and each is worth half the score:
 
 <LanguageCode>
 
@@ -85,16 +66,14 @@ An LLM judge asks a model to grade the trace. This one asks two true-or-false qu
         self,
         case: Case,
         *,
-        agent_trace: Any = None,
+        agent_trajectory: AgentTrajectory,
     ) -> Score | None:
-        if agent_trace is None:
-            return None
         with client() as openrouter:
             result = openrouter.chat.send(
                 model=self.args.get("model", JUDGE_MODEL),
                 messages=[
                     {"role": "system", "content": self.PROMPT},
-                    {"role": "user", "content": json.dumps(agent_trace)},
+                    {"role": "user", "content": json.dumps(agent_trajectory)},
                 ],
                 response_format={"type": "json_object"},
                 temperature=0,

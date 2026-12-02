@@ -22,7 +22,7 @@ pub struct Case {
     /// otherwise, including when the runner failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub run_results: Option<Object>,
-    /// The agent's conversation ID used for agent trace retrieval.
+    /// The ID the agent's run was tagged with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation_id: Option<String>,
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Vec::is_empty")]

@@ -3,12 +3,14 @@ use std::time::Instant;
 
 use anyhow::{Context, Result};
 use chrono::Utc;
+use serde_json::Value;
 
 use super::seed::seed_results_for;
 use crate::eac::{Dataset, Engine, Manifest, Output, Run, Seeds};
 use crate::report::first_line;
 use crate::schema::{
-    Case, CaseRunParams, CaseRunResult, Object, OnlineExecuteParams, OnlineExecuteResult, Window,
+    AgentTrajectory, Case, CaseRunParams, CaseRunResult, Object, OnlineExecuteParams,
+    OnlineExecuteResult, Window,
 };
 use crate::worker::{each, Interrupted, Worker};
 
@@ -40,15 +42,18 @@ impl Engine {
                 .with_context(|| format!("executing {}", d.name))?;
             info!("{:<24} {} cases", d.name, res.cases.len());
 
-            for c in res.cases {
-                outputs.push(Output {
+            for collected in res.cases {
+                let c = collected.case;
+                let mut out = Output {
                     dataset: d.name.clone(),
                     case: c.name.clone(),
                     input: c.input.clone(),
                     run_results: c.run_results.clone(),
                     conversation_id: c.conversation_id.clone(),
                     ..Default::default()
-                });
+                };
+                record_trajectory(&mut out, collected.trajectory);
+                outputs.push(out);
                 // Outputs are saved on their own, so the manifest's cases leave them out.
                 d.cases.push(Case { run_results: None, conversation_id: None, ..c });
             }
@@ -91,9 +96,11 @@ fn run_case(
     match res {
         Ok(res) => {
             out.run_results = res.run_results;
-            out.metrics = res.metrics;
             out.conversation_id = res.conversation_id.or(out.conversation_id);
-            detail!("{}/{} ran in {:.2}s", d.name, c.name, out.duration_seconds);
+            record_trajectory(&mut out, res.trajectory);
+            if out.error.is_empty() {
+                detail!("{}/{} ran in {:.2}s", d.name, c.name, out.duration_seconds);
+            }
         }
         Err(e) if e.is::<Interrupted>() => return Err(e),
         Err(e) => {
@@ -102,4 +109,16 @@ fn run_case(
         }
     }
     Ok(out)
+}
+
+/// Keeps the agent's trajectory if it's ATIF. Otherwise the case errors, and
+/// keeps its run results to look at.
+fn record_trajectory(out: &mut Output, trajectory: Value) {
+    match AgentTrajectory::parse(&trajectory) {
+        Ok(_) => out.trajectory = Some(trajectory),
+        Err(e) => {
+            out.error = format!("{e:#}");
+            warning!("{}/{} errored: {}", out.dataset, out.case, first_line(&out.error));
+        }
+    }
 }

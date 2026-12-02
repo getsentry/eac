@@ -26,7 +26,7 @@ eac offers to log in to Sentry and OpenRouter the first time. The first run take
 
 ### 3. Judge production traffic
 
-The agent saves each conversation to `.traces/`, standing in for production traces.
+The agent saves each run, with its trajectory, to `.traces/`, standing in for production traces.
 
 ```sh
 eac online run --judge triage_llm_judge

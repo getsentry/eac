@@ -82,7 +82,7 @@ pub struct CaseResult {
     pub judge_results: Vec<Score>,
     /// The agent's LLM usage on the case.
     pub llm_metrics: Metrics,
-    /// The agent's conversation ID used for agent trace retrieval.
+    /// The ID the agent's run was tagged with.
     pub conversation_id: Option<String>,
     /// The run results' `attributes` object, plus the case's `splits`.
     pub attributes: Object,
@@ -94,14 +94,8 @@ pub struct CaseResult {
     pub duration_seconds: f64,
 }
 
-/// Metrics from the case's trace win over what the runner reported.
-pub fn case_result(
-    case: &Case,
-    out: &Output,
-    scored: &Scored,
-    trace_metrics: Option<Metrics>,
-) -> CaseResult {
-    let metrics = trace_metrics.or_else(|| out.metrics.clone()).unwrap_or_default();
+/// `llm_metrics` are the usage the case's agent trajectory records.
+pub fn case_result(case: &Case, out: &Output, scored: &Scored, llm_metrics: Metrics) -> CaseResult {
     let mut attributes = out
         .run_results
         .as_ref()
@@ -120,7 +114,7 @@ pub fn case_result(
         expected_output: case.expected_output.clone(),
         error: Some(scored.error.clone()).filter(|e| !e.is_empty()),
         judge_results: scored.judge_results.clone(),
-        llm_metrics: metrics,
+        llm_metrics,
         conversation_id: out.conversation_id.clone(),
         attributes,
         start_time: out.started_at,

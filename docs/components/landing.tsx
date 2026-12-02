@@ -143,7 +143,7 @@ offline:
   cases: ./dataset.py:CASES`,
       code: `from typing import Any
 
-from eac import Case, Judge, OfflineRunner, Score
+from eac import AgentTrajectory, Case, Judge, OfflineRunner, Score
 from openai import OpenAI
 
 
@@ -153,15 +153,30 @@ class ChatRunner(OfflineRunner):
         self,
         case: Case,
         *,
-        seed_results: dict[str, dict[str, Any]],
         conversation_id: str,
-    ) -> dict[str, Any]:
+    ) -> tuple[dict[str, Any], AgentTrajectory]:
         response = OpenAI().responses.create(
             model="gpt-6-luna",
             instructions="You're a friendly assistant. Reply in one short sentence.",
             input=case.input["query"],
         )
-        return {"response": response.output_text}
+        # The agent's run as ATIF steps, with the model call's usage.
+        return {"response": response.output_text}, {
+            "schema_version": "ATIF-v1.8",
+            "agent": {"name": "chat", "version": "1.0", "model_name": "gpt-6-luna"},
+            "steps": [
+                {"step_id": 1, "source": "user", "message": case.input["query"]},
+                {
+                    "step_id": 2,
+                    "source": "agent",
+                    "message": response.output_text,
+                    "metrics": {
+                        "prompt_tokens": response.usage.input_tokens,
+                        "completion_tokens": response.usage.output_tokens,
+                    },
+                },
+            ],
+        }
 
 
 class GreetsJudge(Judge):
@@ -171,8 +186,7 @@ class GreetsJudge(Judge):
         self,
         case: Case,
         *,
-        seed_results: dict[str, dict[str, Any]],
-        agent_trace: Any = None,
+        agent_trajectory: AgentTrajectory,
     ) -> Score | None:
         response = case.run_results.get("response", "")
         if response.lower().startswith(("hello", "hi", "hey")):
@@ -199,9 +213,9 @@ online:
     - name: greets_judge
       path: ./dataset.py:GreetsJudge`,
       code: `from datetime import datetime
-from typing import Any
+from typing import Any, Iterator
 
-from eac import Case, Judge, OnlineRunner, Score, Window
+from eac import AgentTrajectory, Case, Judge, OnlineRunner, Score, Window
 
 
 def recent_conversations(since: datetime, until: datetime) -> list[dict[str, Any]]:
@@ -214,18 +228,26 @@ def recent_conversations(since: datetime, until: datetime) -> list[dict[str, Any
 
 class ChatRunner(OnlineRunner):
 
-    def collect_cases(self, window: Window) -> list[Case]:
-        conversations = recent_conversations(window.since, window.until)
-        return [
-            Case(
+    def collect_cases(self, window: Window) -> Iterator[tuple[Case, AgentTrajectory]]:
+        for c in recent_conversations(window.since, window.until)[: window.limit]:
+            if not window.samples(c["id"]):
+                continue
+            case = Case(
                 name=c["id"],
                 input={"query": c["query"]},
                 run_results={"response": c["response"]},
                 conversation_id=c["id"],
             )
-            for c in conversations[: window.limit]
-            if window.samples(c["id"])
-        ]
+            # The agent's run, e.g. from_otel() on its spans. This one is
+            # built from what went in and came out.
+            yield case, {
+                "schema_version": "ATIF-v1.8",
+                "agent": {"name": "chat", "version": "1.0"},
+                "steps": [
+                    {"step_id": 1, "source": "user", "message": c["query"]},
+                    {"step_id": 2, "source": "agent", "message": c["response"]},
+                ],
+            }
 
 
 class GreetsJudge(Judge):
@@ -235,8 +257,7 @@ class GreetsJudge(Judge):
         self,
         case: Case,
         *,
-        seed_results: dict[str, dict[str, Any]],
-        agent_trace: Any = None,
+        agent_trajectory: AgentTrajectory,
     ) -> Score | None:
         response = case.run_results.get("response", "")
         if "hello" in response:

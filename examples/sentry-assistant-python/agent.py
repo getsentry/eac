@@ -2,7 +2,7 @@
 Sentry issue behind it and works out the root cause, with tools to search
 Sentry and read the shop's code.
 
-Every conversation is saved to .traces/ (see traces.py).
+Every run's trajectory is saved to .traces/ in ATIF (see traces.py).
 
     uv run --env-file .env python agent.py "Checkout is failing since shop@1.4.0"
 """
@@ -18,7 +18,7 @@ from openrouter import OpenRouter
 from openrouter.utils import BackoffStrategy, RetryConfig
 
 from sentry_cli import ORG, PROJECT, cli
-from traces import save_conversation
+from traces import save_run
 
 DEFAULT_MODEL = "openai/gpt-6-luna"
 
@@ -39,22 +39,19 @@ of the function your fix changes, or null>", "root_cause": "<a sentence or two>"
 
 
 def triage(alert, *, conversation_id, model=DEFAULT_MODEL):
-    """Investigate `alert` and return the agent's answer, saving the conversation."""
+    """Investigate `alert` and return the agent's answer and the run's
+    trajectory, in ATIF, saving both."""
     log(conversation_id, f"{model}: {alert}")
     
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": alert},
     ]
-    
-    usage = {
-        "input_tokens": 0,
-        "output_tokens": 0,
-        "total_tokens": 0,
-        "cost_usd": 0.0,
-        "llm_calls": 0,
-        "tool_calls": 0,
-    }
+    # The run's trajectory, in ATIF: these messages, then a step per model call.
+    steps = [
+        {"step_id": 1, "source": "system", "message": SYSTEM_PROMPT},
+        {"step_id": 2, "source": "user", "message": alert},
+    ]
     started_at = datetime.now(UTC)
 
     with client() as openrouter:
@@ -66,43 +63,77 @@ def triage(alert, *, conversation_id, model=DEFAULT_MODEL):
                 response_format={"type": "json_object"},
                 temperature=0,
             )
-            for key, value in usage_of(result).items():
-                usage[key] += value
-
             message = result.choices[0].message
             messages.append(message.model_dump(exclude_none=True))
+            step = {
+                "step_id": len(steps) + 1,
+                "timestamp": datetime.now(UTC).isoformat(),
+                "source": "agent",
+                "message": message.content or "",
+                "metrics": {
+                    "prompt_tokens": result.usage.prompt_tokens,
+                    "completion_tokens": result.usage.completion_tokens,
+                    "cost_usd": result.usage.cost or 0.0,
+                },
+            }
+            steps.append(step)
 
             # No tool calls means the model has given its answer.
             if not message.tool_calls:
                 break
 
+            step["tool_calls"] = []
+            step["observation"] = {"results": []}
             for call in message.tool_calls:
-                usage["tool_calls"] += 1
-                messages.append(run_tool(call, conversation_id))
+                output = run_tool(call, conversation_id)
+                messages.append(output)
+                step["tool_calls"].append(
+                    {
+                        "tool_call_id": call.id,
+                        "function_name": call.function.name,
+                        "arguments": parse_arguments(call.function.arguments),
+                    }
+                )
+                step["observation"]["results"].append({"source_call_id": call.id, "content": output["content"]})
 
     if message.tool_calls:
         log(conversation_id, f"gave up after {MAX_TURNS} turns")
 
     answer = json.loads(message.content or "{}")
-    usage["llm_duration_seconds"] = (datetime.now(UTC) - started_at).total_seconds()
+    model_calls = [step for step in steps if step["source"] == "agent"]
+    cost = sum(step["metrics"]["cost_usd"] for step in model_calls)
     log(
         conversation_id,
         f"answer: {answer.get('issue')} in {answer.get('function')} "
-        f"({usage['llm_calls']} model calls, ${usage['cost_usd']:.4f})",
+        f"({len(model_calls)} model calls, ${cost:.4f})",
     )
 
-    save_conversation(
+    trajectory = {
+        "schema_version": "ATIF-v1.8",
+        "session_id": conversation_id,
+        "agent": {"name": "triage", "version": "1.0", "model_name": model, "tool_definitions": TOOLS},
+        "steps": steps,
+    }
+    save_run(
         {
             "conversation_id": conversation_id,
             "started_at": started_at.isoformat(),
-            "model": model,
             "alert": alert,
             "answer": answer,
-            "messages": messages,
-            "usage": usage,
+            "trajectory": trajectory,
         }
     )
-    return answer
+    return answer, trajectory
+
+
+def parse_arguments(arguments):
+    """A tool call's arguments, which the model writes as JSON. ATIF records
+    them as an object, so anything else is kept under "value"."""
+    try:
+        parsed = json.loads(arguments)
+    except json.JSONDecodeError:
+        parsed = arguments
+    return parsed if isinstance(parsed, dict) else {"value": parsed}
 
 
 def run_tool(call, conversation_id):
@@ -242,5 +273,5 @@ def log(conversation_id, message):
 
 
 if __name__ == "__main__":
-    answer = triage(" ".join(sys.argv[1:]), conversation_id=str(uuid.uuid4()))
+    answer, _ = triage(" ".join(sys.argv[1:]), conversation_id=str(uuid.uuid4()))
     print(json.dumps(answer, indent=2))

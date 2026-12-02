@@ -114,11 +114,11 @@ files relative to the calling file.
 
 ## Offline runner
 
-The runner calls your system on one case and returns its results. Scoring is
-left to the judges.
+The runner calls your system on one case, and returns its results and the
+agent's trajectory. Scoring is left to the judges.
 
 ```python
-from eac import Case, OfflineRunner
+from eac import AgentTrajectory, Case, OfflineRunner, from_otel
 
 class ChatRunner(OfflineRunner):
 
@@ -127,21 +127,69 @@ class ChatRunner(OfflineRunner):
         case: Case,
         *,
         conversation_id: str,
-    ) -> dict[str, Any]:
+    ) -> tuple[dict[str, Any], AgentTrajectory]:
         model = self.args.get("model", "small")
         reply = my_chatbot(case.input["query"], model=model, tag=conversation_id)
-        return {"response": reply}
+        spans = fetch_spans(conversation_id)   # e.g. from Sentry
+        return {"response": reply}, from_otel(spans, agent_name="chatbot", agent_version="1.0")
 ```
 
 - Read what the case's seeds set up from `case.seed_results`.
-- Tag your agent's run with `conversation_id`, so a judge's
-  `get_agent_trace()` can find the trace.
+- Tag your agent's run with `conversation_id`.
 - `self.args` is the run's `--args`, as a plain dict. eac doesn't check them,
   so check any you rely on yourself. Each distinct set of args gets its own
   copy of the runner, as in a comparison's arms.
 
-Return plain JSON data. eac writes the run results to disk and the judge
-phase reads them back, maybe in another process.
+Return plain JSON data. eac writes the run results and trajectory to disk and
+the judge phase reads them back, maybe in another process.
+
+## Agent trajectories
+
+Every case has an agent trajectory: the agent's run, with its messages, tool
+calls, what they returned, and its LLM usage. The runner returns it with the
+case's results, and every judge gets it as `agent_trajectory`.
+
+It's an `AgentTrajectory`, in
+[Harbor's Agent Trajectory Interchange Format, ATIF-v1.8](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md):
+
+```python
+{
+    "schema_version": "ATIF-v1.8",
+    "agent": {"name": "chatbot", "version": "1.0", "model_name": "gpt-6"},
+    "steps": [
+        {"step_id": 1, "source": "user", "message": "What's broken?"},
+        {
+            "step_id": 2,
+            "source": "agent",
+            "message": "",
+            "tool_calls": [{"tool_call_id": "c1", "function_name": "search_issues", "arguments": {"query": "is:unresolved"}}],
+            "observation": {"results": [{"source_call_id": "c1", "content": "SHOP-1: KeyError in checkout"}]},
+            "metrics": {"prompt_tokens": 1200, "completion_tokens": 40, "cost_usd": 0.004},
+        },
+        {"step_id": 3, "source": "agent", "message": "Checkout raises a KeyError.", "metrics": {"prompt_tokens": 1300, "completion_tokens": 12}},
+    ],
+}
+```
+
+- Build it as the agent runs, as the [example](../../examples/sentry-assistant-python)
+  does, or from its traces. `from_otel(spans, agent_name=..., agent_version=...)`
+  builds one from the attributes of the run's
+  [OpenTelemetry GenAI spans](https://github.com/open-telemetry/semantic-conventions-genai/tree/v0.1.0),
+  like the ones Sentry records: one agent step per model call, with its
+  reply, tool calls, results and token usage. OpenTelemetry records no cost,
+  so its steps have none.
+- Spans sent to a tracing service may take a moment to arrive, so a runner
+  that fetches them should retry until they do. Raise if there's no
+  trajectory, which errors the case.
+- eac checks the trajectory is ATIF and says where it isn't. Fields of your
+  own go in the `extra` objects ATIF has at every level, and eac keeps any
+  others too.
+- It's saved with the run's output, so judging again reads it from there.
+- The case's `llm_metrics` come from the trajectory's agent steps and its
+  subagents': tokens, cost, model calls (`llm_call_count`, 1 by default) and
+  tool calls. `reasoning_tokens` and `cache_creation_input_tokens` are read
+  from a step's `metrics.extra`. `final_metrics` totals win over the steps'.
+  ATIF doesn't record how long model calls took.
 
 ## Judges
 
@@ -149,7 +197,7 @@ A judge scores one case's output from 0 to 1. Judges are your own code: subclass
 `Judge` and read `case.run_results`.
 
 ```python
-from eac import Case, Judge, Score
+from eac import AgentTrajectory, Case, Judge, Score
 
 class Matches(Judge):
     name = "matches"                       # what its scores are called
@@ -158,7 +206,7 @@ class Matches(Judge):
         self,
         case: Case,
         *,
-        agent_trace: Any = None,
+        agent_trajectory: AgentTrajectory,
     ) -> Score | None:
         expected = case.expected_output.get("response")
         if expected is None:
@@ -177,14 +225,14 @@ class CalledTool(Judge):
         self,
         case: Case,
         *,
-        agent_trace: Any = None,
+        agent_trajectory: AgentTrajectory,
     ) -> Score | None:
-        ok = self.tool in (case.run_results.get("tool_calls") or [])
-        return Score(name=self.name, score=1.0 if ok else 0.0)
+        called = [call["function_name"] for step in agent_trajectory["steps"] for call in step.get("tool_calls", [])]
+        return Score(name=self.name, score=1.0 if self.tool in called else 0.0)
 ```
 
-- `agent_trace` is the case's agent trace, from a judge's
-  `get_agent_trace()`, or `None`.
+- `agent_trajectory` is the case's [agent trajectory](#agent-trajectories),
+  from the runner.
 - Return `None` when the judge doesn't apply to the case.
 - A score of `None` is recorded but doesn't count toward pass or fail.
 
@@ -198,51 +246,6 @@ For settings that change per run, like a rubric, pass
 gets its entry as `self.args`, a plain dict, or `{}` without one. eac doesn't
 check them, so check any you rely on yourself. eac does reject a name that no
 judge in the run has.
-
-### Agent traces
-
-A judge can fetch the trace of the agent's run, like its conversation and tool
-calls, by implementing `get_agent_trace()`. A base class shares it between
-judges:
-
-```python
-from eac import AgentRun, AgentTrace, Case, Judge, LLMMetrics, Score
-
-class SentryJudge(Judge):
-    """A base for judges that read the agent's trace from Sentry."""
-
-    credentials = (SentryToken(),)
-
-    def get_agent_trace(self, run: AgentRun) -> AgentTrace | None:
-        trace = fetch_trace(run.conversation_id, since=run.started_at)
-        if trace is None:
-            return None
-        return AgentTrace(
-            trace=trace.spans,
-            metrics=LLMMetrics(total_tokens=trace.tokens),
-        )
-
-class UsedTheRightTool(SentryJudge):
-    name = "used_the_right_tool"
-
-    def judge(
-        self,
-        case: Case,
-        *,
-        agent_trace: Any = None,
-    ) -> Score | None:
-        ...
-```
-
-- `run` is an `AgentRun`: the case's `conversation_id`, the dataset, the
-  case's name, and when the runner ran it, which is `None` for collected
-  production runs.
-- Before judging a case, eac asks its judges in order and gives the first
-  trace found to every one of them. Each class's `get_agent_trace()` is asked
-  once per case, so judges sharing a base class cost one lookup. One that
-  raises only warns.
-- The trace is saved in the run, so judging it again doesn't fetch it again,
-  and its `metrics` replace the usage the runner reported.
 
 ## Seeds
 
@@ -316,24 +319,25 @@ cases with their outputs, so the online judges can score them. Nothing is
 re-run.
 
 ```python
-from eac import Case, OnlineRunner, Window
+from eac import AgentTrajectory, Case, OnlineRunner, Window, from_otel
 
 class ProdChats(OnlineRunner):
 
-    def collect_cases(self, window: Window) -> list[Case]:
-        return [
-            Case(
+    def collect_cases(self, window: Window) -> Iterator[tuple[Case, AgentTrajectory]]:
+        for row in query_traces(window.since, window.until, window.limit):
+            case = Case(
                 name=row.id,
                 input={"query": row.query},
                 run_results={"response": row.reply},
-                conversation_id=row.trace_id,   # for get_agent_trace()
+                conversation_id=row.trace_id,
             )
-            for row in query_traces(window.since, window.until, window.limit)
-        ]
+            yield case, from_otel(row.spans, agent_name="chatbot", agent_version="1.0")
 ```
 
-`collect_cases` returns at most `window.limit` cases from
-`[window.since, window.until)`. As offline, `self.args` is the run's `--args`.
+`collect_cases` returns at most `window.limit` runs from
+`[window.since, window.until)`, each a case and its
+[agent trajectory](#agent-trajectories). As offline, `self.args` is the run's
+`--args`.
 
 With `--sample-rate 0.1`, keep the tenth of runs `window.samples()` picks
 by a stable id:
@@ -391,9 +395,9 @@ Declare credentials on whatever needs them:
 - A seed's `credentials`, e.g. `self.credentials = (GitHub(self.repo),)` in
   `__init__`. eac checks them before seeding and tearing down. Include what
   its shared cache needs.
-- A runner's `credentials`. eac checks them before executing.
-- A judge's `credentials`, checked before judging. Include what
-  `get_agent_trace()` needs.
+- A runner's `credentials`. eac checks them before executing. Include what
+  fetching trajectories needs.
+- A judge's `credentials`, checked before judging.
 
 Build clients when they're first used, not in `__init__`, since eac checks
 credentials after building your seeds and judges.

@@ -10,7 +10,45 @@ from typing import Any, Final, Literal, NotRequired, TypedDict
 PROTOCOL_VERSION: Final = 1
 
 
+ContentType = Literal["text", "image", "audio"]
+
 Mode = Literal["offline", "online"]
+
+StepSource = Literal["system", "user", "agent"]
+
+
+class Agent(TypedDict):
+    extra: NotRequired[dict[str, Any] | None]
+    #: The model steps use unless they name their own.
+    model_name: NotRequired[str | None]
+    #: Like "claude-code".
+    name: str
+    #: The tools the agent could call, in OpenAI's function calling format.
+    tool_definitions: NotRequired[list[dict[str, Any]]]
+    version: str
+
+
+class AgentTrajectory(TypedDict):
+    """An agent run's trajectory, in ATIF-v1.8. Custom data goes in the `extra` objects.
+    """
+
+    agent: Agent
+    #: The file the trajectory continues in, like after a context summary.
+    continued_trajectory_ref: NotRequired[str | None]
+    extra: NotRequired[dict[str, Any] | None]
+    #: Totals for the trajectory's own steps.
+    final_metrics: NotRequired[FinalMetrics | None]
+    notes: NotRequired[str | None]
+    #: Like "ATIF-v1.8".
+    schema_version: str
+    #: The run's id, which subagents and continuations may share.
+    session_id: NotRequired[str | None]
+    #: Every system prompt, user message and agent turn, in order.
+    steps: list[Step]
+    #: Subagents' trajectories, which observations refer to by `trajectory_id`.
+    subagent_trajectories: NotRequired[list[AgentTrajectory]]
+    #: This trajectory's own id. Subagent trajectories must have one.
+    trajectory_id: NotRequired[str | None]
 
 
 class ArgsValidateParams(TypedDict):
@@ -34,7 +72,7 @@ class ArgsValidateResult(TypedDict):
 class Case(TypedDict):
     """An offline case's name."""
 
-    #: The agent's conversation ID used for agent trace retrieval.
+    #: The ID the agent's run was tagged with.
     conversation_id: NotRequired[str | None]
     #: A disabled case runs only when picked by name or by one of its splits.
     enabled: NotRequired[bool]
@@ -54,36 +92,24 @@ class Case(TypedDict):
 class CaseJudgeParams(TypedDict):
     case: Case
     dataset: DatasetRef
-    ended_at: NotRequired[str | None]
-    error: NotRequired[str | None]
     #: --judge-args, by judge name.
     judge_args: NotRequired[dict[str, Any]]
     #: Judges to use instead of the case's own. Empty defaults to the case's judges.
     judges: NotRequired[list[str]]
     seed_results: NotRequired[dict[str, dict[str, Any]]]
-    #: When the runner started.
-    started_at: NotRequired[str | None]
-    #: The agent trace an earlier judge phase saved. Without one, the judges may fetch
-    #: it by the case's conversation_id.
-    trace: NotRequired[Any]
+    trajectory: AgentTrajectory
 
 
 class CaseJudgeResult(TypedDict):
     """What case.judge and online.judge return."""
 
     judge_results: NotRequired[list[Score]]
-    #: The agent trace a judge fetched, if eac didn't send one. eac saves it for later
-    #: judge runs.
-    trace: NotRequired[Any]
-    #: The LLM usage recorded in the fetched trace. It replaces what the runner
-    #: reported.
-    trace_metrics: NotRequired[Metrics | None]
 
 
 class CaseRunParams(TypedDict):
     args: NotRequired[dict[str, Any]]
     case: Case
-    #: Tag the agent's run with this so judges can fetch its trace.
+    #: The ID to tag the agent's run with.
     conversation_id: str
     dataset: DatasetRef
     #: Each seed's results, by seed name.
@@ -93,9 +119,41 @@ class CaseRunParams(TypedDict):
 class CaseRunResult(TypedDict):
     #: The conversation ID the agent used, if it isn't the one eac sent.
     conversation_id: NotRequired[str | None]
-    metrics: NotRequired[Metrics | None]
     #: Saved for the judge phase, so it must be JSON.
     run_results: NotRequired[dict[str, Any] | None]
+    #: The agent's run. Judges read it, and the case's LLM usage comes from it.
+    trajectory: AgentTrajectory
+
+
+class CollectedCase(TypedDict):
+    """A production run: a case with its `run_results` and `conversation_id`, and the
+    agent's trajectory.
+    """
+
+    #: The ID the agent's run was tagged with.
+    conversation_id: NotRequired[str | None]
+    #: A disabled case runs only when picked by name or by one of its splits.
+    enabled: NotRequired[bool]
+    expected_output: NotRequired[dict[str, Any] | None]
+    input: NotRequired[dict[str, Any] | None]
+    judges: NotRequired[list[str]]
+    #: Unique in its dataset. An online case's id.
+    name: str
+    #: What the system produced: a collected online case's production output, or the
+    #: runner's output when eac sends the case to be judged. Absent otherwise, including
+    #: when the runner failed.
+    run_results: NotRequired[dict[str, Any] | None]
+    seeds: NotRequired[list[Seed]]
+    splits: NotRequired[list[str]]
+    trajectory: AgentTrajectory
+
+
+class ContentPart(TypedDict):
+    #: Image and audio parts only.
+    source: NotRequired[MediaSource | None]
+    #: Text parts only.
+    text: NotRequired[str | None]
+    type: ContentType
 
 
 class Credential(TypedDict):
@@ -160,12 +218,35 @@ class Error(TypedDict):
     traceback: NotRequired[str]
 
 
+class FinalMetrics(TypedDict):
+    """Totals for a trajectory's own steps."""
+
+    extra: NotRequired[dict[str, Any] | None]
+    total_cached_tokens: NotRequired[int | None]
+    total_completion_tokens: NotRequired[int | None]
+    total_cost_usd: NotRequired[float | None]
+    total_prompt_tokens: NotRequired[int | None]
+    #: May differ from the number of steps, if `notes` says why.
+    total_steps: NotRequired[int | None]
+
+
 class JudgeRef(TypedDict):
     """A judge named in a dataset.yml's online.judges."""
 
     #: The name --judge and --judge-args use.
     name: str
     #: A Judge class, built with no arguments, or a configured instance.
+    path: str
+
+
+class MediaSource(TypedDict):
+    """An image or audio file, stored beside the trajectory."""
+
+    #: Audio only.
+    duration_sec: NotRequired[float | None]
+    #: Like "image/png" or "audio/wav".
+    media_type: str
+    #: A file path or URL.
     path: str
 
 
@@ -184,6 +265,21 @@ class Metrics(TypedDict):
     total_tokens: NotRequired[float]
 
 
+class Observation(TypedDict):
+    results: list[ObservationResult]
+
+
+class ObservationResult(TypedDict):
+    """What one tool call or action returned."""
+
+    content: NotRequired[str | list[ContentPart] | None]
+    extra: NotRequired[dict[str, Any] | None]
+    #: The tool call's `tool_call_id`. Absent for an action that wasn't one.
+    source_call_id: NotRequired[str | None]
+    #: The subagents the call delegated to.
+    subagent_trajectory_ref: NotRequired[list[SubagentTrajectoryRef]]
+
+
 class OnlineExecuteParams(TypedDict):
     args: NotRequired[dict[str, Any]]
     dataset: DatasetRef
@@ -191,8 +287,7 @@ class OnlineExecuteParams(TypedDict):
 
 
 class OnlineExecuteResult(TypedDict):
-    #: One case per production run, with its `run_results` and `conversation_id`.
-    cases: NotRequired[list[Case]]
+    cases: NotRequired[list[CollectedCase]]
 
 
 class OnlineJudgeParams(TypedDict):
@@ -202,9 +297,7 @@ class OnlineJudgeParams(TypedDict):
     judge_args: NotRequired[dict[str, Any]]
     #: The judges picked with --judge.
     judges: list[str]
-    #: The agent trace an earlier judge phase saved. Without one, the judges may fetch
-    #: it by the case's conversation_id.
-    trace: NotRequired[Any]
+    trajectory: AgentTrajectory
 
 
 class Ready(TypedDict):
@@ -276,6 +369,68 @@ class SeedTeardownParams(TypedDict):
     seed: Seed
     #: What seed.setup returned.
     seed_results: dict[str, Any]
+
+
+class Step(TypedDict):
+    extra: NotRequired[dict[str, Any] | None]
+    #: Copied from an earlier trajectory for context, so it isn't a new interaction.
+    is_copied_context: NotRequired[bool | None]
+    #: How many LLM calls the step's metrics add up. 0 for an agent step that didn't
+    #: call one. Absent means 1.
+    llm_call_count: NotRequired[int | None]
+    #: The system prompt, the user's message or the agent's reply, which may be empty.
+    message: str | list[ContentPart]
+    #: Agent steps only.
+    metrics: NotRequired[StepMetrics | None]
+    #: Agent steps only, when it isn't the agent's.
+    model_name: NotRequired[str | None]
+    #: What the step's tool calls or actions returned.
+    observation: NotRequired[Observation | None]
+    #: Agent steps only.
+    reasoning_content: NotRequired[str | None]
+    #: Agent steps only, like "low" or a score.
+    reasoning_effort: NotRequired[str | float | None]
+    source: StepSource
+    #: From 1, in order.
+    step_id: int
+    #: ISO 8601.
+    timestamp: NotRequired[str | None]
+    #: Agent steps only.
+    tool_calls: NotRequired[list[ToolCall]]
+
+
+class StepMetrics(TypedDict):
+    """An agent step's LLM usage."""
+
+    #: The prompt tokens read from a cache.
+    cached_tokens: NotRequired[int | None]
+    completion_token_ids: NotRequired[list[int] | None]
+    #: Reasoning and tool calls included.
+    completion_tokens: NotRequired[int | None]
+    cost_usd: NotRequired[float | None]
+    #: Others, like `reasoning_tokens` and `cache_creation_input_tokens`.
+    extra: NotRequired[dict[str, Any] | None]
+    logprobs: NotRequired[list[float] | None]
+    prompt_token_ids: NotRequired[list[int] | None]
+    #: Every input token, cached ones included.
+    prompt_tokens: NotRequired[int | None]
+
+
+class SubagentTrajectoryRef(TypedDict):
+    """A subagent's trajectory: one of `subagent_trajectories`, or a file."""
+
+    extra: NotRequired[dict[str, Any] | None]
+    session_id: NotRequired[str | None]
+    trajectory_id: NotRequired[str | None]
+    trajectory_path: NotRequired[str | None]
+
+
+class ToolCall(TypedDict):
+    arguments: dict[str, Any]
+    extra: NotRequired[dict[str, Any] | None]
+    function_name: str
+    #: What the observation's result refers to it by.
+    tool_call_id: str
 
 
 class Window(TypedDict):

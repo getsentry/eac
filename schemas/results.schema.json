@@ -37,7 +37,7 @@
           "type": "object"
         },
         "conversation_id": {
-          "description": "The agent's conversation ID used for agent trace retrieval.",
+          "description": "The ID the agent's run was tagged with.",
           "type": [
             "string",
             "null"

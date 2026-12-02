@@ -1,11 +1,11 @@
-//! The output, agent trace, scores and status a run records for each case.
+//! The output, agent trajectory, scores and status a run records for each case.
 
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::schema::{is_empty, nullable, Metrics, Object, Score};
+use crate::schema::{is_empty, nullable, Object, Score};
 
 /// `passed` when every score is 1, `failed` when any is lower, `error` when
 /// the runner or a judge failed, and `skipped` when there are no scores. Null
@@ -42,8 +42,9 @@ pub struct Output {
     pub error: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation_id: Option<String>,
+    /// The agent's trajectory, which eac has checked is ATIF.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub metrics: Option<Metrics>,
+    pub trajectory: Option<Value>,
     /// Absent for collected production runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at: Option<DateTime<Utc>>,
@@ -51,15 +52,6 @@ pub struct Output {
     pub ended_at: Option<DateTime<Utc>>,
     #[serde(default)]
     pub duration_seconds: f64,
-}
-
-/// An agent trace, saved so a re-judge doesn't fetch it again.
-#[derive(Debug, Serialize, Deserialize)]
-pub struct TraceFile {
-    pub conversation_id: String,
-    pub trace: Value,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub metrics: Option<Metrics>,
 }
 
 /// A judged case, for the summary.

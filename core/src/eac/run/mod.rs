@@ -3,8 +3,7 @@
 //!
 //!     manifest.json             what was discovered and selected
 //!     seeds.json                seed id -> seed results, for every seed the run used
-//!     outputs/<ds>/<case>.json  raw output, no scores
-//!     traces/<ds>/<case>.json   agent traces the judges fetched
+//!     outputs/<ds>/<case>.json  raw output and agent trajectory, no scores
 //!     results/<ds>.json         each dataset's scores, for scripts to upload
 //!
 //! Cached seeds outlive runs, in <artifacts>/seed-cache.json.

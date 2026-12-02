@@ -60,7 +60,7 @@ Prefer keeping cases in data files? `from_jsonl("cases/*.jsonl", judges=[...])` 
 <CodeFile filename="evals/triage/runners/offline.py" source="examples/sentry-assistant-python/evals/triage/runners/offline.py">
 
 ```python
-from eac import Case, OfflineRunner
+from eac import AgentTrajectory, Case, OfflineRunner
 
 
 class OfflineTriageRunner(OfflineRunner):
@@ -71,7 +71,7 @@ class OfflineTriageRunner(OfflineRunner):
         case: Case,
         *,
         conversation_id: str,
-    ) -> dict[str, Any]:
+    ) -> tuple[dict[str, Any], AgentTrajectory]:
         alert = case.input["alert"].format(release=case.seed_results["incident"]["release"])
         model = self.args.get("model", DEFAULT_MODEL)
         return triage(alert, conversation_id=conversation_id, model=model)
@@ -81,11 +81,24 @@ class OfflineTriageRunner(OfflineRunner):
 
 </LanguageCode>
 
-Return plain JSON and leave the scoring to your judges. Here the seed made a new release, so the runner reads it from `case.seed_results` and puts it in the alert. Along with the case, you get:
+Return the run's results as plain JSON, with the [agent's trajectory](#agent-trajectories), and leave the scoring to your judges. Here `triage()` returns both. Here the seed made a new release, so the runner reads it from `case.seed_results` and puts it in the alert. Along with the case, you get:
 
-- `conversation_id` to tag your agent's run, so judges can find its trace later.
+- `conversation_id` to tag your agent's run with.
 - `self.args`, whatever was passed with `--args`, as a plain dict. eac doesn't check it, so check anything you rely on.
 
 `credentials` lists what the runner needs, which eac checks before running anything. See [Credentials](/credentials).
+
+## Agent trajectories
+
+Every case has an agent trajectory: the agent's run, with its messages, tool calls, what they returned, and its LLM usage. The runner returns it with the case's results, and every judge reads it.
+
+It's in [Harbor's Agent Trajectory Interchange Format, ATIF-v1.8](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md): the `agent` that ran, and its `steps`, from the system prompt and the user's message to each of the agent's turns.
+
+- **Built as the agent runs.** The example's agent records each model call as a step, with its tool calls, their results and the call's usage.
+- **From your traces.** If your agent sends [OpenTelemetry GenAI spans](https://github.com/open-telemetry/semantic-conventions-genai/tree/v0.1.0), as Sentry records them, fetch the run's spans by its `conversation_id` and convert them with `from_otel(spans, agent_name=..., agent_version=...)`. Each model call becomes one of the agent's steps. Spans can take a moment to arrive, so retry until they do. OpenTelemetry records no cost, so those steps have none.
+
+If the runner raises, or returns a trajectory that isn't ATIF, the case errors without being judged, and eac says where the trajectory is wrong. The trajectory is saved with the case's output, so re-judging reads it from there.
+
+The case's LLM usage in the results comes from the trajectory: the tokens, cost, model calls and tool calls of the agent's steps and its subagents'. ATIF doesn't record how long model calls took.
 
 To run the same cases against two models or agents, see [Comparing variants](/comparing-variants).

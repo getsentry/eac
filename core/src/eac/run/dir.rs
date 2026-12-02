@@ -8,7 +8,7 @@ use chrono::Utc;
 use serde::de::DeserializeOwned;
 use serde::Serialize;
 
-use super::cases::{Output, TraceFile};
+use super::cases::Output;
 use super::manifest::Manifest;
 use super::results::RunResult;
 use super::seeds::Seeds;
@@ -93,10 +93,6 @@ impl Run {
         write_json(&self.case_path("outputs", &o.dataset, &o.case), o)
     }
 
-    pub fn write_trace(&self, dataset: &str, case: &str, t: &TraceFile) -> Result<()> {
-        write_json(&self.case_path("traces", dataset, case), t)
-    }
-
     pub fn write_results(&self, results: &[RunResult]) -> Result<()> {
         for r in results {
             write_json(&self.results_file(&r.dataset_name), r)?;
@@ -116,11 +112,6 @@ impl Run {
 
     pub fn read_output(&self, dataset: &str, case: &str) -> Result<Output> {
         read_json(&self.case_path("outputs", dataset, case))
-    }
-
-    /// None if the trace was never fetched.
-    pub fn read_trace(&self, dataset: &str, case: &str) -> Option<TraceFile> {
-        read_json(&self.case_path("traces", dataset, case)).ok()
     }
 }
 

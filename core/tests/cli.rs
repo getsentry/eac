@@ -238,7 +238,8 @@ fn run_writes_results_and_fails_on_a_wrong_case() {
     let greets = &results["cases"][0];
     assert_eq!(greets["status"], "passed");
     assert_eq!(results["cases"][1]["status"], "failed");
-    assert_eq!(greets["llm_metrics"]["total_tokens"], 10.0);
+    // From the agent trajectory.
+    assert_eq!(greets["llm_metrics"]["total_tokens"], 99.0);
     assert_eq!(greets["expected_output"], json!({"reply": "hello"}));
     assert_eq!(greets["attributes"], json!({"turns": 1, "splits": ["smoke"]}));
     assert!(greets["conversation_id"].as_str().unwrap().starts_with("eval-"));
@@ -524,31 +525,57 @@ fn a_pull_request_run_records_its_source_from_github_actions() {
 }
 
 #[test]
-fn judges_fetch_traces_that_are_saved_for_judging_again() {
+fn the_runners_trajectory_is_saved_for_judging_again() {
     let p = Project::new(&base());
-    p.write("traces", "");
     p.eac(&["offline", "run", "--case", "greets"]).code(0);
 
-    // The judge got what it looks the trace up by, and fetched it.
-    let judged = &p.events("judge")[0];
-    assert!(judged["conversation_id"].as_str().unwrap().starts_with("eval-"));
-    assert_eq!(judged["timed"], true);
-    assert_eq!(judged["trace"]["spans"], 3);
-    // eac saved it, and its metrics replace the runner's.
+    // eac saved it with the output, as it was, with its own fields, and the
+    // judges got it.
     let run = p.latest();
-    assert_eq!(p.json(&run.join("traces/chat/greets.json"))["trace"]["spans"], 3);
+    let output = p.json(&run.join("outputs/chat/greets.json"));
+    let trajectory = output["trajectory"].clone();
+    assert_eq!(trajectory["custom"], "kept");
+    assert_eq!(trajectory["session_id"], output["conversation_id"]);
+    assert_eq!(p.events("judge")[0]["trajectory"], trajectory);
+    // The LLM usage it records is the case's.
     let metrics = |p: &Project| {
         let results = p.json(&run.join("results/chat.json"));
-        let greets = &results["cases"][0];
-        (greets["llm_metrics"]["total_tokens"].clone(), greets["llm_metrics"]["cost_usd"].clone())
+        let m = &results["cases"][0]["llm_metrics"];
+        (
+            m["total_tokens"].clone(),
+            m["cost_usd"].clone(),
+            m["llm_calls"].clone(),
+            m["tool_calls"].clone(),
+        )
     };
-    assert_eq!(metrics(&p), (json!(99.0), json!(0.5)));
+    assert_eq!(metrics(&p), (json!(99.0), json!(0.5), json!(1), json!(1)));
 
-    // Judging again sends the saved trace instead of fetching it.
+    // Judging again reads the saved one, without running the case.
     p.eac(&["offline", "judge"]).code(0);
-    assert_eq!(p.events("fetch_trace").len(), 1);
-    assert_eq!(p.events("judge")[1]["trace"]["spans"], 3);
-    assert_eq!(metrics(&p), (json!(99.0), json!(0.5)));
+    assert_eq!(p.events("run").len(), 1);
+    assert_eq!(p.events("judge")[1]["trajectory"], trajectory);
+    assert_eq!(metrics(&p), (json!(99.0), json!(0.5), json!(1), json!(1)));
+}
+
+#[test]
+fn a_case_without_an_atif_trajectory_errors_without_being_judged() {
+    let p = Project::new(&base());
+    p.write("no-trajectory", "");
+    p.eac(&["offline", "run", "--case", "greets"])
+        .code(1)
+        .says("LookupError: no trajectory of eval-");
+    assert!(p.events("judge").is_empty());
+
+    fs::remove_file(p.path("no-trajectory")).unwrap();
+    p.write("bad-trajectory", "");
+    p.eac(&["offline", "run", "--case", "greets"])
+        .code(1)
+        .says("the agent trajectory isn't ATIF: steps[1].tool_calls[0].arguments: invalid type");
+    assert!(p.events("judge").is_empty());
+    // The run results are kept to look at.
+    let output = p.json(&p.latest().join("outputs/chat/greets.json"));
+    assert_eq!(output["run_results"]["reply"], "hello");
+    assert!(output.get("trajectory").is_none());
 }
 
 #[test]
@@ -623,7 +650,6 @@ fn judge_args_must_name_a_judge_in_the_run() {
 #[test]
 fn online_run_fetches_the_window_with_judge_args() {
     let p = Project::new(&base());
-    p.write("traces", "");
     let args = [
         "online",
         "run",
@@ -675,9 +701,11 @@ fn online_run_fetches_the_window_with_judge_args() {
             },
         })
     );
-    // Only conv-0 has a trace.
-    assert_eq!(results["cases"][0]["llm_metrics"]["total_tokens"], 99.0);
-    assert_eq!(results["cases"][1]["llm_metrics"]["total_tokens"], 0.0);
+    // Each collected run's trajectory reached the judges and gave its usage.
+    let judged = p.events("online_judge");
+    let sessions: Vec<_> = judged.iter().map(|e| e["trajectory"]["session_id"].clone()).collect();
+    assert_eq!(sessions, [json!("conv-0"), json!("conv-1")]);
+    assert_eq!(results["cases"][1]["llm_metrics"]["total_tokens"], 99.0);
 
     p.eac(&["online", "run", "--judge", "rude"]).code(2).says("has no online judge rude");
 }

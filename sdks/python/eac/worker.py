@@ -25,7 +25,7 @@ from eac import protocol as wire
 from eac._version import __version__
 from eac.credential import Credential
 from eac.judge import Judge
-from eac.models import AgentRun, AgentTrace, Case, LLMMetrics, Score, Window, stable_hash
+from eac.models import Case, LLMMetrics, Score, Window, stable_hash
 from eac.runner import OfflineRunner, OnlineRunner, Runner
 from eac.seed.seed import Seed
 
@@ -248,8 +248,9 @@ class LoadedDataset:
     def run_case(self, params: wire.CaseRunParams) -> wire.CaseRunResult:
         case = dataclasses.replace(self.case(params["case"]["name"]), seed_results=params.get("seed_results") or {})
         runner = self.with_args(self.runner, params.get("args") or {})
-        run_results = _call(runner.run_case, case, conversation_id=params["conversation_id"])
-        return {"run_results": _json_dict(run_results, f"{type(runner).__name__}.run_case()")}
+        what = f"{type(runner).__name__}.run_case()"
+        run_results, trajectory = _pair(_call(runner.run_case, case, conversation_id=params["conversation_id"]), what)
+        return {"run_results": _json_dict(run_results, what), "trajectory": _trajectory(trajectory, what)}
 
     def collect_cases(self, params: wire.OnlineExecuteParams) -> wire.OnlineExecuteResult:
         sent = params["window"]
@@ -261,14 +262,19 @@ class LoadedDataset:
         )
         runner = self.with_args(self.runner, params.get("args") or {})
         what = f"{type(runner).__name__}.collect_cases()"
-        cases = _call(runner.collect_cases, window)
-        out: list[wire.Case] = []
-        for case in cases:
+        out: list[wire.CollectedCase] = []
+        for run in _call(runner.collect_cases, window):
             if len(out) >= window.limit:
                 break
+            case, trajectory = _pair(run, what)
             if not isinstance(case, Case):
-                raise WorkerError(f"{what} must return Cases, got {type(case).__name__}")
-            collected: wire.Case = {"name": case.name, "input": case.input, "run_results": case.run_results}
+                raise WorkerError(f"{what} must return (Case, trajectory) pairs, got a {type(case).__name__} first")
+            collected: wire.CollectedCase = {
+                "name": case.name,
+                "input": case.input,
+                "run_results": case.run_results,
+                "trajectory": _trajectory(trajectory, what),
+            }
             if case.conversation_id is not None:
                 collected["conversation_id"] = case.conversation_id
             _require_serializable(collected, what)
@@ -276,18 +282,13 @@ class LoadedDataset:
         return {"cases": out}
 
     def judge(self, params: wire.CaseJudgeParams) -> wire.CaseJudgeResult:
-        """Score the case with the judges named in params, or else its own.
-        Without the trace eac saved, the judges fetch it, and it's returned for
-        eac to save."""
+        """Score the case with the judges named in params, or else its own,
+        each given the agent's trajectory."""
         sent = params["case"]
-        run_results = sent.get("run_results")
-        # A case whose runner raised has no run results, and isn't judged.
-        if run_results is None:
-            return {"judge_results": []}
         own = self.case(sent["name"]) if self.offline else Case(name=sent["name"], input=sent.get("input") or {})
         case = dataclasses.replace(
             own,
-            run_results=run_results,
+            run_results=sent.get("run_results") or {},
             conversation_id=sent.get("conversation_id"),
             seed_results=params.get("seed_results") or {},
         )
@@ -296,31 +297,15 @@ class LoadedDataset:
         judges = self.judges_named(names) if names else [(judge.name, judge) for judge in case.judges]
         judges = [(name, self.with_args(judge, judge_args.get(name) or {})) for name, judge in judges]
 
-        result: wire.CaseJudgeResult = {}
-        agent_trace = params.get("trace")
-        if agent_trace is None and case.conversation_id:
-            run = AgentRun(
-                conversation_id=case.conversation_id,
-                dataset=self.name,
-                case=case.name,
-                started_at=_time(params.get("started_at")),
-                ended_at=_time(params.get("ended_at")),
-            )
-            if (fetched := _fetch_trace(judges, run)) is not None:
-                agent_trace = result["trace"] = fetched.trace
-                if fetched.metrics is not None:
-                    result["trace_metrics"] = _wire_metrics(fetched.metrics)
-
-        judge_results = [_score(judge, case, agent_trace) for _, judge in judges]
-        result["judge_results"] = [score for score in judge_results if score is not None]
-        return result
+        judge_results = [_score(judge, case, params["trajectory"]) for _, judge in judges]
+        return {"judge_results": [score for score in judge_results if score is not None]}
 
 
-def _score(judge: Judge, case: Case, agent_trace: Any) -> wire.Score | None:
+def _score(judge: Judge, case: Case, agent_trajectory: wire.AgentTrajectory) -> wire.Score | None:
     """The judge's score, or None if it doesn't apply. A judge that raises
     gets its error instead of a score, which errors the case."""
     try:
-        score = _call(judge.judge, case, agent_trace=agent_trace)
+        score = _call(judge.judge, case, agent_trajectory=agent_trajectory)
         if score is None:
             return None
         if not isinstance(score, Score):
@@ -342,30 +327,6 @@ def _score(judge: Judge, case: Case, agent_trace: Any) -> wire.Score | None:
 def _wire_metrics(metrics: LLMMetrics) -> wire.Metrics:
     # LLMMetrics has the same fields as the protocol's Metrics.
     return cast("wire.Metrics", dataclasses.asdict(metrics))
-
-
-def _fetch_trace(judges: Sequence[tuple[str, Judge]], run: AgentRun) -> AgentTrace | None:
-    """The first trace the judges' get_agent_trace() finds, asking each
-    class's implementation once. A judge that fails to fetch only warns."""
-    asked = set()
-    for name, judge in judges:
-        get = type(judge).get_agent_trace
-        if get is Judge.get_agent_trace or get in asked:
-            continue
-        asked.add(get)
-        what = f"{type(judge).__name__}.get_agent_trace()"
-        try:
-            found = _call(judge.get_agent_trace, run)
-        except Exception as exc:
-            _warn(f"fetching the trace of {run.case} for {name}", exc)
-            continue
-        if found is None:
-            continue
-        if not isinstance(found, AgentTrace):
-            raise WorkerError(f"{what} must return an AgentTrace or None, got {type(found).__name__}")
-        _require_serializable(found.trace, what)
-        return found
-    return None
 
 
 # Importing the user's code.
@@ -609,6 +570,21 @@ def _call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
     return fn(*args, **kwargs)
 
 
+def _pair(value: Any, what: str) -> tuple[Any, Any]:
+    """A runner's run results, or collected case, and the agent's trajectory."""
+    if not isinstance(value, tuple) or len(value) != 2:
+        raise WorkerError(f"{what} must return a pair with the agent's trajectory second, got {type(value).__name__}")
+    return value[0], value[1]
+
+
+def _trajectory(value: Any, what: str) -> wire.AgentTrajectory:
+    """A runner's agent trajectory. The CLI checks it's ATIF."""
+    if not isinstance(value, dict):
+        raise WorkerError(f"{what} must return the agent's trajectory, in ATIF, as a dict, got {type(value).__name__}")
+    _require_serializable(value, what)
+    return cast("wire.AgentTrajectory", value)
+
+
 def _json_dict(value: Any, what: str) -> dict[str, Any]:
     """What user code returned, as a dict that can be saved for a later
     phase. None reads as an empty dict."""
@@ -628,10 +604,6 @@ def _require_serializable(value: Any, what: str) -> None:
             f"{what} returned something that is not JSON-serializable: {exc}. "
             f"Values cross a phase boundary, so return ids and plain data, not live objects."
         ) from None
-
-
-def _time(value: str | None) -> datetime | None:
-    return datetime.fromisoformat(value) if value else None
 
 
 def _warn(doing: str, exc: Exception) -> None:

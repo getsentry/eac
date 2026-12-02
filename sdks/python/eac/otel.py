@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import warnings
 from typing import Any, Iterable, Mapping
 
 from eac.protocol import AgentTrajectory, ContentPart, MediaSource, Observation, Step, StepMetrics, ToolCall
@@ -31,19 +32,19 @@ def from_otel(spans: Iterable[Mapping[str, Any]], *, agent_name: str, agent_vers
     for span in spans:
         if not _is_model_call(span):
             continue
-        inputs = _json_list(span.get("gen_ai.input.messages"))
+        inputs = _json_list(span, "gen_ai.input.messages")
         if steps:
             inputs = _since_last_reply(inputs)
         else:
-            for part in _json_list(span.get("gen_ai.system_instructions")):
+            for part in _json_list(span, "gen_ai.system_instructions"):
                 if part.get("type") == "text":
                     steps.append({"step_id": len(steps) + 1, "source": "system", "message": part["content"]})
         for message in inputs:
             _add_input(steps, message)
 
-        outputs = _json_list(span.get("gen_ai.output.messages"))
+        outputs = _json_list(span, "gen_ai.output.messages")
         steps.append(_agent_step(len(steps) + 1, outputs[0] if outputs else {}, span))
-        tool_definitions = tool_definitions or [_tool(d) for d in _json_list(span.get("gen_ai.tool.definitions"))]
+        tool_definitions = tool_definitions or [_tool(d) for d in _json_list(span, "gen_ai.tool.definitions")]
         model_name = model_name or span.get("gen_ai.request.model") or span.get("gen_ai.response.model")
         session_id = session_id or span.get("gen_ai.conversation.id")
 
@@ -177,7 +178,12 @@ def _text(value: Any) -> str:
     return value if isinstance(value, str) else json.dumps(value)
 
 
-def _json_list(value: Any) -> list[dict[str, Any]]:
+def _json_list(span: Mapping[str, Any], key: str) -> list[dict[str, Any]]:
+    value = span.get(key)
     if isinstance(value, str):
-        value = json.loads(value)
-    return list(value or [])
+        try:
+            value = json.loads(value)
+        except json.JSONDecodeError as exc:
+            warnings.warn(f"skipping {key}, which isn't valid JSON: {exc}", stacklevel=3)
+            return []
+    return list(value) if isinstance(value, list) else []

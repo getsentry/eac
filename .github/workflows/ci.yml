@@ -17,8 +17,6 @@ jobs:
       # The CLI needs Rust 1.87 or newer.
       - name: Update Rust
         run: rustup update stable --no-self-update && rustup default stable
-
-      # No Python setup: the tests' stand-in worker uses the image's python3.
       - name: Test
         run: make test
 

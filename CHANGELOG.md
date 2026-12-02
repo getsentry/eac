@@ -1,4 +1,23 @@
 # Changelog
+## 0.0.2
+
+- Make ATIF the default trace judge format by @rbro112 in [#25](https://github.com/getsentry/eac/pull/25)
+- Update README.md by @rbro112 in [0ae6ac67](https://github.com/getsentry/eac/commit/0ae6ac67ba3f09db074b051e2e68af3cda30ac14)
+- Prep for 0.0.2 release by @rbro112 in [#24](https://github.com/getsentry/eac/pull/24)
+- Scraps 0.6.0 by @rbro112 in [#23](https://github.com/getsentry/eac/pull/23)
+- Other minor docs tweaks by @rbro112 in [#22](https://github.com/getsentry/eac/pull/22)
+- Docs polishes by @rbro112 in [#21](https://github.com/getsentry/eac/pull/21)
+- Remove seed_results from judge API and set on case directly by @rbro112 in [#20](https://github.com/getsentry/eac/pull/20)
+- Install script by @rbro112 in [#19](https://github.com/getsentry/eac/pull/19)
+- Add update check by @rbro112 in [#18](https://github.com/getsentry/eac/pull/18)
+- Cooler landing page by @rbro112 in [#17](https://github.com/getsentry/eac/pull/17)
+- Misc cleanups and renames by @rbro112 in [#16](https://github.com/getsentry/eac/pull/16)
+- Type the Python SDK by @rbro112 in [#15](https://github.com/getsentry/eac/pull/15)
+- Cleanups and cohesive example by @rbro112 in [#14](https://github.com/getsentry/eac/pull/14)
+- Landing page and docs updates by @rbro112 in [#13](https://github.com/getsentry/eac/pull/13)
+- Add sentry-pypi target for internal releases by @rbro112 in [#12](https://github.com/getsentry/eac/pull/12)
+- Update collect to be execute by @rbro112 in [#11](https://github.com/getsentry/eac/pull/11)
+
 ## 0.0.1
 
 - Add release workflows by @rbro112 in [#10](https://github.com/getsentry/eac/pull/10)

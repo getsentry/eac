@@ -133,7 +133,7 @@ const SDKS: Record<
 > = {
   python: {
     install: `# needs Python 3.11+
-pip install "eac-sdk @ git+${REPO_URL}#subdirectory=sdks/python"`,
+pip install eac-sdk`,
     file: 'dataset.py',
     offline: {
       datasetYml: `name: chat

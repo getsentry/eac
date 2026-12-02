@@ -1,10 +1,13 @@
 from __future__ import annotations
 
 from abc import abstractmethod
-from typing import Iterable
+from typing import TYPE_CHECKING, Iterable
 
 from eac.models import Case, Window
 from eac.runner.runner import Runner
+
+if TYPE_CHECKING:
+    from eac.protocol import AgentTrajectory
 
 
 class OnlineRunner(Runner):
@@ -16,7 +19,7 @@ class OnlineRunner(Runner):
     """
 
     @abstractmethod
-    def collect_cases(self, window: Window) -> Iterable[Case]:
+    def collect_cases(self, window: Window) -> Iterable[tuple[Case, AgentTrajectory]]:
         """Return at most `window.limit` production runs from the window, each
-        as a Case with its `run_results`, and its `conversation_id` for
-        get_agent_trace()."""
+        as a Case with its `run_results` and `conversation_id`, and the
+        agent's trajectory in ATIF, e.g. from its traces with from_otel()."""

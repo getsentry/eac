@@ -1,17 +1,15 @@
 import json
-from typing import Any
 
-from eac import AgentRun, AgentTrace, Case, Judge, LLMMetrics, Score
+from eac import AgentTrajectory, Case, Judge, LLMMetrics, Score
 
 from agent import client, usage_of
 from evals.triage.credentials.openrouter import OpenRouterKey
-from traces import load_conversation
 
 JUDGE_MODEL = "openai/gpt-6-luna"
 
 
 class TriageLLMJudge(Judge):
-    """A separate model judges the triage. It reads the agent trace (conversation history) that agent.py saved, allowing it to work for offline and online evaluation."""
+    """A separate model judges the triage. It reads the agent's trajectory, its model calls and tool results, so it works for offline and online evaluation."""
 
     name = "triage_llm_judge"
     credentials = [OpenRouterKey()]
@@ -29,29 +27,18 @@ there's nothing to fix, the right answer doesn't change any code.
 Reply with JSON: {"grounded": <true or false>, "fix_works": <true or false>, \
 "explanation": "<one sentence>"}"""
 
-    def get_agent_trace(self, run: AgentRun) -> AgentTrace | None:
-        conversation = load_conversation(run.conversation_id)
-        if conversation is None:
-            return None
-        return AgentTrace(
-            trace=conversation["messages"],
-            metrics=LLMMetrics(**conversation["usage"]),
-        )
-
     def judge(
         self,
         case: Case,
         *,
-        agent_trace: Any = None,
+        agent_trajectory: AgentTrajectory,
     ) -> Score | None:
-        if agent_trace is None:
-            return None
         with client() as openrouter:
             result = openrouter.chat.send(
                 model=self.args.get("model", JUDGE_MODEL),
                 messages=[
                     {"role": "system", "content": self.PROMPT},
-                    {"role": "user", "content": json.dumps(agent_trace)},
+                    {"role": "user", "content": json.dumps(agent_trajectory)},
                 ],
                 response_format={"type": "json_object"},
                 temperature=0,

@@ -9,7 +9,7 @@ To judge a share of production, pass `--sample-rate 0.1` and keep the runs `wind
 <CodeFile filename="evals/triage/runners/online.py" source="examples/sentry-assistant-python/evals/triage/runners/online.py">
 
 ```python
-sampled = [c for c in conversations if window.samples(c["conversation_id"])]
+sampled = [r for r in runs if window.samples(r["conversation_id"])]
 ```
 
 </CodeFile>

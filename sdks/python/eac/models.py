@@ -88,8 +88,7 @@ class Case:
     #: on the cases it collects. Offline, eac sets it to what the runner
     #: returned before judging.
     run_results: dict[str, Any] = field(default_factory=dict)
-    #: The ID the agent's run was tagged with, for get_agent_trace(). Set
-    #: like `run_results`.
+    #: The ID the agent's run was tagged with. Set like `run_results`.
     conversation_id: str | None = None
     #: What each of the case's seeds' setup() returned, by seed name. eac
     #: sets it before running and judging. Empty online.
@@ -131,30 +130,6 @@ class Window:
         It hashes the id, so reruns pick the same runs."""
         digest = hashlib.sha256(str(key).encode()).digest()
         return int.from_bytes(digest[:8], "big") < self.sample_rate * 2**64
-
-
-@dataclass(frozen=True)
-class AgentRun:
-    """The agent run a judge's get_agent_trace() looks the trace up by."""
-
-    #: What the run was tagged with: the case's conversation_id.
-    conversation_id: str
-    #: The dataset's name, from its dataset.yml.
-    dataset: str
-    #: The case's name.
-    case: str
-    #: When the runner ran the case. None for collected production runs.
-    started_at: datetime | None = None
-    ended_at: datetime | None = None
-
-
-@dataclass(frozen=True)
-class AgentTrace:
-    """A run's agent trace and the LLM usage it records. The usage replaces
-    what the runner reported."""
-
-    trace: Any
-    metrics: LLMMetrics | None = None
 
 
 def stable_hash(value: Any) -> str:

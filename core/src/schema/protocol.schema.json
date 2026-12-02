@@ -1,5 +1,117 @@
 {
   "$defs": {
+    "Agent": {
+      "properties": {
+        "extra": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "model_name": {
+          "description": "The model steps use unless they name their own.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "description": "Like \"claude-code\".",
+          "type": "string"
+        },
+        "tool_definitions": {
+          "description": "The tools the agent could call, in OpenAI's function calling format.",
+          "items": {
+            "type": "object"
+          },
+          "type": "array"
+        },
+        "version": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "version"
+      ],
+      "type": "object"
+    },
+    "AgentTrajectory": {
+      "description": "An agent run's trajectory, in ATIF-v1.8. Custom data goes in the `extra` objects.",
+      "properties": {
+        "agent": {
+          "$ref": "#/$defs/Agent"
+        },
+        "continued_trajectory_ref": {
+          "description": "The file the trajectory continues in, like after a context summary.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "extra": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "final_metrics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FinalMetrics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Totals for the trajectory's own steps."
+        },
+        "notes": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "schema_version": {
+          "description": "Like \"ATIF-v1.8\".",
+          "type": "string"
+        },
+        "session_id": {
+          "description": "The run's id, which subagents and continuations may share.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "steps": {
+          "description": "Every system prompt, user message and agent turn, in order.",
+          "items": {
+            "$ref": "#/$defs/Step"
+          },
+          "type": "array"
+        },
+        "subagent_trajectories": {
+          "description": "Subagents' trajectories, which observations refer to by `trajectory_id`.",
+          "items": {
+            "$ref": "#/$defs/AgentTrajectory"
+          },
+          "type": "array"
+        },
+        "trajectory_id": {
+          "description": "This trajectory's own id. Subagent trajectories must have one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "schema_version",
+        "agent",
+        "steps"
+      ],
+      "type": "object"
+    },
     "ArgsValidateParams": {
       "properties": {
         "args": {
@@ -56,7 +168,7 @@
       "description": "An offline case's name.",
       "properties": {
         "conversation_id": {
-          "description": "The agent's conversation ID used for agent trace retrieval.",
+          "description": "The ID the agent's run was tagged with.",
           "type": [
             "string",
             "null"
@@ -121,19 +233,6 @@
         "dataset": {
           "$ref": "#/$defs/DatasetRef"
         },
-        "ended_at": {
-          "format": "date-time",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "error": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "judge_args": {
           "description": "--judge-args, by judge name.",
           "type": "object"
@@ -151,21 +250,14 @@
           },
           "type": "object"
         },
-        "started_at": {
-          "description": "When the runner started.",
-          "format": "date-time",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "trace": {
-          "description": "The agent trace an earlier judge phase saved. Without one, the judges may fetch it by the case's conversation_id."
+        "trajectory": {
+          "$ref": "#/$defs/AgentTrajectory"
         }
       },
       "required": [
         "dataset",
-        "case"
+        "case",
+        "trajectory"
       ],
       "type": "object"
     },
@@ -177,20 +269,6 @@
             "$ref": "#/$defs/Score"
           },
           "type": "array"
-        },
-        "trace": {
-          "description": "The agent trace a judge fetched, if eac didn't send one. eac saves it for later judge runs."
-        },
-        "trace_metrics": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Metrics"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The LLM usage recorded in the fetched trace. It replaces what the runner reported."
         }
       },
       "type": "object"
@@ -204,7 +282,7 @@
           "$ref": "#/$defs/Case"
         },
         "conversation_id": {
-          "description": "Tag the agent's run with this so judges can fetch its trace.",
+          "description": "The ID to tag the agent's run with.",
           "type": "string"
         },
         "dataset": {
@@ -234,25 +312,138 @@
             "null"
           ]
         },
-        "metrics": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/Metrics"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
         "run_results": {
           "description": "Saved for the judge phase, so it must be JSON.",
           "type": [
             "object",
             "null"
           ]
+        },
+        "trajectory": {
+          "$ref": "#/$defs/AgentTrajectory",
+          "description": "The agent's run. Judges read it, and the case's LLM usage comes from it."
         }
       },
+      "required": [
+        "trajectory"
+      ],
       "type": "object"
+    },
+    "CollectedCase": {
+      "description": "A production run: a case with its `run_results` and `conversation_id`, and the agent's trajectory.",
+      "properties": {
+        "conversation_id": {
+          "description": "The ID the agent's run was tagged with.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "enabled": {
+          "description": "A disabled case runs only when picked by name or by one of its splits.",
+          "type": "boolean"
+        },
+        "expected_output": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "input": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "judges": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "name": {
+          "description": "Unique in its dataset. An online case's id.",
+          "type": "string"
+        },
+        "run_results": {
+          "description": "What the system produced: a collected online case's production output, or the runner's output when eac sends the case to be judged. Absent otherwise, including when the runner failed.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "seeds": {
+          "items": {
+            "$ref": "#/$defs/Seed"
+          },
+          "type": "array"
+        },
+        "splits": {
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "trajectory": {
+          "$ref": "#/$defs/AgentTrajectory"
+        }
+      },
+      "required": [
+        "name",
+        "trajectory"
+      ],
+      "type": "object"
+    },
+    "Content": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "items": {
+            "$ref": "#/$defs/ContentPart"
+          },
+          "type": "array"
+        }
+      ],
+      "description": "Text, or a list of parts for multimodal content."
+    },
+    "ContentPart": {
+      "properties": {
+        "source": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaSource"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Image and audio parts only."
+        },
+        "text": {
+          "description": "Text parts only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "$ref": "#/$defs/ContentType"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "ContentType": {
+      "enum": [
+        "text",
+        "image",
+        "audio"
+      ],
+      "type": "string"
     },
     "Credential": {
       "description": "A credential a seed, runner or judge needs, like a token or a CLI login.",
@@ -402,6 +593,49 @@
       ],
       "type": "object"
     },
+    "FinalMetrics": {
+      "description": "Totals for a trajectory's own steps.",
+      "properties": {
+        "extra": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "total_cached_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "total_completion_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "total_cost_usd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "total_prompt_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "total_steps": {
+          "description": "May differ from the number of steps, if `notes` says why.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
     "JudgeRef": {
       "description": "A judge named in a dataset.yml's online.judges.",
       "properties": {
@@ -416,6 +650,31 @@
       },
       "required": [
         "name",
+        "path"
+      ],
+      "type": "object"
+    },
+    "MediaSource": {
+      "description": "An image or audio file, stored beside the trajectory.",
+      "properties": {
+        "duration_sec": {
+          "description": "Audio only.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "media_type": {
+          "description": "Like \"image/png\" or \"audio/wav\".",
+          "type": "string"
+        },
+        "path": {
+          "description": "A file path or URL.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "media_type",
         "path"
       ],
       "type": "object"
@@ -463,6 +722,56 @@
       ],
       "type": "string"
     },
+    "Observation": {
+      "properties": {
+        "results": {
+          "items": {
+            "$ref": "#/$defs/ObservationResult"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "results"
+      ],
+      "type": "object"
+    },
+    "ObservationResult": {
+      "description": "What one tool call or action returned.",
+      "properties": {
+        "content": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Content"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "extra": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "source_call_id": {
+          "description": "The tool call's `tool_call_id`. Absent for an action that wasn't one.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "subagent_trajectory_ref": {
+          "description": "The subagents the call delegated to.",
+          "items": {
+            "$ref": "#/$defs/SubagentTrajectoryRef"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "OnlineExecuteParams": {
       "properties": {
         "args": {
@@ -484,9 +793,8 @@
     "OnlineExecuteResult": {
       "properties": {
         "cases": {
-          "description": "One case per production run, with its `run_results` and `conversation_id`.",
           "items": {
-            "$ref": "#/$defs/Case"
+            "$ref": "#/$defs/CollectedCase"
           },
           "type": "array"
         }
@@ -512,14 +820,15 @@
           },
           "type": "array"
         },
-        "trace": {
-          "description": "The agent trace an earlier judge phase saved. Without one, the judges may fetch it by the case's conversation_id."
+        "trajectory": {
+          "$ref": "#/$defs/AgentTrajectory"
         }
       },
       "required": [
         "dataset",
         "case",
-        "judges"
+        "judges",
+        "trajectory"
       ],
       "type": "object"
     },
@@ -544,6 +853,16 @@
         "protocol"
       ],
       "type": "object"
+    },
+    "ReasoningEffort": {
+      "anyOf": [
+        {
+          "type": "string"
+        },
+        {
+          "type": "number"
+        }
+      ]
     },
     "Request": {
       "properties": {
@@ -725,6 +1044,239 @@
       ],
       "type": "object"
     },
+    "Step": {
+      "properties": {
+        "extra": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "is_copied_context": {
+          "description": "Copied from an earlier trajectory for context, so it isn't a new interaction.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "llm_call_count": {
+          "description": "How many LLM calls the step's metrics add up. 0 for an agent step that didn't call one. Absent means 1.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "message": {
+          "$ref": "#/$defs/Content",
+          "description": "The system prompt, the user's message or the agent's reply, which may be empty."
+        },
+        "metrics": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StepMetrics"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Agent steps only."
+        },
+        "model_name": {
+          "description": "Agent steps only, when it isn't the agent's.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "observation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Observation"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the step's tool calls or actions returned."
+        },
+        "reasoning_content": {
+          "description": "Agent steps only.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "reasoning_effort": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ReasoningEffort"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Agent steps only, like \"low\" or a score."
+        },
+        "source": {
+          "$ref": "#/$defs/StepSource"
+        },
+        "step_id": {
+          "description": "From 1, in order.",
+          "type": "integer"
+        },
+        "timestamp": {
+          "description": "ISO 8601.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "tool_calls": {
+          "description": "Agent steps only.",
+          "items": {
+            "$ref": "#/$defs/ToolCall"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "step_id",
+        "source",
+        "message"
+      ],
+      "type": "object"
+    },
+    "StepMetrics": {
+      "description": "An agent step's LLM usage.",
+      "properties": {
+        "cached_tokens": {
+          "description": "The prompt tokens read from a cache.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "completion_token_ids": {
+          "items": {
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "completion_tokens": {
+          "description": "Reasoning and tool calls included.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cost_usd": {
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "extra": {
+          "description": "Others, like `reasoning_tokens` and `cache_creation_input_tokens`.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "logprobs": {
+          "items": {
+            "type": "number"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "prompt_token_ids": {
+          "items": {
+            "type": "integer"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "prompt_tokens": {
+          "description": "Every input token, cached ones included.",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "StepSource": {
+      "enum": [
+        "system",
+        "user",
+        "agent"
+      ],
+      "type": "string"
+    },
+    "SubagentTrajectoryRef": {
+      "description": "A subagent's trajectory: one of `subagent_trajectories`, or a file.",
+      "properties": {
+        "extra": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "session_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trajectory_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "trajectory_path": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ToolCall": {
+      "properties": {
+        "arguments": {
+          "type": "object"
+        },
+        "extra": {
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "function_name": {
+          "type": "string"
+        },
+        "tool_call_id": {
+          "description": "What the observation's result refers to it by.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "tool_call_id",
+        "function_name",
+        "arguments"
+      ],
+      "type": "object"
+    },
     "Window": {
       "description": "Which production runs to collect.",
       "properties": {
@@ -792,7 +1344,7 @@
         },
         "case.run": {
           "additionalProperties": false,
-          "description": "Runs the system under test on a case and returns its run results.",
+          "description": "Runs the system under test on a case and returns its run results and the agent's trajectory.",
           "properties": {
             "params": {
               "$ref": "#/$defs/CaseRunParams"
@@ -860,7 +1412,7 @@
         },
         "online.execute": {
           "additionalProperties": false,
-          "description": "Returns up to `limit` production runs from the window, as cases with their outputs.",
+          "description": "Returns up to `limit` production runs from the window, as cases with their run results and trajectories.",
           "properties": {
             "params": {
               "$ref": "#/$defs/OnlineExecuteParams"

@@ -1,6 +1,4 @@
-from typing import Any
-
-from eac import Case, Judge, Score
+from eac import AgentTrajectory, Case, Judge, Score
 
 
 class FoundIssueJudge(Judge):
@@ -13,7 +11,7 @@ class FoundIssueJudge(Judge):
         self,
         case: Case,
         *,
-        agent_trace: Any = None,
+        agent_trajectory: AgentTrajectory,
     ) -> Score | None:
         error = case.expected_output["error"]
         

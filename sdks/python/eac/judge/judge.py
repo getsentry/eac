@@ -5,7 +5,8 @@ from typing import TYPE_CHECKING, Any, ClassVar, Sequence
 
 if TYPE_CHECKING:
     from eac.credential import Credential
-    from eac.models import AgentRun, AgentTrace, Case, Score
+    from eac.models import Case, Score
+    from eac.protocol import AgentTrajectory
 
 
 class Judge(ABC):
@@ -19,27 +20,15 @@ class Judge(ABC):
     #: them is up to you.
     args: dict[str, Any] = {}
 
-    #: What judging needs, such as an LLM provider's key or what
-    #: get_agent_trace() reads traces with. eac checks them before the judge
-    #: phase.
+    #: What judging needs, such as an LLM provider's key. eac checks them
+    #: before the judge phase.
     credentials: Sequence[Credential] = ()
 
     @abstractmethod
-    def judge(self, case: Case, *, agent_trace: Any = None) -> Score | None:
+    def judge(self, case: Case, *, agent_trajectory: AgentTrajectory) -> Score | None:
         """Score `case.run_results`, or return None if this judge doesn't apply to
         the case, e.g. one without the expected output it compares against.
 
-        Cases whose runner raised are never judged. `agent_trace` is the trace
-        a judge's get_agent_trace() found, or None.
+        Cases whose runner raised are never judged. `agent_trajectory` is the
+        agent's run, from the runner.
         """
-
-    def get_agent_trace(self, run: AgentRun) -> AgentTrace | None:
-        """Return the agent trace of `run`, e.g. from Sentry, or None if there
-        isn't one. Defaults to None.
-
-        Before judging a case, eac asks its judges in order and gives the
-        first trace found to all of them. Each class's implementation is
-        asked once per case. The trace is saved in the run, so judging it
-        again doesn't fetch it again.
-        """
-        return None

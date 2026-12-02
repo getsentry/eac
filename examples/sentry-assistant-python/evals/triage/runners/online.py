@@ -1,24 +1,22 @@
-from eac import Case, OnlineRunner, Window
+from typing import Iterator
 
-from traces import recent_conversations
+from eac import AgentTrajectory, Case, OnlineRunner, Window
+
+from traces import recent_runs
 
 
 class OnlineTriageRunner(OnlineRunner):
-    """Collects the conversations agent.py saved as production traffic."""
+    """Collects the runs agent.py saved as production traffic."""
 
-    def collect_cases(self, window: Window) -> list[Case]:
-        conversations = recent_conversations(window.since, window.until)
-        sampled = [c for c in conversations if window.samples(c["conversation_id"])]
-        
-        cases = []
-        for c in sampled[: window.limit]:
-            cases.append(
-                Case(
-                    name=c["conversation_id"],
-                    input={"alert": c["alert"]},
-                    run_results=c["answer"],
-                    conversation_id=c["conversation_id"],
-                )
+    def collect_cases(self, window: Window) -> Iterator[tuple[Case, AgentTrajectory]]:
+        runs = recent_runs(window.since, window.until)
+        sampled = [r for r in runs if window.samples(r["conversation_id"])]
+
+        for r in sampled[: window.limit]:
+            case = Case(
+                name=r["conversation_id"],
+                input={"alert": r["alert"]},
+                run_results=r["answer"],
+                conversation_id=r["conversation_id"],
             )
-        
-        return cases
+            yield case, r["trajectory"]

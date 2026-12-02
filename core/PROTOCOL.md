@@ -6,7 +6,7 @@ The protocol is defined by the Rust types in [`src/schema/`](src/schema). `make 
 
 ## How it works
 
-Workers (`python -m eac.worker`) import the user's datasets and do the real work: setting up seeds, running cases and judging outputs. Connections to outside services, like a seed cache shared between machines or a source of agent traces, are methods on the user's seeds and judges, so the worker calls them too.
+Workers (`python -m eac.worker`) import the user's datasets and do the real work: setting up seeds, running cases and judging outputs. Connections to outside services, like a seed cache shared between machines or where agent traces are fetched from, live in the user's seeds and runners, so the worker calls them too.
 
 eac starts each worker the first time it's needed, in the project root, and reuses it for the rest of the command.
 
@@ -150,36 +150,38 @@ Params: `{"dataset", "case", "seed_results": {name: seed_results}, "args", "conv
 
 Runs the system under test on one case.
 
-- Tag the agent run with `conversation_id`, so a judge can fetch its trace later.
-- Return `{"run_results": {...}, "conversation_id"?, "metrics"?}`. If the agent used its own conversation id, return it and it replaces eac's.
+- Tag the agent run with `conversation_id`.
+- Return `{"run_results": {...}, "trajectory": AgentTrajectory, "conversation_id"?}`. If the agent used its own conversation id, return it and it replaces eac's.
+
+**Agent trajectories.** Every case has the agent's trajectory, which `case.run` and `online.execute` return with its run results. It's in [Harbor's Agent Trajectory Interchange Format, ATIF-v1.8](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md): `{"schema_version": "ATIF-v1.8", "agent": {"name", "version", ...}, "steps": [...], ...}`. eac checks it against the format and saves it with the case's output. A case whose trajectory isn't ATIF errors, saying where, and isn't judged. Fields the format doesn't have are kept.
+
+The case's `llm_metrics` are the LLM usage the trajectory records: the agent steps' `metrics` (or `final_metrics`, which win), model calls (`llm_call_count`, 1 by default), tool calls, and the same for its `subagent_trajectories`. Steps copied from an earlier trajectory (`is_copied_context`) aren't counted.
 
 ### `case.judge`
 
-Params: `{"dataset", "case", "judges"?, "error"?, "seed_results": {name: seed_results}, "judge_args"?, "trace"?, "started_at"?, "ended_at"?}`.
+Params: `{"dataset", "case", "judges"?, "seed_results": {name: seed_results}, "judge_args"?, "trajectory"}`.
 
 Scores one case's run results and returns `{"judge_results": [Score]}`.
 
 - A judge that raises gets a Score with its `error` and no `score`.
-- `case` carries its `run_results` and `conversation_id`. If the runner failed, it has no `run_results`, `error` says why, and there's nothing to score.
+- `case` carries its `run_results` and `conversation_id`. A case whose runner failed isn't judged.
 - `judges`, when given, names judges to score with instead of the case's own, as in a comparison. Build each one from the class of the case's judge with that name.
 - `judge_args` is `--judge-args`, keyed by judge name.
-- `trace` is the case's agent trace, if an earlier judge phase saved one.
-
-**Agent traces.** Without a `trace`, the judges may fetch the agent run's trace, looking it up by the case's `conversation_id` and when the case ran (`started_at` and `ended_at`, RFC 3339). Give every judge the same trace, and return it as `"trace"`, with the LLM usage it records as `"trace_metrics"` (a Metrics). eac saves it under `traces/` in the run and sends it back as `trace` when the run is judged again. Its metrics replace the ones `case.run` returned. A failed fetch should only warn, since judges can run without a trace.
+- `trajectory` is the case's agent trajectory, from `case.run`. Give it to every judge.
 
 ### `online.execute`
 
 Params: `{"dataset", "window", "args"}`.
 
-Returns `{"cases": [Case]}`, at most `limit` of the window's runs. Each case has its `run_results`, and its `conversation_id` if it has one.
+Returns `{"cases": [Case]}`, at most `limit` of the window's runs. Each case has its `run_results`, its `trajectory`, and its `conversation_id` if it has one.
 
 Return only sampled runs: those whose id's SHA-256 has its first 8 bytes, as a big-endian integer, below `sample_rate × 2^64`. SDKs should give runners a helper for this, so every SDK picks the same runs.
 
 ### `online.judge`
 
-Params: `{"dataset", "case", "judges", "judge_args"?, "trace"?}`.
+Params: `{"dataset", "case", "judges", "judge_args"?, "trajectory"}`.
 
-Scores a collected case, with its `run_results` and `conversation_id`, with the named online judges and returns `{"judge_results": [Score]}`. The names are the ones in the DatasetRef, and `judge_args` is keyed by them. Judge errors and agent traces work as in `case.judge`, and collected cases have no run times.
+Scores a collected case, with its `run_results` and `conversation_id`, with the named online judges and returns `{"judge_results": [Score]}`. The names are the ones in the DatasetRef, and `judge_args` is keyed by them. Judge errors and trajectories work as in `case.judge`.
 
 ### `credentials.check` / `credentials.login`
 

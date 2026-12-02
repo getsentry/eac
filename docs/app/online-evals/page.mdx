@@ -26,40 +26,37 @@ online:
 
 </LanguageCode>
 
-The runner's `collect_cases` returns what happened in a time window, as cases with their `run_results` already filled in. In [the Sentry triage example](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python), the agent saves each conversation to a local folder, standing in for production traces:
+The runner's `collect_cases` returns what happened in a time window, as cases with their `run_results` already filled in, each with the agent's trajectory. In [the Sentry triage example](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python), the agent saves each run to a local folder, standing in for production traces:
 
 <LanguageCode>
 
 <CodeFile filename="evals/triage/runners/online.py" source="examples/sentry-assistant-python/evals/triage/runners/online.py">
 
 ```python
-from eac import Case, OnlineRunner, Window
+from eac import AgentTrajectory, Case, OnlineRunner, Window
 
 
 class OnlineTriageRunner(OnlineRunner):
 
-    def collect_cases(self, window: Window) -> list[Case]:
-        conversations = recent_conversations(window.since, window.until)
-        sampled = [c for c in conversations if window.samples(c["conversation_id"])]
+    def collect_cases(self, window: Window) -> Iterator[tuple[Case, AgentTrajectory]]:
+        runs = recent_runs(window.since, window.until)
+        sampled = [r for r in runs if window.samples(r["conversation_id"])]
 
-        cases = []
-        for c in sampled[: window.limit]:
-            cases.append(
-                Case(
-                    name=c["conversation_id"],
-                    input={"alert": c["alert"]},
-                    run_results=c["answer"],
-                    conversation_id=c["conversation_id"],  # lets judges fetch the agent trace
-                )
+        for r in sampled[: window.limit]:
+            case = Case(
+                name=r["conversation_id"],
+                input={"alert": r["alert"]},
+                run_results=r["answer"],
+                conversation_id=r["conversation_id"],
             )
-        return cases
+            yield case, r["trajectory"]
 ```
 
 </CodeFile>
 
 </LanguageCode>
 
-The judge is the same one the offline cases use. It reads the agent's trace rather than an expected output, so it works on production runs too. See [Judges](/judges#reading-agent-traces).
+Each collected run comes with its [agent trajectory](/cases-and-runners#agent-trajectories). The judge is the same one the offline cases use. It reads the agent's trajectory rather than an expected output, so it works on production runs too. See [Judges](/judges#reading-agent-trajectories).
 
 ## Run it
 

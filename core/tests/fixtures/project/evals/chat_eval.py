@@ -7,10 +7,10 @@ A needs.json in the project root lists the variables of the stand-in
 credentials that the seeds, runner and judges need, e.g. {"seed": ["TOKEN_A"]}.
 Those whose names end in MANUAL can only be set up by hand.
 
-A shared-seeds.json maps seed keys to the results the seeds' own cache has, and
-a `traces` file lets the judges fetch traces, which every conversation but
-conv-1 has. A `broken-judge` file adds a judge named flaky that raises on every
-case.
+A shared-seeds.json maps seed keys to the results the seeds' own cache has.
+Every run returns an agent trajectory, unless a `no-trajectory` file makes the
+runner raise or a `bad-trajectory` file makes it not ATIF. A `broken-judge` file adds a judge
+named flaky that raises on every case.
 """
 
 import copy
@@ -140,14 +140,26 @@ def seed_teardown(seed, seed_results):
     log("seed_teardown", name=seed["name"], key=seed["key"], cache=seed.get("cache", True), seed_results=seed_results)
 
 
-def fetch_trace(conversation_id):
-    """The judges' get_agent_trace(), with a `traces` file."""
-    if not os.path.exists("traces") or not conversation_id or conversation_id.startswith("conv-1"):
-        return None
-    log("fetch_trace", conversation_id=conversation_id)
+def trajectory(reply, conversation_id):
+    """The run as an ATIF trajectory, with a field of its own, which eac keeps."""
+    if os.path.exists("no-trajectory"):
+        raise LookupError(f"no trajectory of {conversation_id}")
+    arguments = "{}" if os.path.exists("bad-trajectory") else {}
     return {
-        "trace": {"conversation_id": conversation_id, "spans": 3},
-        "trace_metrics": {"total_tokens": 99, "cost_usd": 0.5, "llm_calls": 2},
+        "schema_version": "ATIF-v1.8",
+        "session_id": conversation_id,
+        "agent": {"name": "echo", "version": "1"},
+        "steps": [
+            {"step_id": 1, "source": "user", "message": reply},
+            {
+                "step_id": 2,
+                "source": "agent",
+                "message": reply,
+                "tool_calls": [{"tool_call_id": "c1", "function_name": "echo", "arguments": arguments}],
+                "metrics": {"prompt_tokens": 60, "completion_tokens": 39, "cost_usd": 0.5},
+            },
+        ],
+        "custom": "kept",
     }
 
 
@@ -161,36 +173,31 @@ def run_case(case, seed_results, args, conversation_id):
         together=together("run", case["name"]),
     )
     run_results = {"reply": case["input"]["reply"], "model": args.get("model"), "attributes": {"turns": 1}}
-    return {"run_results": run_results, "metrics": {"total_tokens": 10, "cost_usd": 0.001, "llm_calls": 1}}
+    return {"run_results": run_results, "trajectory": trajectory(run_results["reply"], conversation_id)}
 
 
-def judge(case, run_results, judges, seed_results, trace, run):
-    fetched = fetch_trace(run.get("conversation_id")) if trace is None and run_results is not None else None
-    if fetched:
-        trace = fetched["trace"]
+def judge(case, run_results, judges, seed_results, trajectory):
     log(
         "judge",
         case=case["name"],
         judges=judges,
         seed_results=sorted(seed_results),
-        trace=trace,
-        conversation_id=run.get("conversation_id"),
-        timed="started_at" in run and "ended_at" in run,
+        trajectory=trajectory,
         together=together("judge", case["name"]),
     )
-    ok = run_results is not None and run_results["reply"] == case["expected_output"]["reply"]
+    ok = run_results["reply"] == case["expected_output"]["reply"]
     judge_results = [
         {
             "name": name,
             "score": 1.0 if ok else 0.0,
             "explanation": None if ok else f"replied {run_results['reply']!r}",
-            "metadata": {"saw_trace": trace is not None, "seed_results": sorted(seed_results)},
+            "metadata": {"seed_results": sorted(seed_results)},
         }
         for name in judges or ["matches"]
     ]
     if os.path.exists("broken-judge"):
         judge_results.append({"name": "flaky", "error": "TimeoutError: the LLM timed out"})
-    return {"judge_results": judge_results, **(fetched or {})}
+    return {"judge_results": judge_results}
 
 
 def collect(since, until, limit, sample_rate, args):
@@ -199,18 +206,18 @@ def collect(since, until, limit, sample_rate, args):
         {"name": "trace_0", "conversation_id": "conv-0", "input": {"q": "hi"}, "run_results": {"reply": "thanks!"}},
         {"name": "trace_1", "conversation_id": "conv-1", "input": {"q": "hey"}, "run_results": {"reply": ""}},
     ]
-    return cases[:limit]
+    return [{**c, "trajectory": trajectory(c["run_results"]["reply"], c["conversation_id"])} for c in cases[:limit]]
 
 
-def online_judge(case, judges, judge_args, trace):
-    fetched = fetch_trace(case.get("conversation_id")) if trace is None else None
+def online_judge(case, judges, judge_args, trajectory):
     log(
         "online_judge",
         case=case["name"],
         judges=judges,
         judge_args=judge_args,
+        trajectory=trajectory,
         together=together("online_judge", case["name"]),
     )
     reply = (case.get("run_results") or {}).get("reply", "")
     checks = {"nonempty": bool(reply), "polite": "thanks" in reply}
-    return {"judge_results": [{"name": j, "score": 1.0 if checks[j] else 0.0} for j in judges], **(fetched or {})}
+    return {"judge_results": [{"name": j, "score": 1.0 if checks[j] else 0.0} for j in judges]}

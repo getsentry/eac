@@ -2,21 +2,21 @@
 
 use std::time::Instant;
 
-use anyhow::{anyhow, Result};
+use anyhow::{anyhow, Context, Result};
 
 use super::seed::seed_results_for;
 use crate::eac::{
     aggregate, case_result, run_result, status_for, CaseResult, Dataset, Engine, Manifest, Output,
-    Run, RunResult, Scored, Seeds, Status, Summary, TraceFile,
+    Run, RunResult, Scored, Seeds, Status, Summary,
 };
-use crate::schema::{Case, CaseJudgeParams, CaseJudgeResult, OnlineJudgeParams};
+use crate::schema::{
+    AgentTrajectory, Case, CaseJudgeParams, CaseJudgeResult, Metrics, OnlineJudgeParams, Score,
+};
 use crate::worker::{each, Interrupted, Worker};
 
 impl Engine {
-    /// Scores every recorded output, passing judges the case's seeds and the
-    /// agent trace an earlier judge phase saved. A trace the judges fetch is
-    /// saved for the next one. Judges up to the dataset's concurrency at a
-    /// time.
+    /// Scores every recorded output, passing judges the case's seeds and its
+    /// agent trajectory. Judges up to the dataset's concurrency at a time.
     pub fn judge(&mut self, run: &Run, m: &Manifest) -> Result<(Summary, Vec<RunResult>)> {
         let seeds = if m.online { Seeds::default() } else { run.read_seeds()? };
         let mut summary =
@@ -58,15 +58,13 @@ struct Judging<'a> {
 }
 
 impl Judging<'_> {
-    /// Judges one case's recorded output, and saves any trace the judges
-    /// fetched.
+    /// Judges one case's recorded output and agent trajectory. A case whose
+    /// runner failed has nothing to judge.
     fn case(&self, worker: &mut Worker, c: &Case) -> Result<(Scored, CaseResult)> {
         let (run, d) = (self.run, self.d);
         let out = run.read_output(&d.name, &c.name).map_err(|_| {
             anyhow!("no recorded output for {}/{}: run 'eac offline execute' first", d.name, c.name)
         })?;
-        let mut trace = run.read_trace(&d.name, &c.name);
-        let res = self.call(worker, c, &out, trace.as_ref().map(|t| &t.trace));
         let mut scored = Scored {
             dataset: d.name.clone(),
             case: c.name.clone(),
@@ -75,67 +73,58 @@ impl Judging<'_> {
             error: out.error.clone(),
             duration_seconds: out.duration_seconds,
         };
-        match res {
-            Ok(res) => {
-                // Saved, so judging again doesn't fetch it again.
-                if !res.trace.is_null() {
-                    let fetched = TraceFile {
-                        conversation_id: out.conversation_id.clone().unwrap_or_default(),
-                        trace: res.trace,
-                        metrics: res.trace_metrics,
-                    };
-                    run.write_trace(&d.name, &c.name, &fetched)?;
-                    trace = Some(fetched);
+        let mut metrics = Metrics::default();
+        if out.error.is_empty() {
+            match self.judged(worker, c, &out) {
+                Ok((judge_results, m)) => {
+                    scored.status = status_for(&judge_results, &out.error);
+                    scored.judge_results = judge_results;
+                    metrics = m;
                 }
-                scored.status = status_for(&res.judge_results, &out.error);
-                scored.judge_results = res.judge_results;
+                Err(e) if e.is::<Interrupted>() => return Err(e),
+                Err(e) => scored.error = format!("{e:#}"),
             }
-            Err(e) if e.is::<Interrupted>() => return Err(e),
-            // A runner error is the more useful one to report.
-            Err(e) if scored.error.is_empty() => scored.error = format!("judge failed: {e:#}"),
-            Err(_) => {}
         }
         detail!("{}/{} judged", d.name, c.name);
-        let case = case_result(c, &out, &scored, trace.and_then(|t| t.metrics));
+        let case = case_result(c, &out, &scored, metrics);
         Ok((scored, case))
     }
 
-    /// Asks the worker to judge the case with its recorded output, along with
-    /// its seeds offline.
-    fn call(
-        &self,
-        worker: &mut Worker,
-        c: &Case,
-        out: &Output,
-        saved_trace: Option<&serde_json::Value>,
-    ) -> Result<CaseJudgeResult> {
+    /// Scores the case with its trajectory, and returns the scores and the
+    /// LLM usage the trajectory records.
+    fn judged(&self, worker: &mut Worker, c: &Case, out: &Output) -> Result<(Vec<Score>, Metrics)> {
         let d = self.d;
+        let trajectory = out
+            .trajectory
+            .as_ref()
+            .context("no agent trajectory recorded: run 'eac offline execute' again")?;
+        let metrics = AgentTrajectory::parse(trajectory)?.metrics();
         let case = Case {
             run_results: out.run_results.clone(),
             conversation_id: out.conversation_id.clone(),
             ..c.clone()
         };
-        if self.online {
+        let res: CaseJudgeResult = if self.online {
             let params = OnlineJudgeParams {
                 dataset: &d.code,
                 case,
                 judges: &d.judges,
                 judge_args: &d.judge_args,
-                trace: saved_trace,
+                trajectory,
             };
-            return worker.call("online.judge", params);
+            worker.call("online.judge", params)
+        } else {
+            let params = CaseJudgeParams {
+                dataset: &d.code,
+                case,
+                judges: &d.judges,
+                seed_results: seed_results_for(self.seeds, d, c, false)?,
+                judge_args: &d.judge_args,
+                trajectory,
+            };
+            worker.call("case.judge", params)
         }
-        let params = CaseJudgeParams {
-            dataset: &d.code,
-            case,
-            judges: &d.judges,
-            error: Some(out.error.as_str()).filter(|e| !e.is_empty()),
-            seed_results: seed_results_for(self.seeds, d, c, false)?,
-            judge_args: &d.judge_args,
-            trace: saved_trace,
-            started_at: out.started_at,
-            ended_at: out.ended_at,
-        };
-        worker.call("case.judge", params)
+        .context("judge failed")?;
+        Ok((res.judge_results, metrics))
     }
 }

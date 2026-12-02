@@ -19,8 +19,14 @@ build-backend = "hatchling.build"
 [tool.hatch.version]
 path = "eac/_version.py"
 
+# Hatchling 1.33 writes core metadata 2.5 by default, which twine (and so
+# Craft's pypi target) rejects. Keep 2.4 until twine accepts 2.5.
+[tool.hatch.build.targets.sdist]
+core-metadata-version = "2.4"
+
 [tool.hatch.build.targets.wheel]
 packages = ["eac"]
+core-metadata-version = "2.4"
 
 # `make typecheck` at the repo root.
 [tool.mypy]

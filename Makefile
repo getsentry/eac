@@ -16,8 +16,9 @@ build: ## build the CLI -> core/target/release/eac
 install: ## install eac into ~/.cargo/bin
 	$(CARGO) install --path core
 
-test: ## run the CLI's tests
+test: ## run the CLI's + SDK tests
 	$(CARGO) test --manifest-path $(MANIFEST)
+	cd sdks/python && $(PYTHON) -m unittest discover -s tests
 
 lint: ## check formatting and run clippy on the CLI and its tests, failing on any warning
 	$(CARGO) fmt --manifest-path $(MANIFEST) --check

@@ -1,4 +1,4 @@
-//! The output, agent trajectory, scores and status a run records for each case.
+//! The output, agent trace, scores and status a run records for each case.
 
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;
@@ -42,9 +42,9 @@ pub struct Output {
     pub error: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation_id: Option<String>,
-    /// The agent's trajectory, which eac has checked is ATIF.
+    /// The agent's trace, which eac has checked is one.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub trajectory: Option<Value>,
+    pub trace: Option<Value>,
     /// Absent for collected production runs.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub started_at: Option<DateTime<Utc>>,

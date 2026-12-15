@@ -60,7 +60,7 @@ Prefer keeping cases in data files? `from_jsonl("cases/*.jsonl", judges=[...])` 
 <CodeFile filename="evals/triage/runners/offline.py" source="examples/sentry-assistant-python/evals/triage/runners/offline.py">
 
 ```python
-from eac import AgentTrajectory, Case, OfflineRunner
+from eac import AgentTrace, Case, OfflineRunner
 
 
 class OfflineTriageRunner(OfflineRunner):
@@ -71,7 +71,7 @@ class OfflineTriageRunner(OfflineRunner):
         case: Case,
         *,
         conversation_id: str,
-    ) -> tuple[dict[str, Any], AgentTrajectory]:
+    ) -> tuple[dict[str, Any], AgentTrace]:
         alert = case.input["alert"].format(release=case.seed_results["incident"]["release"])
         model = self.args.get("model", DEFAULT_MODEL)
         return triage(alert, conversation_id=conversation_id, model=model)
@@ -81,24 +81,62 @@ class OfflineTriageRunner(OfflineRunner):
 
 </LanguageCode>
 
-Return the run's results as plain JSON, with the [agent's trajectory](#agent-trajectories), and leave the scoring to your judges. Here `triage()` returns both. Here the seed made a new release, so the runner reads it from `case.seed_results` and puts it in the alert. Along with the case, you get:
+Return the run's results as plain JSON, with the [agent's trace](#agent-traces), and leave the scoring to your judges. Here `triage()` returns both. Here the seed made a new release, so the runner reads it from `case.seed_results` and puts it in the alert. Along with the case, you get:
 
 - `conversation_id` to tag your agent's run with.
 - `self.args`, whatever was passed with `--args`, as a plain dict. eac doesn't check it, so check anything you rely on.
 
 `credentials` lists what the runner needs, which eac checks before running anything. See [Credentials](/credentials).
 
-## Agent trajectories
+## Agent traces
 
-Every case has an agent trajectory: the agent's run, with its messages, tool calls, what they returned, and its LLM usage. The runner returns it with the case's results, and every judge reads it.
+Every case has an agent trace: the agent's run, with its messages, tool calls, what they returned, and its LLM usage. The runner returns it with the case's results, and every judge reads it.
 
-It's in [Harbor's Agent Trajectory Interchange Format, ATIF-v1.8](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md): the `agent` that ran, and its `steps`, from the system prompt and the user's message to each of the agent's turns.
+It's the run's OpenTelemetry spans, with the attributes of the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai/tree/v0.1.0): usually an `invoke_agent` span for the agent, and under it a `chat` span for each model call and an `execute_tool` span for each tool call.
 
-- **Built as the agent runs.** The example's agent records each model call as a step, with its tool calls, their results and the call's usage.
-- **From your traces.** If your agent sends [OpenTelemetry GenAI spans](https://github.com/open-telemetry/semantic-conventions-genai/tree/v0.1.0), as Sentry records them, fetch the run's spans by its `conversation_id` and convert them with `from_otel(spans, agent_name=..., agent_version=...)`. Each model call becomes one of the agent's steps. Spans can take a moment to arrive, so retry until they do. OpenTelemetry records no cost, so those steps have none.
+```python
+{
+    "spans": [
+        {
+            "span_id": "a1",
+            "name": "invoke_agent triage",
+            "attributes": {"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "triage"},
+        },
+        {
+            "span_id": "b2",
+            "parent_span_id": "a1",
+            "name": "chat gpt-6-luna",
+            "start_time": "2026-12-01T10:00:00Z",
+            "end_time": "2026-12-01T10:00:02Z",
+            "attributes": {
+                "gen_ai.operation.name": "chat",
+                "gen_ai.input.messages": '[{"role": "user", "parts": [{"type": "text", "content": "Checkout is failing"}]}]',
+                "gen_ai.output.messages": '[{"role": "assistant", "parts": [{"type": "tool_call", "id": "c1", "name": "search_issues", "arguments": "{}"}]}]',
+                "gen_ai.usage.input_tokens": 1200,
+                "gen_ai.usage.output_tokens": 40,
+            },
+        },
+        {
+            "span_id": "c3",
+            "parent_span_id": "a1",
+            "name": "execute_tool search_issues",
+            "attributes": {
+                "gen_ai.operation.name": "execute_tool",
+                "gen_ai.tool.name": "search_issues",
+                "gen_ai.tool.call.result": "SHOP-1: KeyError in checkout",
+            },
+        },
+    ],
+}
+```
 
-If the runner raises, or returns a trajectory that isn't ATIF, the case errors without being judged, and eac says where the trajectory is wrong. The trajectory is saved with the case's output, so re-judging reads it from there.
+Each span has a `span_id`, a `name` and its `attributes`, and optionally a `parent_span_id`, a `trace_id`, and a `start_time` and `end_time` in RFC 3339. Messages and tool arguments are JSON strings, as OpenTelemetry records them. eac keeps any other fields.
 
-The case's LLM usage in the results comes from the trajectory: the tokens, cost, model calls and tool calls of the agent's steps and its subagents'. ATIF doesn't record how long model calls took.
+- **From your traces.** If your agent is instrumented with OpenTelemetry or Sentry, fetch the run's spans by its `conversation_id`. Spans can take a moment to arrive, so retry until they do.
+- **Recorded as the agent runs.** The example's agent records a span for each model call and tool call.
+
+If the runner raises, or returns a trace eac can't read, the case errors without being judged, and eac says where the trace is wrong. The trace is saved with the case's output, so re-judging reads it from there.
+
+The case's LLM usage in the results comes from the trace's model calls, the spans whose `gen_ai.operation.name` is `chat`, `generate_content` or `text_completion`: their `gen_ai.usage.*` tokens, how long they took, and their cost from Sentry's `gen_ai.cost.total_tokens`, in USD, since OpenTelemetry records none. Tool calls are the `execute_tool` spans. Usage an `invoke_agent` span totals isn't counted again.
 
 To run the same cases against two models or agents, see [Comparing variants](/comparing-variants).

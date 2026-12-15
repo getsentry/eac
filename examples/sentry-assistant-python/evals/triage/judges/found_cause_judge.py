@@ -1,4 +1,4 @@
-from eac import AgentTrajectory, Case, Judge, Score
+from eac import AgentTrace, Case, Judge, Score
 
 
 class FoundCauseJudge(Judge):
@@ -10,7 +10,7 @@ class FoundCauseJudge(Judge):
         self,
         case: Case,
         *,
-        agent_trajectory: AgentTrajectory,
+        agent_trace: AgentTrace,
     ) -> Score | None:
         expected = case.expected_output["function"]
         actual = case.run_results.get("function")

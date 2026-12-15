@@ -94,7 +94,7 @@ pub struct CaseResult {
     pub duration_seconds: f64,
 }
 
-/// `llm_metrics` are the usage the case's agent trajectory records.
+/// `llm_metrics` are the usage the case's agent trace records.
 pub fn case_result(case: &Case, out: &Output, scored: &Scored, llm_metrics: Metrics) -> CaseResult {
     let mut attributes = out
         .run_results

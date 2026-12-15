@@ -151,15 +151,38 @@ Params: `{"dataset", "case", "seed_results": {name: seed_results}, "args", "conv
 Runs the system under test on one case.
 
 - Tag the agent run with `conversation_id`.
-- Return `{"run_results": {...}, "trajectory": AgentTrajectory, "conversation_id"?}`. If the agent used its own conversation id, return it and it replaces eac's.
+- Return `{"run_results": {...}, "trace": AgentTrace, "conversation_id"?}`. If the agent used its own conversation id, return it and it replaces eac's.
 
-**Agent trajectories.** Every case has the agent's trajectory, which `case.run` and `online.execute` return with its run results. It's in [Harbor's Agent Trajectory Interchange Format, ATIF-v1.8](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md): `{"schema_version": "ATIF-v1.8", "agent": {"name", "version", ...}, "steps": [...], ...}`. eac checks it against the format and saves it with the case's output. A case whose trajectory isn't ATIF errors, saying where, and isn't judged. Fields the format doesn't have are kept.
+**Agent traces.** Every case has the agent's trace, which `case.run` and `online.execute` return with its run results. It's the run's OpenTelemetry spans, with the attributes of the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai/tree/v0.1.0):
 
-The case's `llm_metrics` are the LLM usage the trajectory records: the agent steps' `metrics` (or `final_metrics`, which win), model calls (`llm_call_count`, 1 by default), tool calls, and the same for its `subagent_trajectories`. Steps copied from an earlier trajectory (`is_copied_context`) aren't counted.
+```jsonc
+{"spans": [
+  {"span_id": "a1", "name": "invoke_agent triage",
+   "attributes": {"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "triage"}},
+  {"span_id": "b2", "parent_span_id": "a1", "name": "chat gpt-6",
+   "start_time": "2026-12-01T10:00:00Z", "end_time": "2026-12-01T10:00:02Z",   // RFC 3339, optional
+   "attributes": {"gen_ai.operation.name": "chat",
+                  "gen_ai.input.messages": "[...]", "gen_ai.output.messages": "[...]",   // JSON strings, as OpenTelemetry records them
+                  "gen_ai.usage.input_tokens": 1200, "gen_ai.usage.output_tokens": 40}},
+  {"span_id": "c3", "parent_span_id": "a1", "name": "execute_tool search_issues",
+   "attributes": {"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": "search_issues"}}
+]}
+```
+
+eac checks each span has a `span_id` and `name`, and that times are RFC 3339, and saves the trace with the case's output. A case whose trace isn't valid errors, saying where, and isn't judged. Other fields are kept.
+
+The case's `llm_metrics` are the LLM usage its model call spans record, those whose `gen_ai.operation.name` is `chat`, `generate_content` or `text_completion`:
+
+- `gen_ai.usage.input_tokens`, `output_tokens`, `cache_read.input_tokens`, `cache_write.input_tokens` and `reasoning.output_tokens`, as numbers or numeric strings.
+- Cost from Sentry's `gen_ai.cost.total_tokens`, in USD, since OpenTelemetry records none.
+- `llm_calls` counts them, and `llm_duration_seconds` adds up their durations.
+- `tool_calls` counts `execute_tool` spans.
+
+Other spans, like `invoke_agent`, often total their children's usage, so they aren't counted.
 
 ### `case.judge`
 
-Params: `{"dataset", "case", "judges"?, "seed_results": {name: seed_results}, "judge_args"?, "trajectory"}`.
+Params: `{"dataset", "case", "judges"?, "seed_results": {name: seed_results}, "judge_args"?, "trace"}`.
 
 Scores one case's run results and returns `{"judge_results": [Score]}`.
 
@@ -167,21 +190,21 @@ Scores one case's run results and returns `{"judge_results": [Score]}`.
 - `case` carries its `run_results` and `conversation_id`. A case whose runner failed isn't judged.
 - `judges`, when given, names judges to score with instead of the case's own, as in a comparison. Build each one from the class of the case's judge with that name.
 - `judge_args` is `--judge-args`, keyed by judge name.
-- `trajectory` is the case's agent trajectory, from `case.run`. Give it to every judge.
+- `trace` is the case's agent trace, from `case.run`. Give it to every judge.
 
 ### `online.execute`
 
 Params: `{"dataset", "window", "args"}`.
 
-Returns `{"cases": [Case]}`, at most `limit` of the window's runs. Each case has its `run_results`, its `trajectory`, and its `conversation_id` if it has one.
+Returns `{"cases": [Case]}`, at most `limit` of the window's runs. Each case has its `run_results`, its `trace`, and its `conversation_id` if it has one.
 
 Return only sampled runs: those whose id's SHA-256 has its first 8 bytes, as a big-endian integer, below `sample_rate × 2^64`. SDKs should give runners a helper for this, so every SDK picks the same runs.
 
 ### `online.judge`
 
-Params: `{"dataset", "case", "judges", "judge_args"?, "trajectory"}`.
+Params: `{"dataset", "case", "judges", "judge_args"?, "trace"}`.
 
-Scores a collected case, with its `run_results` and `conversation_id`, with the named online judges and returns `{"judge_results": [Score]}`. The names are the ones in the DatasetRef, and `judge_args` is keyed by them. Judge errors and trajectories work as in `case.judge`.
+Scores a collected case, with its `run_results` and `conversation_id`, with the named online judges and returns `{"judge_results": [Score]}`. The names are the ones in the DatasetRef, and `judge_args` is keyed by them. Judge errors and traces work as in `case.judge`.
 
 ### `credentials.check` / `credentials.login`
 

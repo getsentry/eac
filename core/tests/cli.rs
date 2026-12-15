@@ -238,7 +238,7 @@ fn run_writes_results_and_fails_on_a_wrong_case() {
     let greets = &results["cases"][0];
     assert_eq!(greets["status"], "passed");
     assert_eq!(results["cases"][1]["status"], "failed");
-    // From the agent trajectory.
+    // From the agent trace.
     assert_eq!(greets["llm_metrics"]["total_tokens"], 99.0);
     assert_eq!(greets["expected_output"], json!({"reply": "hello"}));
     assert_eq!(greets["attributes"], json!({"turns": 1, "splits": ["smoke"]}));
@@ -525,7 +525,7 @@ fn a_pull_request_run_records_its_source_from_github_actions() {
 }
 
 #[test]
-fn the_runners_trajectory_is_saved_for_judging_again() {
+fn the_runners_trace_is_saved_for_judging_again() {
     let p = Project::new(&base());
     p.eac(&["offline", "run", "--case", "greets"]).code(0);
 
@@ -533,10 +533,13 @@ fn the_runners_trajectory_is_saved_for_judging_again() {
     // judges got it.
     let run = p.latest();
     let output = p.json(&run.join("outputs/chat/greets.json"));
-    let trajectory = output["trajectory"].clone();
-    assert_eq!(trajectory["custom"], "kept");
-    assert_eq!(trajectory["session_id"], output["conversation_id"]);
-    assert_eq!(p.events("judge")[0]["trajectory"], trajectory);
+    let trace = output["trace"].clone();
+    assert_eq!(trace["custom"], "kept");
+    assert_eq!(
+        trace["spans"][0]["attributes"]["gen_ai.conversation.id"],
+        output["conversation_id"]
+    );
+    assert_eq!(p.events("judge")[0]["trace"], trace);
     // The LLM usage it records is the case's.
     let metrics = |p: &Project| {
         let results = p.json(&run.join("results/chat.json"));
@@ -546,36 +549,36 @@ fn the_runners_trajectory_is_saved_for_judging_again() {
             m["cost_usd"].clone(),
             m["llm_calls"].clone(),
             m["tool_calls"].clone(),
+            m["llm_duration_seconds"].clone(),
         )
     };
-    assert_eq!(metrics(&p), (json!(99.0), json!(0.5), json!(1), json!(1)));
+    let expected = (json!(99.0), json!(0.5), json!(1), json!(1), json!(2.0));
+    assert_eq!(metrics(&p), expected);
 
     // Judging again reads the saved one, without running the case.
     p.eac(&["offline", "judge"]).code(0);
     assert_eq!(p.events("run").len(), 1);
-    assert_eq!(p.events("judge")[1]["trajectory"], trajectory);
-    assert_eq!(metrics(&p), (json!(99.0), json!(0.5), json!(1), json!(1)));
+    assert_eq!(p.events("judge")[1]["trace"], trace);
+    assert_eq!(metrics(&p), expected);
 }
 
 #[test]
-fn a_case_without_an_atif_trajectory_errors_without_being_judged() {
+fn a_case_without_a_valid_trace_errors_without_being_judged() {
     let p = Project::new(&base());
-    p.write("no-trajectory", "");
-    p.eac(&["offline", "run", "--case", "greets"])
-        .code(1)
-        .says("LookupError: no trajectory of eval-");
+    p.write("no-trace", "");
+    p.eac(&["offline", "run", "--case", "greets"]).code(1).says("LookupError: no trace of eval-");
     assert!(p.events("judge").is_empty());
 
-    fs::remove_file(p.path("no-trajectory")).unwrap();
-    p.write("bad-trajectory", "");
-    p.eac(&["offline", "run", "--case", "greets"])
-        .code(1)
-        .says("the agent trajectory isn't ATIF: steps[1].tool_calls[0].arguments: invalid type");
+    fs::remove_file(p.path("no-trace")).unwrap();
+    p.write("bad-trace", "");
+    p.eac(&["offline", "run", "--case", "greets"]).code(1).says(
+        "the agent trace isn't valid: spans[1].start_time: input contains invalid characters",
+    );
     assert!(p.events("judge").is_empty());
     // The run results are kept to look at.
     let output = p.json(&p.latest().join("outputs/chat/greets.json"));
     assert_eq!(output["run_results"]["reply"], "hello");
-    assert!(output.get("trajectory").is_none());
+    assert!(output.get("trace").is_none());
 }
 
 #[test]
@@ -701,10 +704,13 @@ fn online_run_fetches_the_window_with_judge_args() {
             },
         })
     );
-    // Each collected run's trajectory reached the judges and gave its usage.
+    // Each collected run's trace reached the judges and gave its usage.
     let judged = p.events("online_judge");
-    let sessions: Vec<_> = judged.iter().map(|e| e["trajectory"]["session_id"].clone()).collect();
-    assert_eq!(sessions, [json!("conv-0"), json!("conv-1")]);
+    let conversations: Vec<_> = judged
+        .iter()
+        .map(|e| e["trace"]["spans"][0]["attributes"]["gen_ai.conversation.id"].clone())
+        .collect();
+    assert_eq!(conversations, [json!("conv-0"), json!("conv-1")]);
     assert_eq!(results["cases"][1]["llm_metrics"]["total_tokens"], 99.0);
 
     p.eac(&["online", "run", "--judge", "rude"]).code(2).says("has no online judge rude");

@@ -2,7 +2,7 @@
 Sentry issue behind it and works out the root cause, with tools to search
 Sentry and read the shop's code.
 
-Every run's trajectory is saved to .traces/ in ATIF (see traces.py).
+Every run's trace is saved to .traces/ (see traces.py).
 
     uv run --env-file .env python agent.py "Checkout is failing since shop@1.4.0"
 """
@@ -39,23 +39,31 @@ of the function your fix changes, or null>", "root_cause": "<a sentence or two>"
 
 
 def triage(alert, *, conversation_id, model=DEFAULT_MODEL):
-    """Investigate `alert` and return the agent's answer and the run's
-    trajectory, in ATIF, saving both."""
+    """Investigate `alert` and return the agent's answer and the run's trace,
+    saving both."""
     log(conversation_id, f"{model}: {alert}")
-    
+
     messages = [
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": alert},
     ]
-    # The run's trajectory, in ATIF: these messages, then a step per model call.
-    steps = [
-        {"step_id": 1, "source": "system", "message": SYSTEM_PROMPT},
-        {"step_id": 2, "source": "user", "message": alert},
-    ]
-    started_at = datetime.now(UTC)
+    # The run's trace, as OpenTelemetry's GenAI instrumentation records it:
+    # the agent's span, with a span for each model call and tool call under it.
+    agent = span(
+        "invoke_agent triage",
+        {
+            "gen_ai.operation.name": "invoke_agent",
+            "gen_ai.agent.name": "triage",
+            "gen_ai.agent.version": "1.0",
+            "gen_ai.request.model": model,
+            "gen_ai.conversation.id": conversation_id,
+        },
+    )
+    spans = [agent]
 
     with client() as openrouter:
         for _ in range(MAX_TURNS):
+            started_at = now()
             result = openrouter.chat.send(
                 model=model,
                 messages=messages,
@@ -64,76 +72,95 @@ def triage(alert, *, conversation_id, model=DEFAULT_MODEL):
                 temperature=0,
             )
             message = result.choices[0].message
-            messages.append(message.model_dump(exclude_none=True))
-            step = {
-                "step_id": len(steps) + 1,
-                "timestamp": datetime.now(UTC).isoformat(),
-                "source": "agent",
-                "message": message.content or "",
-                "metrics": {
-                    "prompt_tokens": result.usage.prompt_tokens,
-                    "completion_tokens": result.usage.completion_tokens,
-                    "cost_usd": result.usage.cost or 0.0,
-                },
+            reply = message.model_dump(exclude_none=True)
+            chat = {
+                "gen_ai.operation.name": "chat",
+                "gen_ai.request.model": model,
+                "gen_ai.system_instructions": json.dumps([{"type": "text", "content": SYSTEM_PROMPT}]),
+                "gen_ai.input.messages": json.dumps([otel_message(m) for m in messages[1:]]),
+                "gen_ai.output.messages": json.dumps([otel_message(reply)]),
+                "gen_ai.tool.definitions": json.dumps([{"type": "function", **tool["function"]} for tool in TOOLS]),
+                "gen_ai.usage.input_tokens": result.usage.prompt_tokens,
+                "gen_ai.usage.output_tokens": result.usage.completion_tokens,
+                # Sentry's attribute for a call's cost in USD.
+                "gen_ai.cost.total_tokens": result.usage.cost or 0.0,
             }
-            steps.append(step)
+            spans.append(span(f"chat {model}", chat, parent=agent, started_at=started_at))
+            messages.append(reply)
 
             # No tool calls means the model has given its answer.
             if not message.tool_calls:
                 break
 
-            step["tool_calls"] = []
-            step["observation"] = {"results": []}
             for call in message.tool_calls:
+                started_at = now()
                 output = run_tool(call, conversation_id)
                 messages.append(output)
-                step["tool_calls"].append(
-                    {
-                        "tool_call_id": call.id,
-                        "function_name": call.function.name,
-                        "arguments": parse_arguments(call.function.arguments),
-                    }
-                )
-                step["observation"]["results"].append({"source_call_id": call.id, "content": output["content"]})
+                tool = {
+                    "gen_ai.operation.name": "execute_tool",
+                    "gen_ai.tool.type": "function",
+                    "gen_ai.tool.name": call.function.name,
+                    "gen_ai.tool.call.id": call.id,
+                    "gen_ai.tool.call.arguments": call.function.arguments,
+                    "gen_ai.tool.call.result": output["content"],
+                }
+                spans.append(span(f"execute_tool {call.function.name}", tool, parent=agent, started_at=started_at))
 
+    agent["end_time"] = now()
     if message.tool_calls:
         log(conversation_id, f"gave up after {MAX_TURNS} turns")
 
     answer = json.loads(message.content or "{}")
-    model_calls = [step for step in steps if step["source"] == "agent"]
-    cost = sum(step["metrics"]["cost_usd"] for step in model_calls)
+    model_calls = [s for s in spans if s["attributes"]["gen_ai.operation.name"] == "chat"]
+    cost = sum(s["attributes"]["gen_ai.cost.total_tokens"] for s in model_calls)
     log(
         conversation_id,
         f"answer: {answer.get('issue')} in {answer.get('function')} "
         f"({len(model_calls)} model calls, ${cost:.4f})",
     )
 
-    trajectory = {
-        "schema_version": "ATIF-v1.8",
-        "session_id": conversation_id,
-        "agent": {"name": "triage", "version": "1.0", "model_name": model, "tool_definitions": TOOLS},
-        "steps": steps,
-    }
+    trace = {"spans": spans}
     save_run(
         {
             "conversation_id": conversation_id,
-            "started_at": started_at.isoformat(),
+            "started_at": agent["start_time"],
             "alert": alert,
             "answer": answer,
-            "trajectory": trajectory,
+            "trace": trace,
         }
     )
-    return answer, trajectory
+    return answer, trace
 
 
-def parse_arguments(arguments):
-    """A tool call's arguments, which the model writes as JSON. ATIF records
-    them as an object, so anything else is kept under "value"."""
-    try:
-        parsed = json.loads(arguments)
-    except json.JSONDecodeError:
-        parsed = arguments
-    return parsed if isinstance(parsed, dict) else {"value": parsed}
+def span(name, attributes, *, parent=None, started_at=None):
+    """An OpenTelemetry span, ended now. The agent's own span is ended once
+    the run is done."""
+    recorded = {
+        "span_id": uuid.uuid4().hex[:16],
+        "name": name,
+        "start_time": started_at or now(),
+        "end_time": now(),
+        "attributes": attributes,
+    }
+    if parent:
+        recorded["parent_span_id"] = parent["span_id"]
+    return recorded
+
+
+def otel_message(message):
+    """A chat message, as OpenRouter takes it, in OpenTelemetry's format."""
+    if message["role"] == "tool":
+        response = {"type": "tool_call_response", "id": message["tool_call_id"], "response": message["content"]}
+        return {"role": "tool", "parts": [response]}
+    parts = [{"type": "text", "content": message["content"]}] if message.get("content") else []
+    for call in message.get("tool_calls") or []:
+        function = call["function"]
+        parts.append({"type": "tool_call", "id": call["id"], "name": function["name"], "arguments": function["arguments"]})
+    return {"role": message["role"], "parts": parts}
+
+
+def now():
+    return datetime.now(UTC).isoformat()
 
 
 def run_tool(call, conversation_id):

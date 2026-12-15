@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::agent_trajectory::AgentTrajectory;
+use super::agent_trace::AgentTrace;
 use super::fields::{no_object, no_strings, nullable};
 use super::types::{Case, Credential, DatasetRef, Mode, Object, Score, Seed, Window};
 
@@ -119,8 +119,8 @@ pub struct CaseRunResult {
     #[serde(default)]
     pub conversation_id: Option<String>,
     /// The agent's run. Judges read it, and the case's LLM usage comes from it.
-    #[schemars(with = "AgentTrajectory")]
-    pub trajectory: Value,
+    #[schemars(with = "AgentTrace")]
+    pub trace: Value,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -136,8 +136,8 @@ pub struct CaseJudgeParams<'a> {
     /// --judge-args, by judge name.
     #[serde(skip_serializing_if = "no_object")]
     pub judge_args: &'a Object,
-    #[schemars(with = "AgentTrajectory")]
-    pub trajectory: &'a Value,
+    #[schemars(with = "AgentTrace")]
+    pub trace: &'a Value,
 }
 
 /// What case.judge and online.judge return.
@@ -162,13 +162,13 @@ pub struct OnlineExecuteResult {
 }
 
 /// A production run: a case with its `run_results` and `conversation_id`,
-/// and the agent's trajectory.
+/// and the agent's trace.
 #[derive(Deserialize, JsonSchema)]
 pub struct CollectedCase {
     #[serde(flatten)]
     pub case: Case,
-    #[schemars(with = "AgentTrajectory")]
-    pub trajectory: Value,
+    #[schemars(with = "AgentTrace")]
+    pub trace: Value,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -180,6 +180,6 @@ pub struct OnlineJudgeParams<'a> {
     /// --judge-args, by judge name.
     #[serde(skip_serializing_if = "no_object")]
     pub judge_args: &'a Object,
-    #[schemars(with = "AgentTrajectory")]
-    pub trajectory: &'a Value,
+    #[schemars(with = "AgentTrace")]
+    pub trace: &'a Value,
 }

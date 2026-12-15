@@ -9,7 +9,7 @@ use super::seed::seed_results_for;
 use crate::eac::{Dataset, Engine, Manifest, Output, Run, Seeds};
 use crate::report::first_line;
 use crate::schema::{
-    AgentTrajectory, Case, CaseRunParams, CaseRunResult, Object, OnlineExecuteParams,
+    AgentTrace, Case, CaseRunParams, CaseRunResult, Object, OnlineExecuteParams,
     OnlineExecuteResult, Window,
 };
 use crate::worker::{each, Interrupted, Worker};
@@ -52,7 +52,7 @@ impl Engine {
                     conversation_id: c.conversation_id.clone(),
                     ..Default::default()
                 };
-                record_trajectory(&mut out, collected.trajectory);
+                record_trace(&mut out, collected.trace);
                 outputs.push(out);
                 // Outputs are saved on their own, so the manifest's cases leave them out.
                 d.cases.push(Case { run_results: None, conversation_id: None, ..c });
@@ -97,7 +97,7 @@ fn run_case(
         Ok(res) => {
             out.run_results = res.run_results;
             out.conversation_id = res.conversation_id.or(out.conversation_id);
-            record_trajectory(&mut out, res.trajectory);
+            record_trace(&mut out, res.trace);
             if out.error.is_empty() {
                 detail!("{}/{} ran in {:.2}s", d.name, c.name, out.duration_seconds);
             }
@@ -111,11 +111,11 @@ fn run_case(
     Ok(out)
 }
 
-/// Keeps the agent's trajectory if it's ATIF. Otherwise the case errors, and
+/// Keeps the agent's trace if it's valid. Otherwise the case errors, and
 /// keeps its run results to look at.
-fn record_trajectory(out: &mut Output, trajectory: Value) {
-    match AgentTrajectory::parse(&trajectory) {
-        Ok(_) => out.trajectory = Some(trajectory),
+fn record_trace(out: &mut Output, trace: Value) {
+    match AgentTrace::parse(&trace) {
+        Ok(_) => out.trace = Some(trace),
         Err(e) => {
             out.error = format!("{e:#}");
             warning!("{}/{} errored: {}", out.dataset, out.case, first_line(&out.error));

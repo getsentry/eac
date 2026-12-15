@@ -26,19 +26,19 @@ online:
 
 </LanguageCode>
 
-The runner's `collect_cases` returns what happened in a time window, as cases with their `run_results` already filled in, each with the agent's trajectory. In [the Sentry triage example](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python), the agent saves each run to a local folder, standing in for production traces:
+The runner's `collect_cases` returns what happened in a time window, as cases with their `run_results` already filled in, each with the agent's trace. In [the Sentry triage example](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python), the agent saves each run to a local folder, standing in for production traces:
 
 <LanguageCode>
 
 <CodeFile filename="evals/triage/runners/online.py" source="examples/sentry-assistant-python/evals/triage/runners/online.py">
 
 ```python
-from eac import AgentTrajectory, Case, OnlineRunner, Window
+from eac import AgentTrace, Case, OnlineRunner, Window
 
 
 class OnlineTriageRunner(OnlineRunner):
 
-    def collect_cases(self, window: Window) -> Iterator[tuple[Case, AgentTrajectory]]:
+    def collect_cases(self, window: Window) -> Iterator[tuple[Case, AgentTrace]]:
         runs = recent_runs(window.since, window.until)
         sampled = [r for r in runs if window.samples(r["conversation_id"])]
 
@@ -49,14 +49,14 @@ class OnlineTriageRunner(OnlineRunner):
                 run_results=r["answer"],
                 conversation_id=r["conversation_id"],
             )
-            yield case, r["trajectory"]
+            yield case, r["trace"]
 ```
 
 </CodeFile>
 
 </LanguageCode>
 
-Each collected run comes with its [agent trajectory](/cases-and-runners#agent-trajectories). The judge is the same one the offline cases use. It reads the agent's trajectory rather than an expected output, so it works on production runs too. See [Judges](/judges#reading-agent-trajectories).
+Each collected run comes with its [agent trace](/cases-and-runners#agent-traces). The judge is the same one the offline cases use. It reads the agent's trace rather than an expected output, so it works on production runs too. See [Judges](/judges#reading-agent-traces).
 
 ## Run it
 

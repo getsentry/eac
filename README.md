@@ -37,7 +37,7 @@ offline:
 # evals/chat/dataset.py
 from typing import Any
 
-from eac import AgentTrajectory, Case, Judge, OfflineRunner, Score
+from eac import AgentTrace, Case, Judge, OfflineRunner, Score
 
 
 def reply(query: str) -> str:
@@ -51,18 +51,12 @@ class ChatRunner(OfflineRunner):
         case: Case,
         *,
         conversation_id: str,
-    ) -> tuple[dict[str, Any], AgentTrajectory]:
-        query = case.input["query"]
-        response = reply(query)
-        # The agent's run, e.g. from_otel() on its spans. This one is built
-        # from what went in and came out.
+    ) -> tuple[dict[str, Any], AgentTrace]:
+        response = reply(case.input["query"])
+        # The agent's run as OpenTelemetry spans, e.g. fetched from Sentry.
+        # This stand-in is one model call.
         return {"response": response}, {
-            "schema_version": "ATIF-v1.8",
-            "agent": {"name": "chat", "version": "1.0"},
-            "steps": [
-                {"step_id": 1, "source": "user", "message": query},
-                {"step_id": 2, "source": "agent", "message": response},
-            ],
+            "spans": [{"span_id": "1", "name": "chat", "attributes": {"gen_ai.operation.name": "chat"}}],
         }
 
 
@@ -73,7 +67,7 @@ class Greets(Judge):
         self,
         case: Case,
         *,
-        agent_trajectory: AgentTrajectory,
+        agent_trace: AgentTrace,
     ) -> Score | None:
         response = case.run_results.get("response", "")
         if "hello" in response:

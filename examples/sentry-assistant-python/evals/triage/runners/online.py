@@ -1,6 +1,6 @@
 from typing import Iterator
 
-from eac import AgentTrajectory, Case, OnlineRunner, Window
+from eac import AgentTrace, Case, OnlineRunner, Window
 
 from traces import recent_runs
 
@@ -8,7 +8,7 @@ from traces import recent_runs
 class OnlineTriageRunner(OnlineRunner):
     """Collects the runs agent.py saved as production traffic."""
 
-    def collect_cases(self, window: Window) -> Iterator[tuple[Case, AgentTrajectory]]:
+    def collect_cases(self, window: Window) -> Iterator[tuple[Case, AgentTrace]]:
         runs = recent_runs(window.since, window.until)
         sampled = [r for r in runs if window.samples(r["conversation_id"])]
 
@@ -19,4 +19,4 @@ class OnlineTriageRunner(OnlineRunner):
                 run_results=r["answer"],
                 conversation_id=r["conversation_id"],
             )
-            yield case, r["trajectory"]
+            yield case, r["trace"]

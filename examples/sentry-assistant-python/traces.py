@@ -1,4 +1,4 @@
-"""The agent's saved runs, in .traces/, each with its answer and its trajectory in ATIF.
+"""The agent's saved runs, in .traces/, each with its answer and its trace.
 They stand in for agent traces a real product would send to Sentry: the offline runs make them, and the online evals read them back as production traffic.
 See https://docs.sentry.io/product/agents for full docs.
 """

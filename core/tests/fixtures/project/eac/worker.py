@@ -65,12 +65,12 @@ def handle(method, p):
         return ds.run_case(p["case"], p.get("seed_results", {}), p.get("args", {}), p["conversation_id"])
     if method == "case.judge":
         case = p["case"]
-        return ds.judge(case, case["run_results"], p.get("judges", []), p.get("seed_results", {}), p["trajectory"])
+        return ds.judge(case, case["run_results"], p.get("judges", []), p.get("seed_results", {}), p["trace"])
     if method == "online.execute":
         w = p["window"]
         return {"cases": ds.collect(w["since"], w["until"], w["limit"], w["sample_rate"], p.get("args", {}))}
     if method == "online.judge":
-        return ds.online_judge(p["case"], p["judges"], p.get("judge_args", {}), p["trajectory"])
+        return ds.online_judge(p["case"], p["judges"], p.get("judge_args", {}), p["trace"])
     raise ValueError(f"unknown method {method!r}")
 
 

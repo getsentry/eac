@@ -115,10 +115,10 @@ files relative to the calling file.
 ## Offline runner
 
 The runner calls your system on one case, and returns its results and the
-agent's trajectory. Scoring is left to the judges.
+agent's trace. Scoring is left to the judges.
 
 ```python
-from eac import AgentTrajectory, Case, OfflineRunner, from_otel
+from eac import AgentTrace, Case, OfflineRunner
 
 class ChatRunner(OfflineRunner):
 
@@ -127,11 +127,11 @@ class ChatRunner(OfflineRunner):
         case: Case,
         *,
         conversation_id: str,
-    ) -> tuple[dict[str, Any], AgentTrajectory]:
+    ) -> tuple[dict[str, Any], AgentTrace]:
         model = self.args.get("model", "small")
         reply = my_chatbot(case.input["query"], model=model, tag=conversation_id)
         spans = fetch_spans(conversation_id)   # e.g. from Sentry
-        return {"response": reply}, from_otel(spans, agent_name="chatbot", agent_version="1.0")
+        return {"response": reply}, {"spans": spans}
 ```
 
 - Read what the case's seeds set up from `case.seed_results`.
@@ -140,56 +140,72 @@ class ChatRunner(OfflineRunner):
   so check any you rely on yourself. Each distinct set of args gets its own
   copy of the runner, as in a comparison's arms.
 
-Return plain JSON data. eac writes the run results and trajectory to disk and
-the judge phase reads them back, maybe in another process.
+Return plain JSON data. eac writes the run results and trace to disk and the
+judge phase reads them back, maybe in another process.
 
-## Agent trajectories
+## Agent traces
 
-Every case has an agent trajectory: the agent's run, with its messages, tool
-calls, what they returned, and its LLM usage. The runner returns it with the
-case's results, and every judge gets it as `agent_trajectory`.
+Every case has an agent trace: the agent's run, with its messages, tool calls,
+what they returned, and its LLM usage. The runner returns it with the case's
+results, and every judge gets it as `agent_trace`.
 
-It's an `AgentTrajectory`, in
-[Harbor's Agent Trajectory Interchange Format, ATIF-v1.8](https://github.com/harbor-framework/harbor/blob/main/rfcs/0001-trajectory-format.md):
+It's an `AgentTrace`, the run's OpenTelemetry spans with the attributes of the
+[GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai/tree/v0.1.0),
+like the ones Sentry records:
 
 ```python
 {
-    "schema_version": "ATIF-v1.8",
-    "agent": {"name": "chatbot", "version": "1.0", "model_name": "gpt-6"},
-    "steps": [
-        {"step_id": 1, "source": "user", "message": "What's broken?"},
+    "spans": [
         {
-            "step_id": 2,
-            "source": "agent",
-            "message": "",
-            "tool_calls": [{"tool_call_id": "c1", "function_name": "search_issues", "arguments": {"query": "is:unresolved"}}],
-            "observation": {"results": [{"source_call_id": "c1", "content": "SHOP-1: KeyError in checkout"}]},
-            "metrics": {"prompt_tokens": 1200, "completion_tokens": 40, "cost_usd": 0.004},
+            "span_id": "a1",
+            "name": "invoke_agent chatbot",
+            "attributes": {"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "chatbot"},
         },
-        {"step_id": 3, "source": "agent", "message": "Checkout raises a KeyError.", "metrics": {"prompt_tokens": 1300, "completion_tokens": 12}},
+        {
+            "span_id": "b2",
+            "parent_span_id": "a1",
+            "name": "chat gpt-6",
+            "start_time": "2026-12-01T10:00:00Z",
+            "end_time": "2026-12-01T10:00:02Z",
+            "attributes": {
+                "gen_ai.operation.name": "chat",
+                "gen_ai.input.messages": '[{"role": "user", "parts": [{"type": "text", "content": "What broke?"}]}]',
+                "gen_ai.output.messages": '[{"role": "assistant", "parts": [{"type": "tool_call", "id": "c1", "name": "search_issues", "arguments": {"query": "is:unresolved"}}]}]',
+                "gen_ai.usage.input_tokens": 1200,
+                "gen_ai.usage.output_tokens": 40,
+            },
+        },
+        {
+            "span_id": "c3",
+            "parent_span_id": "a1",
+            "name": "execute_tool search_issues",
+            "attributes": {
+                "gen_ai.operation.name": "execute_tool",
+                "gen_ai.tool.name": "search_issues",
+                "gen_ai.tool.call.id": "c1",
+                "gen_ai.tool.call.result": "SHOP-1: KeyError in checkout",
+            },
+        },
     ],
 }
 ```
 
-- Build it as the agent runs, as the [example](../../examples/sentry-assistant-python)
-  does, or from its traces. `from_otel(spans, agent_name=..., agent_version=...)`
-  builds one from the attributes of the run's
-  [OpenTelemetry GenAI spans](https://github.com/open-telemetry/semantic-conventions-genai/tree/v0.1.0),
-  like the ones Sentry records: one agent step per model call, with its
-  reply, tool calls, results and token usage. OpenTelemetry records no cost,
-  so its steps have none.
+- Fetch the spans from your tracing service, or record them as the agent
+  runs, as the [example](../../examples/sentry-assistant-python) does.
+  Messages and tool calls are JSON strings, as OpenTelemetry records them.
+  Times are RFC 3339 and optional.
 - Spans sent to a tracing service may take a moment to arrive, so a runner
-  that fetches them should retry until they do. Raise if there's no
-  trajectory, which errors the case.
-- eac checks the trajectory is ATIF and says where it isn't. Fields of your
-  own go in the `extra` objects ATIF has at every level, and eac keeps any
-  others too.
+  that fetches them should retry until they do. Raise if there's no trace,
+  which errors the case.
+- eac checks each span has a `span_id` and `name` and says where one doesn't.
+  It keeps fields of your own.
 - It's saved with the run's output, so judging again reads it from there.
-- The case's `llm_metrics` come from the trajectory's agent steps and its
-  subagents': tokens, cost, model calls (`llm_call_count`, 1 by default) and
-  tool calls. `reasoning_tokens` and `cache_creation_input_tokens` are read
-  from a step's `metrics.extra`. `final_metrics` totals win over the steps'.
-  ATIF doesn't record how long model calls took.
+- The case's `llm_metrics` come from its model call spans, those whose
+  `gen_ai.operation.name` is `chat`, `generate_content` or `text_completion`:
+  their `gen_ai.usage.*` tokens, how long they took, and cost from Sentry's
+  `gen_ai.cost.total_tokens`, in USD, since OpenTelemetry records none.
+  `tool_calls` counts `execute_tool` spans. Spans like `invoke_agent` that
+  total their children's usage aren't counted again.
 
 ## Judges
 
@@ -197,7 +213,7 @@ A judge scores one case's output from 0 to 1. Judges are your own code: subclass
 `Judge` and read `case.run_results`.
 
 ```python
-from eac import AgentTrajectory, Case, Judge, Score
+from eac import AgentTrace, Case, Judge, Score
 
 class Matches(Judge):
     name = "matches"                       # what its scores are called
@@ -206,7 +222,7 @@ class Matches(Judge):
         self,
         case: Case,
         *,
-        agent_trajectory: AgentTrajectory,
+        agent_trace: AgentTrace,
     ) -> Score | None:
         expected = case.expected_output.get("response")
         if expected is None:
@@ -225,14 +241,17 @@ class CalledTool(Judge):
         self,
         case: Case,
         *,
-        agent_trajectory: AgentTrajectory,
+        agent_trace: AgentTrace,
     ) -> Score | None:
-        called = [call["function_name"] for step in agent_trajectory["steps"] for call in step.get("tool_calls", [])]
+        called = [
+            span["attributes"].get("gen_ai.tool.name")
+            for span in agent_trace["spans"]
+            if span["attributes"].get("gen_ai.operation.name") == "execute_tool"
+        ]
         return Score(name=self.name, score=1.0 if self.tool in called else 0.0)
 ```
 
-- `agent_trajectory` is the case's [agent trajectory](#agent-trajectories),
-  from the runner.
+- `agent_trace` is the case's [agent trace](#agent-traces), from the runner.
 - Return `None` when the judge doesn't apply to the case.
 - A score of `None` is recorded but doesn't count toward pass or fail.
 
@@ -319,11 +338,11 @@ cases with their outputs, so the online judges can score them. Nothing is
 re-run.
 
 ```python
-from eac import AgentTrajectory, Case, OnlineRunner, Window, from_otel
+from eac import AgentTrace, Case, OnlineRunner, Window
 
 class ProdChats(OnlineRunner):
 
-    def collect_cases(self, window: Window) -> Iterator[tuple[Case, AgentTrajectory]]:
+    def collect_cases(self, window: Window) -> Iterator[tuple[Case, AgentTrace]]:
         for row in query_traces(window.since, window.until, window.limit):
             case = Case(
                 name=row.id,
@@ -331,12 +350,12 @@ class ProdChats(OnlineRunner):
                 run_results={"response": row.reply},
                 conversation_id=row.trace_id,
             )
-            yield case, from_otel(row.spans, agent_name="chatbot", agent_version="1.0")
+            yield case, {"spans": row.spans}
 ```
 
 `collect_cases` returns at most `window.limit` runs from
 `[window.since, window.until)`, each a case and its
-[agent trajectory](#agent-trajectories). As offline, `self.args` is the run's
+[agent trace](#agent-traces). As offline, `self.args` is the run's
 `--args`.
 
 With `--sample-rate 0.1`, keep the tenth of runs `window.samples()` picks
@@ -396,7 +415,7 @@ Declare credentials on whatever needs them:
   `__init__`. eac checks them before seeding and tearing down. Include what
   its shared cache needs.
 - A runner's `credentials`. eac checks them before executing. Include what
-  fetching trajectories needs.
+  fetching traces needs.
 - A judge's `credentials`, checked before judging.
 
 Build clients when they're first used, not in `__init__`, since eac checks

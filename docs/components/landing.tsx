@@ -143,7 +143,7 @@ offline:
   cases: ./dataset.py:CASES`,
       code: `from typing import Any
 
-from eac import AgentTrajectory, Case, Judge, OfflineRunner, Score
+from eac import AgentTrace, Case, Judge, OfflineRunner, Score
 from openai import OpenAI
 
 
@@ -154,25 +154,23 @@ class ChatRunner(OfflineRunner):
         case: Case,
         *,
         conversation_id: str,
-    ) -> tuple[dict[str, Any], AgentTrajectory]:
+    ) -> tuple[dict[str, Any], AgentTrace]:
         response = OpenAI().responses.create(
             model="gpt-6-luna",
             instructions="You're a friendly assistant. Reply in one short sentence.",
             input=case.input["query"],
         )
-        # The agent's run as ATIF steps, with the model call's usage.
+        # The agent's run as OpenTelemetry spans, with the model call's usage.
         return {"response": response.output_text}, {
-            "schema_version": "ATIF-v1.8",
-            "agent": {"name": "chat", "version": "1.0", "model_name": "gpt-6-luna"},
-            "steps": [
-                {"step_id": 1, "source": "user", "message": case.input["query"]},
+            "spans": [
                 {
-                    "step_id": 2,
-                    "source": "agent",
-                    "message": response.output_text,
-                    "metrics": {
-                        "prompt_tokens": response.usage.input_tokens,
-                        "completion_tokens": response.usage.output_tokens,
+                    "span_id": "1",
+                    "name": "chat gpt-6-luna",
+                    "attributes": {
+                        "gen_ai.operation.name": "chat",
+                        "gen_ai.request.model": "gpt-6-luna",
+                        "gen_ai.usage.input_tokens": response.usage.input_tokens,
+                        "gen_ai.usage.output_tokens": response.usage.output_tokens,
                     },
                 },
             ],
@@ -186,7 +184,7 @@ class GreetsJudge(Judge):
         self,
         case: Case,
         *,
-        agent_trajectory: AgentTrajectory,
+        agent_trace: AgentTrace,
     ) -> Score | None:
         response = case.run_results.get("response", "")
         if response.lower().startswith(("hello", "hi", "hey")):
@@ -215,7 +213,7 @@ online:
       code: `from datetime import datetime
 from typing import Any, Iterator
 
-from eac import AgentTrajectory, Case, Judge, OnlineRunner, Score, Window
+from eac import AgentTrace, Case, Judge, OnlineRunner, Score, Window
 
 
 def recent_conversations(since: datetime, until: datetime) -> list[dict[str, Any]]:
@@ -228,7 +226,7 @@ def recent_conversations(since: datetime, until: datetime) -> list[dict[str, Any
 
 class ChatRunner(OnlineRunner):
 
-    def collect_cases(self, window: Window) -> Iterator[tuple[Case, AgentTrajectory]]:
+    def collect_cases(self, window: Window) -> Iterator[tuple[Case, AgentTrace]]:
         for c in recent_conversations(window.since, window.until)[: window.limit]:
             if not window.samples(c["id"]):
                 continue
@@ -238,15 +236,10 @@ class ChatRunner(OnlineRunner):
                 run_results={"response": c["response"]},
                 conversation_id=c["id"],
             )
-            # The agent's run, e.g. from_otel() on its spans. This one is
-            # built from what went in and came out.
+            # The agent's run as OpenTelemetry spans, e.g. fetched from Sentry
+            # by conversation_id. This one is a single model call.
             yield case, {
-                "schema_version": "ATIF-v1.8",
-                "agent": {"name": "chat", "version": "1.0"},
-                "steps": [
-                    {"step_id": 1, "source": "user", "message": c["query"]},
-                    {"step_id": 2, "source": "agent", "message": c["response"]},
-                ],
+                "spans": [{"span_id": "1", "name": "chat", "attributes": {"gen_ai.operation.name": "chat"}}],
             }
 
 
@@ -257,7 +250,7 @@ class GreetsJudge(Judge):
         self,
         case: Case,
         *,
-        agent_trajectory: AgentTrajectory,
+        agent_trace: AgentTrace,
     ) -> Score | None:
         response = case.run_results.get("response", "")
         if "hello" in response:

@@ -33,7 +33,7 @@ pub fn document() -> Value {
     );
     m.add::<CaseRunParams, CaseRunResult>(
         "case.run",
-        "Runs the system under test on a case and returns its run results and the agent's trajectory.",
+        "Runs the system under test on a case and returns its run results and the agent's trace.",
     );
     m.add::<CaseJudgeParams, CaseJudgeResult>(
         "case.judge",
@@ -41,7 +41,7 @@ pub fn document() -> Value {
     );
     m.add::<OnlineExecuteParams, OnlineExecuteResult>(
         "online.execute",
-        "Returns up to `limit` production runs from the window, as cases with their run results and trajectories.",
+        "Returns up to `limit` production runs from the window, as cases with their run results and traces.",
     );
     m.add::<OnlineJudgeParams, CaseJudgeResult>(
         "online.judge",

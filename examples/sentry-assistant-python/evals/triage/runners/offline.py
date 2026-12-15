@@ -1,6 +1,6 @@
 from typing import Any
 
-from eac import AgentTrajectory, Case, OfflineRunner
+from eac import AgentTrace, Case, OfflineRunner
 
 from agent import DEFAULT_MODEL, triage
 from evals.triage.credentials.openrouter import OpenRouterKey
@@ -17,6 +17,6 @@ class OfflineTriageRunner(OfflineRunner):
         case: Case,
         *,
         conversation_id: str,
-    ) -> tuple[dict[str, Any], AgentTrajectory]:
+    ) -> tuple[dict[str, Any], AgentTrace]:
         alert = case.input["alert"].format(release=case.seed_results["incident"]["release"])
         return triage(alert, conversation_id=conversation_id, model=self.args.get("model", DEFAULT_MODEL))

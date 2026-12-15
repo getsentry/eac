@@ -10,13 +10,13 @@ use crate::eac::{
     Run, RunResult, Scored, Seeds, Status, Summary,
 };
 use crate::schema::{
-    AgentTrajectory, Case, CaseJudgeParams, CaseJudgeResult, Metrics, OnlineJudgeParams, Score,
+    AgentTrace, Case, CaseJudgeParams, CaseJudgeResult, Metrics, OnlineJudgeParams, Score,
 };
 use crate::worker::{each, Interrupted, Worker};
 
 impl Engine {
     /// Scores every recorded output, passing judges the case's seeds and its
-    /// agent trajectory. Judges up to the dataset's concurrency at a time.
+    /// agent trace. Judges up to the dataset's concurrency at a time.
     pub fn judge(&mut self, run: &Run, m: &Manifest) -> Result<(Summary, Vec<RunResult>)> {
         let seeds = if m.online { Seeds::default() } else { run.read_seeds()? };
         let mut summary =
@@ -58,7 +58,7 @@ struct Judging<'a> {
 }
 
 impl Judging<'_> {
-    /// Judges one case's recorded output and agent trajectory. A case whose
+    /// Judges one case's recorded output and agent trace. A case whose
     /// runner failed has nothing to judge.
     fn case(&self, worker: &mut Worker, c: &Case) -> Result<(Scored, CaseResult)> {
         let (run, d) = (self.run, self.d);
@@ -90,15 +90,15 @@ impl Judging<'_> {
         Ok((scored, case))
     }
 
-    /// Scores the case with its trajectory, and returns the scores and the
-    /// LLM usage the trajectory records.
+    /// Scores the case with its trace, and returns the scores and the LLM
+    /// usage the trace records.
     fn judged(&self, worker: &mut Worker, c: &Case, out: &Output) -> Result<(Vec<Score>, Metrics)> {
         let d = self.d;
-        let trajectory = out
-            .trajectory
+        let trace = out
+            .trace
             .as_ref()
-            .context("no agent trajectory recorded: run 'eac offline execute' again")?;
-        let metrics = AgentTrajectory::parse(trajectory)?.metrics();
+            .context("no agent trace recorded: run 'eac offline execute' again")?;
+        let metrics = AgentTrace::parse(trace)?.metrics();
         let case = Case {
             run_results: out.run_results.clone(),
             conversation_id: out.conversation_id.clone(),
@@ -110,7 +110,7 @@ impl Judging<'_> {
                 case,
                 judges: &d.judges,
                 judge_args: &d.judge_args,
-                trajectory,
+                trace,
             };
             worker.call("online.judge", params)
         } else {
@@ -120,7 +120,7 @@ impl Judging<'_> {
                 judges: &d.judges,
                 seed_results: seed_results_for(self.seeds, d, c, false)?,
                 judge_args: &d.judge_args,
-                trajectory,
+                trace,
             };
             worker.call("case.judge", params)
         }

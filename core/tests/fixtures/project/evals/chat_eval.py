@@ -8,8 +8,8 @@ credentials that the seeds, runner and judges need, e.g. {"seed": ["TOKEN_A"]}.
 Those whose names end in MANUAL can only be set up by hand.
 
 A shared-seeds.json maps seed keys to the results the seeds' own cache has.
-Every run returns an agent trajectory, unless a `no-trajectory` file makes the
-runner raise or a `bad-trajectory` file makes it not ATIF. A `broken-judge` file adds a judge
+Every run returns an agent trace, unless a `no-trace` file makes the runner
+raise or a `bad-trace` file makes it invalid. A `broken-judge` file adds a judge
 named flaky that raises on every case.
 """
 
@@ -140,23 +140,38 @@ def seed_teardown(seed, seed_results):
     log("seed_teardown", name=seed["name"], key=seed["key"], cache=seed.get("cache", True), seed_results=seed_results)
 
 
-def trajectory(reply, conversation_id):
-    """The run as an ATIF trajectory, with a field of its own, which eac keeps."""
-    if os.path.exists("no-trajectory"):
-        raise LookupError(f"no trajectory of {conversation_id}")
-    arguments = "{}" if os.path.exists("bad-trajectory") else {}
+def trace(reply, conversation_id):
+    """The run as an agent trace, with a field of its own, which eac keeps."""
+    if os.path.exists("no-trace"):
+        raise LookupError(f"no trace of {conversation_id}")
+    started = "yesterday" if os.path.exists("bad-trace") else "2026-12-01T10:00:00Z"
+    output = [{"role": "assistant", "parts": [{"type": "text", "content": reply}]}]
     return {
-        "schema_version": "ATIF-v1.8",
-        "session_id": conversation_id,
-        "agent": {"name": "echo", "version": "1"},
-        "steps": [
-            {"step_id": 1, "source": "user", "message": reply},
+        "spans": [
             {
-                "step_id": 2,
-                "source": "agent",
-                "message": reply,
-                "tool_calls": [{"tool_call_id": "c1", "function_name": "echo", "arguments": arguments}],
-                "metrics": {"prompt_tokens": 60, "completion_tokens": 39, "cost_usd": 0.5},
+                "span_id": "1",
+                "name": "invoke_agent echo",
+                "attributes": {"gen_ai.operation.name": "invoke_agent", "gen_ai.conversation.id": conversation_id},
+            },
+            {
+                "span_id": "2",
+                "parent_span_id": "1",
+                "name": "chat echo-1",
+                "start_time": started,
+                "end_time": "2026-12-01T10:00:02Z",
+                "attributes": {
+                    "gen_ai.operation.name": "chat",
+                    "gen_ai.output.messages": json.dumps(output),
+                    "gen_ai.usage.input_tokens": 60,
+                    "gen_ai.usage.output_tokens": 39,
+                    "gen_ai.cost.total_tokens": 0.5,
+                },
+            },
+            {
+                "span_id": "3",
+                "parent_span_id": "1",
+                "name": "execute_tool echo",
+                "attributes": {"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": "echo"},
             },
         ],
         "custom": "kept",
@@ -173,16 +188,16 @@ def run_case(case, seed_results, args, conversation_id):
         together=together("run", case["name"]),
     )
     run_results = {"reply": case["input"]["reply"], "model": args.get("model"), "attributes": {"turns": 1}}
-    return {"run_results": run_results, "trajectory": trajectory(run_results["reply"], conversation_id)}
+    return {"run_results": run_results, "trace": trace(run_results["reply"], conversation_id)}
 
 
-def judge(case, run_results, judges, seed_results, trajectory):
+def judge(case, run_results, judges, seed_results, trace):
     log(
         "judge",
         case=case["name"],
         judges=judges,
         seed_results=sorted(seed_results),
-        trajectory=trajectory,
+        trace=trace,
         together=together("judge", case["name"]),
     )
     ok = run_results["reply"] == case["expected_output"]["reply"]
@@ -206,16 +221,16 @@ def collect(since, until, limit, sample_rate, args):
         {"name": "trace_0", "conversation_id": "conv-0", "input": {"q": "hi"}, "run_results": {"reply": "thanks!"}},
         {"name": "trace_1", "conversation_id": "conv-1", "input": {"q": "hey"}, "run_results": {"reply": ""}},
     ]
-    return [{**c, "trajectory": trajectory(c["run_results"]["reply"], c["conversation_id"])} for c in cases[:limit]]
+    return [{**c, "trace": trace(c["run_results"]["reply"], c["conversation_id"])} for c in cases[:limit]]
 
 
-def online_judge(case, judges, judge_args, trajectory):
+def online_judge(case, judges, judge_args, trace):
     log(
         "online_judge",
         case=case["name"],
         judges=judges,
         judge_args=judge_args,
-        trajectory=trajectory,
+        trace=trace,
         together=together("online_judge", case["name"]),
     )
     reply = (case.get("run_results") or {}).get("reply", "")

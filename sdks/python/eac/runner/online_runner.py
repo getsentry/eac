@@ -7,7 +7,7 @@ from eac.models import Case, Window
 from eac.runner.runner import Runner
 
 if TYPE_CHECKING:
-    from eac.protocol import AgentTrajectory
+    from eac.protocol import AgentTrace
 
 
 class OnlineRunner(Runner):
@@ -19,7 +19,7 @@ class OnlineRunner(Runner):
     """
 
     @abstractmethod
-    def collect_cases(self, window: Window) -> Iterable[tuple[Case, AgentTrajectory]]:
+    def collect_cases(self, window: Window) -> Iterable[tuple[Case, AgentTrace]]:
         """Return at most `window.limit` production runs from the window, each
         as a Case with its `run_results` and `conversation_id`, and the
-        agent's trajectory in ATIF, e.g. from its traces with from_otel()."""
+        agent's trace, its OpenTelemetry spans."""

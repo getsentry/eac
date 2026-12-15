@@ -43,7 +43,7 @@ eac sends requests on the child's file descriptor 3 and reads responses on fd 4.
 
 Connections to outside services are methods on the user's own code, so workers run them too:
 - A seed's `load_cached`, `save_cached` and `delete_cached` share it between machines, e.g. in a bucket, so it's only set up once.
-- A runner returns the agent's trajectory, in ATIF, with each case's run results. Every judge reads it, and the case's LLM usage comes from it.
+- A runner returns the agent's trace, its OpenTelemetry GenAI spans, with each case's run results. Every judge reads it, and the case's LLM usage comes from it.
 
 eac doesn't send results anywhere itself. Each run's results stay in its directory for your own scripts to store or upload.
 
@@ -75,11 +75,11 @@ Picks the cases, creates the run and sets up each case's seeds (fixtures like a 
 
 **Execute**
 
-Sends each case to a worker along with its seeds and a conversation id for tagging the agent's run. The worker calls the dataset's runner, and eac checks the agent trajectory it returns is ATIF and saves it with the run results as the case's output.
+Sends each case to a worker along with its seeds and a conversation id for tagging the agent's run. The worker calls the dataset's runner, and eac checks the agent trace it returns and saves it with the run results as the case's output.
 
 **Judge**
 
-Runs the case's judges on its output and agent trajectory, and saves the scores, results and a summary. The run id is printed to stdout so a script can pick up the results. Exits with `1` if any case failed or errored.
+Runs the case's judges on its output and agent trace, and saves the scores, results and a summary. The run id is printed to stdout so a script can pick up the results. Exits with `1` if any case failed or errored.
 
 `eac offline run` runs all three phases in one go, then tears down any seeds that weren't cached.
 
@@ -94,7 +94,7 @@ eac online judge       score each case with the picked judges                   
 
 **Execute**
 
-Asks each dataset's online runner for the production runs in a time window (`--since`, `--window-end`, `--limit`), sampled at `--sample-rate`, as cases with their outputs and agent trajectories, and saves each output.
+Asks each dataset's online runner for the production runs in a time window (`--since`, `--window-end`, `--limit`), sampled at `--sample-rate`, as cases with their outputs and agent traces, and saves each output.
 
 **Judge**
 
@@ -168,7 +168,7 @@ runtimes:
 - `exclude` - folders and files not searched for `dataset.yml`, like another tool's datasets with the same file name. Each must exist.
 - `runtimes` - how each runtime's processes start. Python comes from the first of `$EAC_PYTHON`, `runtimes.python.command`, the active virtualenv, the nearest `.venv` up to the repo root, `uv run python` if there's a `uv.lock`, then `python3`. Every process eac starts also gets the variables in the `.env` in the project root that the environment doesn't already set.
 
-Seed caches shared between machines and where agent trajectories come from aren't config. They're methods on seeds and runners, covered in the [Python SDK's README](../sdks/python/README.md).
+Seed caches shared between machines and where agent traces come from aren't config. They're methods on seeds and runners, covered in the [Python SDK's README](../sdks/python/README.md).
 
 ### dataset.yml
 
@@ -212,7 +212,7 @@ online:
 .eac/runs/<id>/
   manifest.json                 what was selected, the args, the source (git or CI)
   seeds.json                    results of every seed the run used
-  outputs/<ds>/<case>.json      each case's run results and agent trajectory
+  outputs/<ds>/<case>.json      each case's run results and agent trace
   results/<ds>.json             each dataset's results, see schemas/results.schema.json
 ```
 

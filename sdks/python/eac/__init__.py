@@ -2,14 +2,13 @@ from eac._version import __version__
 from eac.credential import Credential
 from eac.judge import Judge
 from eac.models import Case, LLMMetrics, Score, Window, from_jsonl, stable_hash
-from eac.otel import from_otel
-from eac.protocol import PROTOCOL_VERSION, AgentTrajectory
+from eac.protocol import PROTOCOL_VERSION, AgentTrace, Span
 from eac.runner import OfflineRunner, OnlineRunner
 from eac.seed import Seed
 
 __all__ = [
     "__version__",
-    "AgentTrajectory",
+    "AgentTrace",
     "Case",
     "Credential",
     "Judge",
@@ -19,8 +18,8 @@ __all__ = [
     "PROTOCOL_VERSION",
     "Score",
     "Seed",
+    "Span",
     "Window",
     "from_jsonl",
-    "from_otel",
     "stable_hash",
 ]

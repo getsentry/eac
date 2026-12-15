@@ -6,7 +6,7 @@ from typing import TYPE_CHECKING, Any, ClassVar, Sequence
 if TYPE_CHECKING:
     from eac.credential import Credential
     from eac.models import Case, Score
-    from eac.protocol import AgentTrajectory
+    from eac.protocol import AgentTrace
 
 
 class Judge(ABC):
@@ -25,10 +25,10 @@ class Judge(ABC):
     credentials: Sequence[Credential] = ()
 
     @abstractmethod
-    def judge(self, case: Case, *, agent_trajectory: AgentTrajectory) -> Score | None:
+    def judge(self, case: Case, *, agent_trace: AgentTrace) -> Score | None:
         """Score `case.run_results`, or return None if this judge doesn't apply to
         the case, e.g. one without the expected output it compares against.
 
-        Cases whose runner raised are never judged. `agent_trajectory` is the
-        agent's run, from the runner.
+        Cases whose runner raised are never judged. `agent_trace` is the
+        agent's run as OpenTelemetry spans, from the runner.
         """

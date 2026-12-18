@@ -46,6 +46,25 @@ pub struct Span {
     /// and tool calls are JSON strings, as OpenTelemetry records them.
     #[serde(default)]
     pub attributes: Object,
+    #[serde(default)]
+    pub status: Option<SpanStatus>,
+}
+
+/// Whether a span's operation failed, as OpenTelemetry records it.
+#[allow(dead_code)]
+#[derive(Debug, Deserialize, JsonSchema)]
+pub struct SpanStatus {
+    pub code: StatusCode,
+    #[serde(default)]
+    pub message: Option<String>,
+}
+
+#[derive(Debug, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum StatusCode {
+    Unset,
+    Ok,
+    Error,
 }
 
 impl AgentTrace {
@@ -135,6 +154,7 @@ mod tests {
                     "parent_span_id": "1",
                     "name": "execute_tool search",
                     "attributes": {"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": "search"},
+                    "status": {"code": "error", "message": "timed out"},
                 },
                 {
                     "span_id": "4",
@@ -161,5 +181,10 @@ mod tests {
         let trace = json!({"spans": [{"span_id": "1", "name": "chat", "start_time": "yesterday"}]});
         let e = AgentTrace::parse(&trace).unwrap_err().to_string();
         assert!(e.contains("spans[0].start_time"), "{e}");
+
+        let trace =
+            json!({"spans": [{"span_id": "1", "name": "chat", "status": {"code": "ERROR"}}]});
+        let e = AgentTrace::parse(&trace).unwrap_err().to_string();
+        assert!(e.contains("spans[0].status.code"), "{e}");
     }
 }

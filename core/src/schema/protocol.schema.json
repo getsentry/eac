@@ -805,6 +805,16 @@
             "null"
           ]
         },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpanStatus"
+            },
+            {
+              "type": "null"
+            }
+          ],
+        },
         "trace_id": {
           "type": [
             "string",
@@ -817,6 +827,32 @@
         "name"
       ],
       "type": "object"
+    },
+    "SpanStatus": {
+      "description": "Whether a span's operation failed, as OpenTelemetry records it.",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/StatusCode"
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    },
+    "StatusCode": {
+      "enum": [
+        "unset",
+        "ok",
+        "error"
+      ],
+      "type": "string"
     },
     "Window": {
       "description": "Which production runs to collect.",

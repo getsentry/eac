@@ -12,6 +12,8 @@ PROTOCOL_VERSION: Final = 1
 
 Mode = Literal["offline", "online"]
 
+StatusCode = Literal["unset", "ok", "error"]
+
 
 class AgentTrace(TypedDict):
     """An agent run's OpenTelemetry spans, with GenAI semantic conventions attributes.
@@ -308,7 +310,15 @@ class Span(TypedDict):
     span_id: str
     #: RFC 3339.
     start_time: NotRequired[str | None]
+    status: NotRequired[SpanStatus | None]
     trace_id: NotRequired[str | None]
+
+
+class SpanStatus(TypedDict):
+    """Whether a span's operation failed, as OpenTelemetry records it."""
+
+    code: StatusCode
+    message: NotRequired[str | None]
 
 
 class Window(TypedDict):

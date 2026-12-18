@@ -194,6 +194,9 @@ like the ones Sentry records:
   runs, as the [example](../../examples/sentry-assistant-python) does.
   Messages and tool calls are JSON strings, as OpenTelemetry records them.
   Times are RFC 3339 and optional.
+- A span whose operation failed has OpenTelemetry's status, like
+  `"status": {"code": "error", "message": "timed out"}`. The code is `unset`,
+  `ok` or `error`, and an absent status is unset.
 - Spans sent to a tracing service may take a moment to arrive, so a runner
   that fetches them should retry until they do. Raise if there's no trace,
   which errors the case.

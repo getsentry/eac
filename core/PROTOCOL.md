@@ -169,7 +169,9 @@ Runs the system under test on one case.
 ]}
 ```
 
-eac checks each span has a `span_id` and `name`, and that times are RFC 3339, and saves the trace with the case's output. A case whose trace isn't valid errors, saying where, and isn't judged. Other fields are kept.
+A span whose operation failed has OpenTelemetry's status, `"status": {"code": "error", "message": "timed out"}`. The code is `unset`, `ok` or `error`, and an absent status is unset.
+
+eac checks each span has a `span_id` and `name`, that times are RFC 3339 and that a status has one of those codes, and saves the trace with the case's output. A case whose trace isn't valid errors, saying where, and isn't judged. Other fields are kept.
 
 The case's `llm_metrics` are the LLM usage its model call spans record, those whose `gen_ai.operation.name` is `chat`, `generate_content` or `text_completion`:
 

@@ -94,7 +94,7 @@ def triage(alert, *, conversation_id, model=DEFAULT_MODEL):
 
             for call in message.tool_calls:
                 started_at = now()
-                output = run_tool(call, conversation_id)
+                output, error = run_tool(call, conversation_id)
                 messages.append(output)
                 tool = {
                     "gen_ai.operation.name": "execute_tool",
@@ -104,7 +104,10 @@ def triage(alert, *, conversation_id, model=DEFAULT_MODEL):
                     "gen_ai.tool.call.arguments": call.function.arguments,
                     "gen_ai.tool.call.result": output["content"],
                 }
-                spans.append(span(f"execute_tool {call.function.name}", tool, parent=agent, started_at=started_at))
+                tool_span = span(f"execute_tool {call.function.name}", tool, parent=agent, started_at=started_at)
+                if error:
+                    tool_span["status"] = {"code": "error", "message": error}
+                spans.append(tool_span)
 
     agent["end_time"] = now()
     if message.tool_calls:
@@ -164,17 +167,19 @@ def now():
 
 
 def run_tool(call, conversation_id):
-    """Run a tool the model called, and return the message with its output.
-    An error goes back to the model as the output, so it can try something else."""
+    """Run a tool the model called, and return the message with its output, and
+    the error if it failed. An error goes back to the model as the output, so it
+    can try something else."""
     name = call.function.name
     log(conversation_id, f"{name} {call.function.arguments}")
+    error = None
     try:
         arguments = json.loads(call.function.arguments)
         output = FUNCTIONS[name](**arguments)
-    except Exception as error:
-        output = f"{type(error).__name__}: {error}"
+    except Exception as e:
+        output = error = f"{type(e).__name__}: {e}"
         log(conversation_id, f"  failed: {output}")
-    return {"role": "tool", "tool_call_id": call.id, "content": json.dumps(output)}
+    return {"role": "tool", "tool_call_id": call.id, "content": json.dumps(output)}, error
 
 
 # Tools

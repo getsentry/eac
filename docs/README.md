@@ -1,6 +1,8 @@
 # docs
 
-eac docs - a Next.js app with pages written in MDX and styled with [`@sentry/scraps`](https://www.npmjs.com/package/@sentry/scraps).
+eac docs - a Next.js app with pages written in MDX, built on [shadcn/ui](https://ui.shadcn.com) (Base UI and Tailwind) themed with the [`@sentry/scraps`](https://www.npmjs.com/package/@sentry/scraps) tokens, like [sentry-evals](https://github.com/getsentry/sentry-evals).
+
+The theme lives in `app/globals.css`, and the shadcn components in `components/ui/`. Add more with `pnpm dlx shadcn@latest add <component>`.
 
 ```sh
 make docs       # (from root of repo)

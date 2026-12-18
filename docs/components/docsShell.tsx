@@ -1,20 +1,35 @@
 'use client';
 
-import styled from '@emotion/styled';
+import {useState} from 'react';
 import Image from 'next/image';
+import NextLink from 'next/link';
 import {usePathname} from 'next/navigation';
-import {IconGithub} from '@sentry/icons/github';
-import {IconMoon} from '@sentry/icons/moon';
-import {IconSun} from '@sentry/icons/sun';
-import {Badge} from '@sentry/scraps/badge';
-import {Button, LinkButton} from '@sentry/scraps/button';
-import {Flex, Stack} from '@sentry/scraps/layout';
-import {Link} from '@sentry/scraps/link';
-import {Prose, Text} from '@sentry/scraps/text';
+import {IconBook, IconBrandGithub, IconMenu2, IconMoon, IconSun} from '@tabler/icons-react';
+
+import {Badge} from '@/components/ui/badge';
+import {Button} from '@/components/ui/button';
+import {Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger} from '@/components/ui/sheet';
+import {
+  Sidebar,
+  SidebarContent,
+  SidebarGroup,
+  SidebarGroupLabel,
+  SidebarHeader,
+  SidebarMenu,
+  SidebarMenuButton,
+  SidebarMenuItem,
+  SidebarMenuSub,
+  SidebarMenuSubButton,
+  SidebarMenuSubItem,
+  SidebarProvider,
+} from '@/components/ui/sidebar';
+import {Tooltip, TooltipContent, TooltipTrigger} from '@/components/ui/tooltip';
 
 import {LanguageSelect} from './languageContext';
-import {isNavGroup, NAV, PAGES, type NavItem} from './nav';
+import {isNavGroup, NAV, PAGES} from './nav';
 import {useThemeMode} from './themeContext';
+
+const REPO_URL = 'https://github.com/getsentry/eac';
 
 export function DocsShell({children}: {children: React.ReactNode}) {
   const pathname = usePathname();
@@ -25,125 +40,188 @@ export function DocsShell({children}: {children: React.ReactNode}) {
   // The landing page is full width, without the sidebar or pager.
   if (pathname === '/') {
     return (
-      <Page>
-        <SiteHeader />
+      <div className="flex min-h-svh flex-col">
+        <SiteHeader showMenu={false} />
         {children}
-      </Page>
+      </div>
     );
   }
 
   return (
-    <Page>
-      <SiteHeader />
-      <Body>
-        <Sidebar aria-label="Docs">
-          <Stack gap="xl">
-            <Stack gap="sm">
-              <Text size="xs" variant="muted" uppercase bold>
-                Language
-              </Text>
-              <LanguageSelect fullWidth />
-            </Stack>
-            {NAV.map(section => (
-              <Stack key={section.title} gap="sm">
-                <Text size="xs" variant="muted" uppercase bold>
-                  {section.title}
-                </Text>
-                <Stack as="ul" gap="2xs">
-                  {section.items.map(entry =>
-                    isNavGroup(entry) ? (
-                      <NavGroupItem key={entry.title}>
-                        <NavGroupTitle>
-                          <Text size="sm" bold>
-                            {entry.title}
-                          </Text>
-                        </NavGroupTitle>
-                        <NavGroupList as="ul" gap="2xs">
-                          {entry.items.map(item => (
-                            <NavListItem key={item.href} item={item} pathname={pathname} />
-                          ))}
-                        </NavGroupList>
-                      </NavGroupItem>
-                    ) : (
-                      <NavListItem key={entry.href} item={entry} pathname={pathname} />
-                    )
-                  )}
-                </Stack>
-              </Stack>
-            ))}
-          </Stack>
+    // The provider gives the sidebar's menu components their context; the nav
+    // itself doesn't collapse, it moves into a sheet below md.
+    <SidebarProvider className="flex-col">
+      <SiteHeader showMenu />
+      <div className="flex flex-1">
+        <Sidebar
+          collapsible="none"
+          aria-label="Docs"
+          className="sticky top-14 hidden h-[calc(100svh-3.5rem)] shrink-0 border-r md:flex"
+        >
+          <DocsNav pathname={pathname} />
         </Sidebar>
-        <Main>
-          <Prose>{children}</Prose>
+        <main className="min-w-0 flex-1 px-4 pt-10 pb-24 sm:px-6 lg:px-10">
+          <article data-slot="prose" className="mx-auto max-w-3xl leading-7">
+            {children}
+          </article>
           {(prev || next) && (
-            <Pager>
-              {prev ? (
-                <PagerLink to={prev.href}>
-                  <Text size="xs" variant="muted">
-                    Previous
-                  </Text>
-                  <Text size="md">{prev.title}</Text>
-                </PagerLink>
-              ) : (
-                <span />
-              )}
-              {next ? (
-                <PagerLink to={next.href} data-align="end">
-                  <Text size="xs" variant="muted">
-                    Next
-                  </Text>
-                  <Text size="md">{next.title}</Text>
-                </PagerLink>
-              ) : null}
-            </Pager>
+            <nav
+              aria-label="Pages"
+              className="mx-auto mt-16 flex max-w-3xl justify-between gap-4 border-t pt-6"
+            >
+              {prev ? <PagerLink href={prev.href} label="Previous" title={prev.title} /> : <span />}
+              {next && <PagerLink href={next.href} label="Next" title={next.title} end />}
+            </nav>
           )}
-        </Main>
-      </Body>
-    </Page>
+        </main>
+      </div>
+    </SidebarProvider>
   );
 }
 
-function NavListItem({item, pathname}: {item: NavItem; pathname: string}) {
+function PagerLink({
+  end = false,
+  href,
+  label,
+  title,
+}: {
+  href: string;
+  label: string;
+  title: string;
+  end?: boolean;
+}) {
   return (
-    <li>
-      <NavLink to={item.href} aria-current={item.href === pathname ? 'page' : undefined}>
-        {item.title}
-      </NavLink>
-    </li>
+    <Button
+      variant="outline"
+      nativeButton={false}
+      render={<NextLink href={href} />}
+      className={`h-auto flex-col gap-1 px-4 py-3 ${end ? 'ml-auto items-end' : 'items-start'}`}
+    >
+      <span className="text-xs font-normal text-muted-foreground">{label}</span>
+      <span>{title}</span>
+    </Button>
   );
 }
 
-function SiteHeader() {
+function DocsNav({pathname}: {pathname: string}) {
   return (
-    <Header>
-      <Flex align="center" gap="lg">
-        <Link to="/" aria-label="eac home">
-          <Flex align="center" gap="md">
-            <Image src="/logo.svg" alt="" width={48} height={28} priority />
-            <Text size="sm" variant="muted">
-              Evals-as-Code
-            </Text>
-          </Flex>
-        </Link>
-        <Badge variant="muted" aria-label={`Latest version ${process.env.EAC_VERSION}`}>
+    <>
+      <SidebarHeader className="px-4 pt-4">
+        <LanguageSelect className="w-full" />
+      </SidebarHeader>
+      <SidebarContent>
+        {NAV.map(section => (
+          <SidebarGroup key={section.title}>
+            <SidebarGroupLabel>{section.title}</SidebarGroupLabel>
+            <SidebarMenu>
+              {section.items.map(entry =>
+                isNavGroup(entry) ? (
+                  <SidebarMenuItem key={entry.title}>
+                    <div className="flex h-8 items-center px-2 text-sm font-medium">
+                      {entry.title}
+                    </div>
+                    <SidebarMenuSub>
+                      {entry.items.map(item => (
+                        <SidebarMenuSubItem key={item.href}>
+                          <SidebarMenuSubButton
+                            isActive={item.href === pathname}
+                            aria-current={item.href === pathname ? 'page' : undefined}
+                            render={<NextLink href={item.href} />}
+                          >
+                            {item.title}
+                          </SidebarMenuSubButton>
+                        </SidebarMenuSubItem>
+                      ))}
+                    </SidebarMenuSub>
+                  </SidebarMenuItem>
+                ) : (
+                  <SidebarMenuItem key={entry.href}>
+                    <SidebarMenuButton
+                      isActive={entry.href === pathname}
+                      aria-current={entry.href === pathname ? 'page' : undefined}
+                      render={<NextLink href={entry.href} />}
+                    >
+                      {entry.title}
+                    </SidebarMenuButton>
+                  </SidebarMenuItem>
+                )
+              )}
+            </SidebarMenu>
+          </SidebarGroup>
+        ))}
+      </SidebarContent>
+    </>
+  );
+}
+
+function SiteHeader({showMenu}: {showMenu: boolean}) {
+  return (
+    <header className="sticky top-0 z-40 w-full border-b bg-background">
+      <div className="flex h-14 items-center gap-2 px-4 sm:px-6">
+        {showMenu && <MobileNav />}
+        <NextLink href="/" aria-label="eac home" className="flex shrink-0 items-center gap-3">
+          <Image src="/logo.svg" alt="" width={48} height={28} priority />
+          <span className="hidden text-sm text-muted-foreground sm:inline">Evals-as-Code</span>
+        </NextLink>
+        <Badge variant="secondary" aria-label={`Latest version ${process.env.EAC_VERSION}`}>
           v{process.env.EAC_VERSION}
         </Badge>
-      </Flex>
-      <Flex align="center" gap="xs">
-        <LinkButton to="/introduction" size="sm" variant="transparent">
-          Docs
-        </LinkButton>
-        <LinkButton
-          href="https://github.com/getsentry/eac"
-          external
-          size="sm"
-          variant="transparent"
-          icon={<IconGithub />}
-          aria-label="GitHub repository"
-        />
-        <ThemeToggle />
-      </Flex>
-    </Header>
+        <div className="ml-auto flex shrink-0 items-center gap-1">
+          <Button
+            className="hidden sm:inline-flex"
+            variant="ghost"
+            size="sm"
+            nativeButton={false}
+            render={<NextLink href="/introduction" />}
+          >
+            <IconBook data-icon="inline-start" />
+            Docs
+          </Button>
+          <Button
+            variant="ghost"
+            size="icon-sm"
+            nativeButton={false}
+            render={<a href={REPO_URL} target="_blank" rel="noreferrer noopener" />}
+            aria-label="GitHub repository"
+          >
+            <IconBrandGithub />
+          </Button>
+          <ThemeToggle />
+        </div>
+      </div>
+    </header>
+  );
+}
+
+/** Below md, the docs nav moves into a sheet. */
+function MobileNav() {
+  const pathname = usePathname();
+  const [open, setOpen] = useState(false);
+  // Navigating anywhere closes the sheet; it stays closed when you come back.
+  const [openedOn, setOpenedOn] = useState(pathname);
+  if (openedOn !== pathname) {
+    setOpenedOn(pathname);
+    setOpen(false);
+  }
+
+  return (
+    <Sheet open={open} onOpenChange={setOpen}>
+      <SheetTrigger
+        render={
+          <Button variant="ghost" size="icon-sm" className="-ml-2 md:hidden" aria-label="Menu" />
+        }
+      >
+        <IconMenu2 />
+      </SheetTrigger>
+      <SheetContent side="left" className="w-72 gap-0 bg-sidebar">
+        <SheetHeader>
+          <SheetTitle>eac docs</SheetTitle>
+        </SheetHeader>
+        <Sidebar collapsible="none" aria-label="Docs" className="w-full overflow-y-auto">
+          <DocsNav pathname={pathname} />
+        </Sidebar>
+      </SheetContent>
+    </Sheet>
   );
 }
 
@@ -151,139 +229,13 @@ function ThemeToggle() {
   const {mode, toggle} = useThemeMode();
   const label = mode === 'dark' ? 'Switch to light theme' : 'Switch to dark theme';
   return (
-    <Button
-      size="sm"
-      variant="transparent"
-      icon={mode === 'dark' ? <IconSun /> : <IconMoon />}
-      aria-label={label}
-      tooltipProps={{title: label}}
-      onClick={toggle}
-    />
+    <Tooltip>
+      <TooltipTrigger
+        render={<Button variant="ghost" size="icon-sm" aria-label={label} onClick={toggle} />}
+      >
+        {mode === 'dark' ? <IconSun /> : <IconMoon />}
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
   );
 }
-
-const Page = styled('div')`
-  min-height: 100vh;
-  background: ${p => p.theme.tokens.background.primary};
-  color: ${p => p.theme.tokens.content.primary};
-`;
-
-const Header = styled('header')`
-  position: sticky;
-  top: 0;
-  z-index: 10;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  height: 56px;
-  padding: 0 ${p => p.theme.space['2xl']};
-  background: ${p => p.theme.tokens.background.primary};
-  border-bottom: 1px solid ${p => p.theme.tokens.border.primary};
-
-  a {
-    color: inherit;
-    text-decoration: none;
-  }
-`;
-
-// Full width, so the sidebar sits against the left edge of the window.
-const Body = styled('div')`
-  display: flex;
-`;
-
-const Sidebar = styled('nav')`
-  position: sticky;
-  top: 56px;
-  flex-shrink: 0;
-  align-self: flex-start;
-  width: 240px;
-  height: calc(100vh - 56px);
-  overflow-y: auto;
-  padding: ${p => p.theme.space['2xl']};
-  border-right: 1px solid ${p => p.theme.tokens.border.secondary};
-
-  ul {
-    list-style: none;
-    margin: 0;
-    padding: 0;
-  }
-
-  @media (max-width: ${p => p.theme.breakpoints.sm}) {
-    display: none;
-  }
-`;
-
-const NavLink = styled(Link)`
-  display: block;
-  padding: ${p => `${p.theme.space.xs} ${p.theme.space.md}`};
-  border-radius: ${p => p.theme.radius.md};
-  color: ${p => p.theme.tokens.content.secondary};
-  font-size: ${p => p.theme.font.size.md};
-  text-decoration: none;
-
-  &:hover {
-    color: ${p => p.theme.tokens.content.primary};
-    background: ${p => p.theme.tokens.background.secondary};
-  }
-
-  &[aria-current='page'] {
-    color: ${p => p.theme.tokens.content.accent};
-    background: ${p => p.theme.tokens.background.transparent.accent.muted};
-    font-weight: ${p => p.theme.font.weight.sans.medium};
-  }
-`;
-
-const NavGroupItem = styled('li')`
-  display: flex;
-  flex-direction: column;
-  gap: ${p => p.theme.space.xs};
-  padding-top: ${p => p.theme.space.sm};
-`;
-
-const NavGroupTitle = styled('div')`
-  padding: 0 ${p => p.theme.space.md};
-`;
-
-const NavGroupList = styled(Stack)`
-  margin-left: ${p => p.theme.space.md};
-  padding-left: ${p => p.theme.space.xs};
-  border-left: 1px solid ${p => p.theme.tokens.border.secondary};
-`;
-
-const Main = styled('main')`
-  flex: 1;
-  min-width: 0;
-  max-width: 1040px;
-  margin: 0 auto;
-  padding: ${p => `${p.theme.space['3xl']} ${p.theme.space['3xl']} 96px`};
-  font-size: ${p => p.theme.font.size.lg};
-  line-height: 1.6;
-
-  @media (max-width: ${p => p.theme.breakpoints.sm}) {
-    padding: ${p => p.theme.space.xl};
-  }
-`;
-
-const Pager = styled('nav')`
-  display: flex;
-  justify-content: space-between;
-  gap: ${p => p.theme.space.lg};
-  margin-top: 64px;
-  padding-top: ${p => p.theme.space['2xl']};
-  border-top: 1px solid ${p => p.theme.tokens.border.secondary};
-`;
-
-const PagerLink = styled(Link)`
-  display: flex;
-  flex-direction: column;
-  gap: ${p => p.theme.space.xs};
-  padding: ${p => `${p.theme.space.md} ${p.theme.space.lg}`};
-  border: 1px solid ${p => p.theme.tokens.border.primary};
-  border-radius: ${p => p.theme.radius.md};
-  text-decoration: none;
-
-  &[data-align='end'] {
-    align-items: flex-end;
-    margin-left: auto;
-  }
-`;

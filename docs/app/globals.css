@@ -1,9 +1,18 @@
+@import 'tailwindcss';
+@import 'tw-animate-css';
+@import 'shadcn/tailwind.css';
+/* Scraps' fonts and `--scraps-*` tokens only; its reset (`theme.css`) is left out so shadcn/Tailwind defaults apply. */
+@import '@sentry/scraps/fonts.css' layer(base);
+@import '@sentry/scraps/variables.css' layer(base);
+
+@custom-variant dark (&:where(.dark, .dark *));
+
 /*
  * Roboto Mono has no box-drawing characters (│ └ ─ ...), and Scraps' mono
  * fallback only has them where Andale Mono or Courier New is installed. This
  * face covers only that range, from a system monospace font at Roboto Mono's
- * width (Scraps sizes it to 98.46%), and goes first in the theme's mono stack
- * (components/themeContext.tsx), so diagrams line up everywhere.
+ * width (Scraps sizes it to 98.46%), and goes first in the mono stack below,
+ * so diagrams line up everywhere.
  */
 @font-face {
   font-family: 'Mono Box Drawing';
@@ -13,18 +22,169 @@
   unicode-range: U+2500-257F;
 }
 
-*,
-*::before,
-*::after {
-  box-sizing: border-box;
+/* shadcn/ui variables over Scraps tokens, as in sentry-evals (getsentry/sentry-evals app/globals.css), after the
+   Scraps registry theme (https://scraps.sentry.dev/r/scraps.json). Borders use Scraps' translucent neutral, like
+   stock shadcn's `white/10%`, instead of the registry's near-black `--scraps-border-primary`. Set again under any
+   `data-color-scheme`, so an element that switches scheme (the always-dark terminal) resolves its own tokens. */
+:root,
+[data-color-scheme] {
+  --radius: 0.625rem;
+  --background: var(--scraps-background-primary);
+  --foreground: var(--scraps-content-primary);
+  --card: var(--scraps-background-primary);
+  --card-foreground: var(--scraps-content-primary);
+  --popover: var(--scraps-background-overlay);
+  --popover-foreground: var(--scraps-content-primary);
+  --primary: var(--scraps-background-accent-vibrant);
+  --primary-foreground: var(--scraps-content-on-vibrant-light);
+  --secondary: var(--scraps-background-tertiary);
+  --secondary-foreground: var(--scraps-content-primary);
+  --muted: var(--scraps-background-secondary);
+  --muted-foreground: var(--scraps-content-secondary);
+  --accent: var(--scraps-background-tertiary);
+  --accent-foreground: var(--scraps-content-primary);
+  --destructive: var(--scraps-content-danger);
+  --success: var(--scraps-content-success);
+  --warning: var(--scraps-content-warning);
+  --border: var(--scraps-border-transparent-neutral-muted);
+  --input: var(--scraps-border-transparent-neutral-muted);
+  --ring: var(--scraps-focus-default);
+  --link: var(--scraps-interactive-link-accent-rest);
+  --link-hover: var(--scraps-interactive-link-accent-hover);
+  --sidebar: var(--scraps-background-secondary);
+  --sidebar-foreground: var(--scraps-content-primary);
+  --sidebar-primary: var(--scraps-background-accent-vibrant);
+  --sidebar-primary-foreground: var(--scraps-content-on-vibrant-light);
+  --sidebar-accent: var(--scraps-background-tertiary);
+  --sidebar-accent-foreground: var(--scraps-content-primary);
+  --sidebar-border: var(--scraps-border-transparent-neutral-muted);
+  --sidebar-ring: var(--scraps-focus-default);
 }
 
-html {
-  -webkit-font-smoothing: antialiased;
-  scroll-padding-top: 72px;
+/* Scraps' dark backgrounds run lightest (primary) to darkest (tertiary), the opposite of shadcn's dark model, where
+   the page is darkest and each layer above it is lighter. Reorder them so the page uses the darkest surface, as
+   sentry-evals does. `[data-color-scheme='dark']` rather than `:root`, so the always-dark terminal gets it too. */
+[data-color-scheme='dark'] {
+  --background: var(--scraps-background-tertiary);
+  --card: var(--scraps-background-secondary);
+  --sidebar: var(--scraps-background-secondary);
+  --popover: var(--scraps-background-secondary);
+  --muted: var(--scraps-background-primary);
+  --secondary: var(--scraps-background-overlay);
+  --accent: var(--scraps-background-overlay);
+  --sidebar-accent: var(--scraps-background-overlay);
 }
 
-body {
-  margin: 0;
-  font-size: 14px;
+@theme inline {
+  --font-sans: var(--scraps-font-family-sans);
+  --font-mono: 'Mono Box Drawing', var(--scraps-font-family-mono);
+
+  --radius-sm: calc(var(--radius) * 0.6);
+  --radius-md: calc(var(--radius) * 0.8);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) * 1.4);
+  --radius-2xl: calc(var(--radius) * 1.8);
+
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-success: var(--success);
+  --color-warning: var(--warning);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-link: var(--link);
+  --color-link-hover: var(--link-hover);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+}
+
+/* The landing page terminal's cursor. */
+@theme {
+  --animate-blink: blink 1.1s steps(1) infinite;
+
+  @keyframes blink {
+    50% {
+      opacity: 0;
+    }
+  }
+}
+
+@layer base {
+  * {
+    @apply border-border outline-ring/50;
+  }
+
+  html {
+    scroll-padding-top: 72px;
+  }
+
+  body {
+    @apply bg-background font-sans text-foreground antialiased;
+  }
+}
+
+/* Prism tokens in `CodeBlock`, colored like Scraps code blocks. */
+@layer components {
+  [data-slot='code-block'] .token {
+    &:is(.comment, .prolog, .doctype, .cdata) {
+      color: var(--scraps-syntax-comment);
+    }
+    &.punctuation {
+      color: var(--scraps-syntax-punctuation);
+    }
+    &:is(.property, .tag, .boolean, .number, .constant, .symbol, .deleted) {
+      color: var(--scraps-syntax-property);
+    }
+    &:is(.selector, .attr-name, .string, .char, .builtin, .inserted) {
+      color: var(--scraps-syntax-selector);
+    }
+    &:is(.operator, .entity, .url) {
+      color: var(--scraps-syntax-operator);
+    }
+    &:is(.atrule, .attr-value, .keyword) {
+      color: var(--scraps-syntax-key-word);
+    }
+    &.function {
+      color: var(--scraps-syntax-function);
+    }
+    &:is(.regex, .important, .variable) {
+      color: var(--scraps-syntax-variable);
+    }
+  }
+}
+
+/* Block spacing and inline code in the docs, from shadcn's typography (https://ui.shadcn.com/docs/typography). */
+@layer components {
+  [data-slot='prose'] {
+    :is(h1, h2, h3, h4, h5, h6, p, ul, ol, table, dl, blockquote, pre) {
+      margin-bottom: --spacing(6);
+
+      &:last-child {
+        margin-bottom: 0;
+      }
+    }
+
+    code:not(pre code) {
+      @apply relative rounded bg-muted px-[0.3rem] py-[0.2rem] font-mono text-sm font-semibold;
+    }
+  }
 }

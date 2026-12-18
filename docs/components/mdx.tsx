@@ -1,20 +1,22 @@
 'use client';
 
 import {Children, createContext, Fragment, isValidElement, use} from 'react';
-import styled from '@emotion/styled';
-import {Alert, type AlertProps} from '@sentry/scraps/alert';
-import {CodeBlock} from '@sentry/scraps/codeBlock';
-import {Container, Stack} from '@sentry/scraps/layout';
-import {ExternalLink, Link} from '@sentry/scraps/link';
-import {Table as ScrapsTable} from '@sentry/scraps/table';
-import {Heading, Text} from '@sentry/scraps/text';
+import {
+  IconAlertOctagon,
+  IconAlertTriangle,
+  IconArrowRight,
+  IconBulb,
+  IconInfoCircle,
+} from '@tabler/icons-react';
+
+import {Alert, AlertDescription} from '@/components/ui/alert';
+import {Card, CardContent, CardDescription, CardHeader, CardTitle} from '@/components/ui/card';
+import {CodeBlock} from '@/components/ui/code-block';
+import {ExternalLink, Link} from '@/components/ui/link';
+import {cn} from '@/lib/utils';
 
 import {useLanguage} from './languageContext';
 import {getLanguage, type Language, languageForFence} from './languages';
-
-type HeadingLevel = 'h1' | 'h2' | 'h3' | 'h4';
-
-const HEADING_SIZES = {h1: '3xl', h2: '2xl', h3: 'xl', h4: 'lg'} as const;
 
 function textOf(node: React.ReactNode): string {
   if (typeof node === 'string' || typeof node === 'number') {
@@ -37,57 +39,39 @@ function slugify(text: string): string {
     .replace(/\s+/g, '-');
 }
 
-function makeHeading(as: HeadingLevel) {
+export function H1({children}: {children?: React.ReactNode}) {
+  return (
+    <h1 className="scroll-m-20 text-4xl font-extrabold tracking-tight text-balance">{children}</h1>
+  );
+}
+
+// Gives section headings an id, so shared links can jump to them. Styles from
+// shadcn's typography (https://ui.shadcn.com/docs/typography).
+function makeHeading(Tag: 'h2' | 'h3' | 'h4', className: string) {
   return function MdxHeading({children}: {children?: React.ReactNode}) {
     const id = slugify(textOf(children));
     return (
-      <AnchoredHeading as={as} id={id} size={HEADING_SIZES[as]}>
-        {as === 'h1' ? children : <a href={`#${id}`}>{children}</a>}
-      </AnchoredHeading>
+      <Tag id={id} className={cn('group scroll-m-20 font-semibold tracking-tight', className)}>
+        {children}
+        <a
+          href={`#${id}`}
+          aria-label="Link to this section"
+          className="ml-2 text-muted-foreground no-underline opacity-0 transition-opacity group-hover:opacity-100 after:content-['#'] focus-visible:opacity-100"
+        />
+      </Tag>
     );
   };
 }
 
-export const H1 = makeHeading('h1');
-export const H2 = makeHeading('h2');
-export const H3 = makeHeading('h3');
-export const H4 = makeHeading('h4');
-
-const AnchoredHeading = styled(Heading)`
-  scroll-margin-top: 72px;
-
-  &:is(h2) {
-    margin-top: 48px;
-  }
-
-  &:is(h3) {
-    margin-top: ${p => p.theme.space['3xl']};
-  }
-
-  a {
-    color: inherit;
-    text-decoration: none;
-  }
-
-  a:hover::after {
-    content: ' #';
-    color: ${p => p.theme.tokens.content.secondary};
-  }
-`;
-
-export function Paragraph({children}: {children?: React.ReactNode}) {
-  return (
-    <Text as="p" size="lg" density="comfortable">
-      {children}
-    </Text>
-  );
-}
+export const H2 = makeHeading('h2', 'mt-10 border-b pb-2 text-3xl first:mt-0');
+export const H3 = makeHeading('h3', 'mt-8 text-2xl');
+export const H4 = makeHeading('h4', 'mt-6 text-xl');
 
 export function Anchor({href = '', children}: React.AnchorHTMLAttributes<HTMLAnchorElement>) {
   if (/^https?:\/\//.test(href)) {
     return <ExternalLink href={href}>{children}</ExternalLink>;
   }
-  return <Link to={href}>{children}</Link>;
+  return <Link href={href}>{children}</Link>;
 }
 
 // Set by <CodeFile> for the fenced code block inside it.
@@ -97,7 +81,7 @@ const REPO_URL = 'https://github.com/getsentry/eac/blob/main';
 
 /**
  * MDX renders fenced code as <pre><code className="language-x">...</code></pre>.
- * Pull the language and source out of that and hand them to Scraps' CodeBlock.
+ * Pull the language and source out of that and hand them to CodeBlock.
  */
 export function Pre({children}: {children?: React.ReactNode}) {
   const {filename, source: sourcePath} = use(CodeFileContext);
@@ -106,37 +90,19 @@ export function Pre({children}: {children?: React.ReactNode}) {
     return <pre>{children}</pre>;
   }
   const language = code.props.className?.replace(/^language-/, '');
+  // Fences end with a newline, which would otherwise render as an empty last line.
   const source = textOf(code.props.children).replace(/\n$/, '');
   return (
-    <BlockSpacing>
-      <CodeBlock
-        filename={filename}
-        icon={
-          sourcePath ? (
-            <SourceLink>
-              <ExternalLink href={`${REPO_URL}/${sourcePath}`}>View on GitHub</ExternalLink>
-            </SourceLink>
-          ) : undefined
-        }
-        language={language === 'text' ? undefined : language}
-      >
-        {source}
-      </CodeBlock>
-    </BlockSpacing>
+    <CodeBlock
+      filename={filename}
+      sourceUrl={sourcePath ? `${REPO_URL}/${sourcePath}` : undefined}
+      language={language === 'text' ? undefined : language}
+      className="mb-6 last:mb-0"
+    >
+      {source}
+    </CodeBlock>
   );
 }
-
-// CodeBlock puts its icon before the filename. Move it to the right, by the
-// copy button.
-const SourceLink = styled('span')`
-  order: 1;
-  margin-left: auto;
-  font-size: ${p => p.theme.font.size.sm};
-`;
-
-const BlockSpacing = styled('div')`
-  margin-bottom: ${p => p.theme.space['2xl']};
-`;
 
 /**
  * Wrap a fenced code block to show a filename above it, and with `source`, a
@@ -237,50 +203,37 @@ export function LanguageCode({children}: {children: React.ReactNode}) {
   const fallbackLanguage = sampleLanguage(fallback);
   return (
     <Fragment>
-      <MissingSample>
-        <Text size="sm" variant="muted">
-          {`There's no ${language.label} example for this yet`}
-          {fallbackLanguage ? `, so here's the ${fallbackLanguage.label} one.` : '.'}
-        </Text>
-      </MissingSample>
+      <p className="mb-3 text-sm text-muted-foreground">
+        {`There's no ${language.label} example for this yet`}
+        {fallbackLanguage ? `, so here's the ${fallbackLanguage.label} one.` : '.'}
+      </p>
       <ForceShowContext value>{fallback}</ForceShowContext>
     </Fragment>
   );
 }
 
-const MissingSample = styled('div')`
-  margin-bottom: ${p => p.theme.space.md};
-`;
-
-const CALLOUT_VARIANTS = {
-  note: 'info',
-  tip: 'success',
-  warning: 'warning',
-  danger: 'danger',
-} as const satisfies Record<string, AlertProps['variant']>;
+const CALLOUTS = {
+  note: {icon: IconInfoCircle, variant: 'default'},
+  tip: {icon: IconBulb, variant: 'default'},
+  warning: {icon: IconAlertTriangle, variant: 'default'},
+  danger: {icon: IconAlertOctagon, variant: 'destructive'},
+} as const;
 
 export function Callout({
   children,
   type = 'note',
 }: {
   children: React.ReactNode;
-  type?: keyof typeof CALLOUT_VARIANTS;
+  type?: keyof typeof CALLOUTS;
 }) {
+  const {icon: Icon, variant} = CALLOUTS[type];
   return (
-    <CalloutWrapper>
-      <Alert variant={CALLOUT_VARIANTS[type]}>{children}</Alert>
-    </CalloutWrapper>
+    <Alert variant={variant} className="mb-6 last:mb-0">
+      <Icon />
+      <AlertDescription>{children}</AlertDescription>
+    </Alert>
   );
 }
-
-const CalloutWrapper = styled('div')`
-  margin-bottom: ${p => p.theme.space['2xl']};
-
-  p {
-    margin: 0;
-    font-size: inherit;
-  }
-`;
 
 /** Render `backticks` in a plain string as inline code. */
 function withInlineCode(text: string): React.ReactNode {
@@ -303,60 +256,39 @@ export function Table({
   widths?: Array<number | string>;
 }) {
   return (
-    <Container border="primary" radius="md" overflow="hidden" marginBottom="2xl">
-      <ScrapsTable
-        columns={columns.map((key, index) => ({
-          key,
-          resizable: false,
-          width: widths?.[index] ?? 'auto',
-        }))}
-      >
-        <ScrapsTable.Head>
-          <HeadRow divider>
-            {columns.map(column => (
-              <HeadCell key={column}>
-                <Text size="sm" variant="muted" bold>
-                  {column}
-                </Text>
-              </HeadCell>
+    <div className="mb-6 w-full overflow-x-auto last:mb-0">
+      <table className="w-full text-sm">
+        {widths && (
+          <colgroup>
+            {columns.map((column, index) => (
+              <col key={column} style={{width: widths[index]}} />
             ))}
-          </HeadRow>
-        </ScrapsTable.Head>
-        <ScrapsTable.Body>
+          </colgroup>
+        )}
+        <thead>
+          <tr className="m-0 border-t p-0">
+            {columns.map(column => (
+              <th key={column} className="border px-4 py-2 text-left font-bold">
+                {column}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
           {rows.map((row, rowIndex) => (
-            <ScrapsTable.Row key={rowIndex} divider>
+            <tr key={rowIndex} className="m-0 border-t p-0 even:bg-muted">
               {row.map((cell, cellIndex) => (
-                <Cell key={cellIndex}>
-                  <Text size="md" density="comfortable">
-                    {withInlineCode(cell)}
-                  </Text>
-                </Cell>
+                <td key={cellIndex} className="border px-4 py-2 text-left align-top">
+                  {withInlineCode(cell)}
+                </td>
               ))}
-            </ScrapsTable.Row>
+            </tr>
           ))}
-        </ScrapsTable.Body>
-      </ScrapsTable>
-    </Container>
+        </tbody>
+      </table>
+    </div>
   );
 }
-
-const HeadRow = styled(ScrapsTable.Row)`
-  background: ${p => p.theme.tokens.background.secondary};
-  text-align: left;
-`;
-
-const HeadCell = styled(ScrapsTable.HeadCell)`
-  padding: ${p => `${p.theme.space.md} ${p.theme.space.lg}`};
-`;
-
-const Cell = styled(ScrapsTable.Cell)`
-  padding: ${p => `${p.theme.space.md} ${p.theme.space.lg}`};
-  border-top: 1px solid ${p => p.theme.tokens.border.secondary};
-
-  tr:first-of-type > & {
-    border-top: none;
-  }
-`;
 
 /**
  * The phases of a run, left to right, with what each one writes.
@@ -367,69 +299,41 @@ export function PhaseFlow({
   phases: Array<{command: string; description: string; title: string; writes: string}>;
 }) {
   return (
-    <FlowGrid steps={phases.length}>
+    <div
+      // Cards share the width equally, with a narrow column for each arrow.
+      className="mb-6 grid grid-cols-1 gap-3 last:mb-0 sm:grid-cols-(--flow-columns)"
+      style={
+        {
+          '--flow-columns': phases.map(() => 'minmax(0, 1fr)').join(' auto '),
+        } as React.CSSProperties
+      }
+    >
       {phases.map((phase, index) => (
         <Fragment key={phase.title}>
           {index > 0 && (
-            <FlowArrow aria-hidden>
-              <Text variant="muted" size="lg">
-                →
-              </Text>
-            </FlowArrow>
+            <div aria-hidden className="flex items-center justify-center text-muted-foreground">
+              <IconArrowRight className="size-4 rotate-90 sm:rotate-0" />
+            </div>
           )}
-          <Container background="secondary" border="primary" radius="md" padding="lg">
-            <Stack gap="md">
-              <Text bold size="lg">
-                {phase.title}
-              </Text>
-              <Text monospace size="sm" variant="accent">
+          <Card size="sm">
+            <CardHeader>
+              <CardTitle>{phase.title}</CardTitle>
+              <CardDescription className="font-mono text-xs text-link">
                 {phase.command}
-              </Text>
-              <Text size="sm" variant="muted" density="comfortable">
-                {phase.description}
-              </Text>
-            </Stack>
-          </Container>
+              </CardDescription>
+            </CardHeader>
+            <CardContent className="text-muted-foreground">{phase.description}</CardContent>
+          </Card>
         </Fragment>
       ))}
-    </FlowGrid>
+    </div>
   );
 }
 
-// Cards share the width equally, with a narrow column for each arrow.
-const FlowGrid = styled('div')<{steps: number}>`
-  display: grid;
-  grid-template-columns: ${p => Array.from({length: p.steps}, () => '1fr').join(' auto ')};
-  gap: ${p => p.theme.space.md};
-  margin-bottom: ${p => p.theme.space['2xl']};
+export function List(props: React.ComponentProps<'ul'>) {
+  return <ul className="ml-6 list-disc [&>li]:mt-2 [&>li>p]:m-0" {...props} />;
+}
 
-  @media (max-width: ${p => p.theme.breakpoints.sm}) {
-    grid-template-columns: 1fr;
-  }
-`;
-
-const FlowArrow = styled('div')`
-  display: flex;
-  align-items: center;
-  justify-content: center;
-
-  @media (max-width: ${p => p.theme.breakpoints.sm}) {
-    transform: rotate(90deg);
-  }
-`;
-
-export const List = styled('ul')`
-  padding-left: ${p => p.theme.space['2xl']};
-  font-size: ${p => p.theme.font.size.lg};
-  line-height: 1.6;
-
-  li + li {
-    margin-top: ${p => p.theme.space.sm};
-  }
-
-  li > p {
-    margin: 0;
-  }
-`;
-
-export const OrderedList = List.withComponent('ol');
+export function OrderedList(props: React.ComponentProps<'ol'>) {
+  return <ol className="ml-6 list-decimal [&>li]:mt-2 [&>li>p]:m-0" {...props} />;
+}

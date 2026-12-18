@@ -6,7 +6,6 @@ import {Providers} from '@/components/providers';
 import {LANGUAGE_COOKIE} from '@/components/languages';
 import {modeFromCookie, THEME_COOKIE} from '@/components/themeMode';
 
-import '@sentry/scraps/fonts.css';
 import './globals.css';
 
 export const metadata: Metadata = {
@@ -18,10 +17,15 @@ export default async function RootLayout({children}: {children: React.ReactNode}
   const cookieStore = await cookies();
   const themeCookie = cookieStore.get(THEME_COOKIE)?.value;
   const languageCookie = cookieStore.get(LANGUAGE_COOKIE)?.value;
+  const mode = modeFromCookie(themeCookie);
   return (
+    // Scraps colors follow `data-color-scheme`; shadcn/ui's `dark:` variants follow the class.
+    // ThemeModeProvider keeps both in step when the mode changes.
     <html
       lang="en"
-      style={{colorScheme: modeFromCookie(themeCookie)}}
+      className={mode === 'dark' ? 'dark' : undefined}
+      data-color-scheme={mode}
+      style={{colorScheme: mode}}
     >
       <body>
         <Providers themeCookie={themeCookie} languageCookie={languageCookie}>

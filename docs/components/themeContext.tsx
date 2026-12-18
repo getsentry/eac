@@ -1,28 +1,8 @@
 'use client';
 
 import {createContext, use, useCallback, useEffect, useState} from 'react';
-import {Global, ThemeProvider} from '@emotion/react';
-import {darkTheme, lightTheme} from '@sentry/scraps/theme';
 
 import {isExplicitChoice, modeFromCookie, THEME_COOKIE, type ThemeMode} from './themeMode';
-
-// 'Mono Box Drawing' (app/globals.css) supplies the box-drawing glyphs Roboto
-// Mono lacks, at the same width, so diagrams line up. The theme types each
-// family as a string literal, hence the cast.
-function withBoxDrawing(theme: typeof lightTheme): typeof lightTheme {
-  return {
-    ...theme,
-    font: {
-      ...theme.font,
-      family: {...theme.font.family, mono: `'Mono Box Drawing', ${theme.font.family.mono}`},
-    },
-  } as unknown as typeof lightTheme;
-}
-
-export const THEMES = {
-  light: withBoxDrawing(lightTheme),
-  dark: withBoxDrawing(darkTheme as unknown as typeof lightTheme),
-};
 
 const ThemeModeContext = createContext<{mode: ThemeMode; toggle: () => void}>({
   mode: 'light',
@@ -70,23 +50,13 @@ export function ThemeModeProvider({
     saveCookie(next);
   }, [mode]);
 
-  const theme = THEMES[mode];
+  // The layout renders the cookie's mode; keep <html> in step as it changes.
+  useEffect(() => {
+    const root = document.documentElement;
+    root.dataset.colorScheme = mode;
+    root.classList.toggle('dark', mode === 'dark');
+    root.style.colorScheme = mode;
+  }, [mode]);
 
-  return (
-    <ThemeModeContext value={{mode, toggle}}>
-      <ThemeProvider theme={theme}>
-        <Global
-          styles={{
-            html: {
-              colorScheme: mode,
-              background: theme.tokens.background.primary,
-            },
-            body: {fontFamily: theme.font.family.sans},
-            'pre, code, kbd': {fontFamily: theme.font.family.mono},
-          }}
-        />
-        {children}
-      </ThemeProvider>
-    </ThemeModeContext>
-  );
+  return <ThemeModeContext value={{mode, toggle}}>{children}</ThemeModeContext>;
 }

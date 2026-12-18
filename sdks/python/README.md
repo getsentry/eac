@@ -200,7 +200,10 @@ like the ones Sentry records:
 - Spans sent to a tracing service may take a moment to arrive, so a runner
   that fetches them should retry until they do. Raise if there's no trace,
   which errors the case.
-- eac checks each span has a `span_id` and `name` and says where one doesn't.
+- eac checks each span has a `span_id` and `name`, and that GenAI attributes
+  like `gen_ai.tool.name` and `gen_ai.usage.input_tokens` have the types the
+  [registry](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/registry/README.md#attributes)
+  gives them, and says where one doesn't. Token counts may be numeric strings.
   It keeps fields of your own.
 - It's saved with the run's output, so judging again reads it from there.
 - The case's `llm_metrics` come from its model call spans, those whose

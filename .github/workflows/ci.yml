@@ -58,9 +58,12 @@ jobs:
       - name: Update Rust
         run: rustup update stable --no-self-update && rustup default stable
 
+      # The script runs on the image's python3, and datamodel-code-generator,
+      # which writes the Python SDK's types, through uvx.
+      - uses: astral-sh/setup-uv@68559e99cc807c1eb7e9238fd43a15bba460eec2 # v10.3.3
+
       # Other repos read schemas/, and the SDKs' types come from the protocol's
       # schema, so both must match the Rust types.
-      # No Python setup: the script needs only the image's python3.
       - name: Check generated files
         run: make generate-check
 

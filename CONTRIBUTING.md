@@ -30,14 +30,10 @@ Releases run through [Craft](https://craft.sentry.dev), configured in
    branch and a release issue in
    [`getsentry/publish`](https://github.com/getsentry/publish).
 3. Review the changelog on the release branch and wait for CI to pass.
-4. Check the issue's targets. A checked target is skipped, so leave `github`,
-   `pypi` and `sentry-pypi` unchecked.
+4. Check the issue's targets. A checked target is skipped, so leave `github`
+   and `pypi` unchecked.
 5. Ask someone else to add the `accepted` label to the issue. Craft then
    publishes everything and merges the branch back into `main`.
-
-The `sentry-pypi` target doesn't upload anything itself. It adds the version to
-`packages.ini` in [`getsentry/pypi`](https://github.com/getsentry/pypi), whose
-CI fetches it from public PyPI. So it only works once `pypi` has published.
 
 ### Testing locally
 
@@ -64,13 +60,4 @@ Install a release's CLI and SDK, here `0.0.2`:
 ```sh
 EAC_VERSION=0.0.2 bash docs/public/install    # the installer at eac.sentry.dev/install
 uv add eac-sdk==0.0.2                         # in your project
-```
-
-To install the SDK from Sentry's internal index instead, add it to the
-project's `pyproject.toml`. It lists a version once `getsentry/pypi`'s CI has
-built it:
-
-```toml
-[[tool.uv.index]]
-url = "https://pypi.devinfra.sentry.io/simple"
 ```

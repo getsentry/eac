@@ -1,15 +1,13 @@
 'use client';
 
 import {useState} from 'react';
-import styled from '@emotion/styled';
-import {IconArrow} from '@sentry/icons/arrow';
-import {IconGithub} from '@sentry/icons/github';
-import {LinkButton} from '@sentry/scraps/button';
-import {InlineCode} from '@sentry/scraps/code';
-import {CodeBlock} from '@sentry/scraps/codeBlock';
-import {Flex, Stack} from '@sentry/scraps/layout';
-import {SegmentedControl} from '@sentry/scraps/segmentedControl';
-import {Heading, Text} from '@sentry/scraps/text';
+import NextLink from 'next/link';
+import {IconArrowRight, IconBrandGithub} from '@tabler/icons-react';
+
+import {Button} from '@/components/ui/button';
+import {Card, CardContent, CardDescription, CardHeader, CardTitle} from '@/components/ui/card';
+import {CodeBlock} from '@/components/ui/code-block';
+import {Tabs, TabsList, TabsTrigger} from '@/components/ui/tabs';
 
 import {LanguageSelect, useLanguage} from './languageContext';
 import type {LanguageId} from './languages';
@@ -18,6 +16,14 @@ import {Terminal} from './terminal';
 const REPO_URL = 'https://github.com/getsentry/eac';
 
 const INSTALL_CLI = 'curl -fsSL https://eac.sentry.dev/install | bash';
+
+function InlineCode({children}: {children: React.ReactNode}) {
+  return (
+    <code className="relative rounded bg-muted px-[0.3rem] py-[0.2rem] font-mono text-sm font-semibold">
+      {children}
+    </code>
+  );
+}
 
 // eac's colors (core/src/report/mod.rs), for the outputs below.
 const [B, D, R, G, Y, X] = ['1', '2', '31', '32', '33', '0'].map(c => `\x1b[${c}m`);
@@ -30,18 +36,17 @@ const EXAMPLES = {
       description: (
         <>
           Add a <InlineCode>dataset.yml</InlineCode> anywhere in your repo, with an{' '}
-          <InlineCode>offline</InlineCode> section: the runner that calls your system, and
-          the cases to run it on.
+          <InlineCode>offline</InlineCode> section: the runner that calls your system, and the cases
+          to run it on.
         </>
       ),
     },
     run: {
-      description:
-        'eac seeds fixtures, runs each case, judges the output and prints the results.',
+      description: 'eac seeds fixtures, runs each case, judges the output and prints the results.',
       result: (
         <>
-          It prints the run at the top of this page: <InlineCode>greeting</InlineCode>{' '}
-          passes, <InlineCode>goodbye</InlineCode> fails.
+          It prints the run at the top of this page: <InlineCode>greeting</InlineCode> passes,{' '}
+          <InlineCode>goodbye</InlineCode> fails.
         </>
       ),
     },
@@ -77,15 +82,14 @@ ${B}RESULTS${X}
   ${B}2 cases${X}  ${G}1 passed${X}  ${R}1 failed${X}  ${Y}0 errored${X}`,
   },
   online: {
-    summary:
-      'Online evals judge what your AI system already did in production. Nothing is re-run.',
+    summary: 'Online evals judge what your AI system already did in production. Nothing is re-run.',
     write: {
       title: 'Collect production runs',
       description: (
         <>
           Add a <InlineCode>dataset.yml</InlineCode> with an <InlineCode>online</InlineCode>{' '}
-          section: the runner that collects what your system did in production, and the
-          judges that score it.
+          section: the runner that collects what your system did in production, and the judges that
+          score it.
         </>
       ),
     },
@@ -94,8 +98,8 @@ ${B}RESULTS${X}
         'eac collects the last day of production runs, judges each one and prints the average scores. Online runs never fail.',
       result: (
         <>
-          It prints the run at the top of this page: <InlineCode>greets_judge</InlineCode>{' '}
-          averages 0.667, as one of the three conversations doesn&apos;t greet.
+          It prints the run at the top of this page: <InlineCode>greets_judge</InlineCode> averages
+          0.667, as one of the three conversations doesn&apos;t greet.
         </>
       ),
     },
@@ -274,59 +278,58 @@ export function Landing() {
   const sdk = SDKS[language.id];
 
   return (
-    <Wrapper>
-      <Hero>
-        <HeroCopy>
-          <HeroTitle as="h1" size="4xl">
+    <main className="mx-auto w-full max-w-[82.5rem] px-4 pb-16 sm:px-6 sm:pb-24">
+      <section className="grid grid-cols-1 items-center gap-10 pt-14 pb-6 lg:grid-cols-[minmax(0,5fr)_minmax(0,7fr)] lg:gap-14 lg:pt-18">
+        <div className="flex flex-col gap-6 text-center lg:text-left">
+          <h1 className="text-4xl font-extrabold tracking-tight text-balance lg:text-5xl">
             Evals-as-Code (eac)
-          </HeroTitle>
-          <Stack gap="md">
-            <Text as="p" size="xl">
+          </h1>
+          <div className="flex flex-col gap-3">
+            <p className="text-xl">
               eac is a command line tool & SDKs to write evals for AI systems.
-            </Text>
-            <Text as="p" size="lg" variant="muted">
-              It handles fixtures, running and judging your AI system, all configurable through code.
-            </Text>
-          </Stack>
-          <HeroRow>
-            <LinkButton
-              to="/introduction"
-              variant="primary"
-              icon={<IconArrow direction="right" />}
+            </p>
+            <p className="text-lg text-muted-foreground">
+              It handles fixtures, running and judging your AI system, all configurable through
+              code.
+            </p>
+          </div>
+          <div className="flex flex-wrap justify-center gap-3 lg:justify-start">
+            <DocsButton />
+            <Button
+              variant="outline"
+              size="lg"
+              nativeButton={false}
+              render={<a href={REPO_URL} target="_blank" rel="noreferrer noopener" />}
             >
-              Read the docs
-            </LinkButton>
-            <LinkButton href={REPO_URL} external icon={<IconGithub />}>
+              <IconBrandGithub data-icon="inline-start" />
               GitHub
-            </LinkButton>
-          </HeroRow>
-        </HeroCopy>
-        <Stack gap="md" minWidth="0">
-          <HeroRow>
+            </Button>
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-col gap-3">
+          <div className="flex justify-center lg:justify-start">
             <ModeToggle mode={mode} onChange={setMode} />
-          </HeroRow>
+          </div>
           {/* Keyed, so switching plays the new run from the start. */}
           <Terminal key={mode} command={example.command} output={example.output} />
-        </Stack>
-      </Hero>
+        </div>
+      </section>
 
-      <Section aria-labelledby="get-started">
-        <Stack gap="md">
-          <Flex gap="md" wrap="wrap" align="center" justify="between">
-            <Heading as="h2" size="2xl" id="get-started">
+      <section aria-labelledby="get-started" className="py-12">
+        <div className="flex flex-col gap-3">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <h2 id="get-started" className="text-3xl font-semibold tracking-tight">
               Get started
-            </Heading>
-            <Flex gap="md" wrap="wrap" align="center">
+            </h2>
+            <div className="flex flex-wrap items-center gap-3">
               <LanguageSelect />
               <ModeToggle mode={mode} onChange={setMode} />
-            </Flex>
-          </Flex>
-          <Text as="p" variant="muted" size="md" density="comfortable">
-            {example.summary}
-          </Text>
-        </Stack>
+            </div>
+          </div>
+          <p className="leading-7 text-muted-foreground">{example.summary}</p>
+        </div>
 
-        <Steps>
+        <ol className="mt-10 flex flex-col gap-10">
           <Step number={1} title="Install the CLI" description="On macOS or Linux.">
             <CodeBlock language="bash">{INSTALL_CLI}</CodeBlock>
           </Step>
@@ -338,53 +341,54 @@ export function Landing() {
             <CodeBlock language="bash">{sdk.install}</CodeBlock>
           </Step>
           <Step number={3} title={example.write.title} description={example.write.description}>
-            <Stack gap="md">
-              <CodeBlock filename="evals/chat/dataset.yml" language="yaml">
-                {sdk[mode].datasetYml}
-              </CodeBlock>
-              <CodeBlock filename={`evals/chat/${sdk.file}`} language={language.fences[0]}>
-                {sdk[mode].code}
-              </CodeBlock>
-            </Stack>
+            <CodeBlock filename="evals/chat/dataset.yml" language="yaml">
+              {sdk[mode].datasetYml}
+            </CodeBlock>
+            <CodeBlock filename={`evals/chat/${sdk.file}`} language={language.fences[0]}>
+              {sdk[mode].code}
+            </CodeBlock>
           </Step>
           <Step number={4} title="Run it" description={example.run.description}>
             <CodeBlock language="bash">{example.command}</CodeBlock>
-            <Text variant="muted" size="md" density="comfortable">
-              {example.run.result}
-            </Text>
+            <p className="leading-7 text-muted-foreground">{example.run.result}</p>
           </Step>
-        </Steps>
-      </Section>
+        </ol>
+      </section>
 
-      <Section>
-        <CtaBand>
-          <Stack gap="lg" align="center">
-            <Heading as="h2" size="xl">
-              Learn more
-            </Heading>
-            <Text variant="muted" size="md" align="center">
+      <section className="py-12">
+        <Card className="items-center py-10 text-center">
+          <CardHeader className="w-full">
+            <CardTitle className="text-2xl font-semibold tracking-tight">Learn more</CardTitle>
+            <CardDescription className="text-base">
               Judges, seeds, online evals and the full CLI reference.
-            </Text>
-            <LinkButton
-              to="/introduction"
-              variant="primary"
-              icon={<IconArrow direction="right" />}
-            >
-              Read the docs
-            </LinkButton>
-          </Stack>
-        </CtaBand>
-      </Section>
-    </Wrapper>
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <DocsButton />
+          </CardContent>
+        </Card>
+      </section>
+    </main>
+  );
+}
+
+function DocsButton() {
+  return (
+    <Button size="lg" nativeButton={false} render={<NextLink href="/introduction" />}>
+      Read the docs
+      <IconArrowRight data-icon="inline-end" />
+    </Button>
   );
 }
 
 function ModeToggle({mode, onChange}: {mode: Mode; onChange: (mode: Mode) => void}) {
   return (
-    <SegmentedControl value={mode} onChange={onChange} size="sm">
-      <SegmentedControl.Item key="offline">Offline evals</SegmentedControl.Item>
-      <SegmentedControl.Item key="online">Online evals</SegmentedControl.Item>
-    </SegmentedControl>
+    <Tabs value={mode} onValueChange={value => onChange(value as Mode)}>
+      <TabsList>
+        <TabsTrigger value="offline">Offline evals</TabsTrigger>
+        <TabsTrigger value="online">Online evals</TabsTrigger>
+      </TabsList>
+    </Tabs>
   );
 }
 
@@ -400,124 +404,20 @@ function Step({
   description?: React.ReactNode;
 }) {
   return (
-    <StepRow>
-      <StepNumber aria-hidden>{number}</StepNumber>
-      <Stack gap="md" flexGrow={1} minWidth="0">
-        <Stack gap="xs">
-          <Heading as="h3" size="lg">
-            {title}
-          </Heading>
-          {description && (
-            <Text variant="muted" size="md" density="comfortable">
-              {description}
-            </Text>
-          )}
-        </Stack>
+    <li className="flex items-start gap-5">
+      <div
+        aria-hidden
+        className="flex size-8 shrink-0 items-center justify-center rounded-full border bg-muted text-sm font-medium"
+      >
+        {number}
+      </div>
+      <div className="flex min-w-0 flex-1 flex-col gap-3">
+        <div className="flex flex-col gap-1">
+          <h3 className="text-xl font-semibold tracking-tight">{title}</h3>
+          {description && <p className="leading-7 text-muted-foreground">{description}</p>}
+        </div>
         {children}
-      </Stack>
-    </StepRow>
+      </div>
+    </li>
   );
 }
-
-const Wrapper = styled('main')`
-  max-width: 1320px;
-  margin: 0 auto;
-  padding: 0 ${p => p.theme.space['2xl']} 96px;
-
-  a[role='button'] {
-    text-decoration: none;
-  }
-
-  @media (max-width: ${p => p.theme.breakpoints.sm}) {
-    padding: 0 ${p => p.theme.space.xl} 64px;
-  }
-`;
-
-const Hero = styled('section')`
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 7fr);
-  gap: 56px;
-  align-items: center;
-  padding: 72px 0 24px;
-
-  p {
-    margin: 0;
-  }
-
-  @media (max-width: ${p => p.theme.breakpoints.md}) {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 40px;
-    padding: 56px 0 24px;
-  }
-`;
-
-const HeroCopy = styled('div')`
-  display: flex;
-  flex-direction: column;
-  gap: ${p => p.theme.space.xl};
-
-  @media (max-width: ${p => p.theme.breakpoints.md}) {
-    text-align: center;
-  }
-`;
-
-const HeroRow = styled('div')`
-  display: flex;
-  flex-wrap: wrap;
-  gap: ${p => p.theme.space.md};
-
-  @media (max-width: ${p => p.theme.breakpoints.md}) {
-    justify-content: center;
-  }
-`;
-
-const HeroTitle = styled(Heading)`
-  font-size: clamp(2.5rem, 5vw, 3.5rem);
-  line-height: 1.1;
-  letter-spacing: -0.02em;
-`;
-
-const Section = styled('section')`
-  padding: 48px 0;
-`;
-
-const Steps = styled('ol')`
-  display: flex;
-  flex-direction: column;
-  gap: ${p => p.theme.space['3xl']};
-  margin: ${p => p.theme.space['3xl']} 0 0;
-  padding: 0;
-  list-style: none;
-`;
-
-// Don't stretch the content to the row's height: a stretched (definite) height
-// makes CodeBlock's \`height: 100%\` panels overflow under their filename header.
-const StepRow = styled('li')`
-  display: flex;
-  align-items: flex-start;
-  gap: ${p => p.theme.space.xl};
-`;
-
-const StepNumber = styled('div')`
-  display: flex;
-  flex-shrink: 0;
-  align-items: center;
-  justify-content: center;
-  width: 32px;
-  height: 32px;
-  border-radius: 50%;
-  background: ${p => p.theme.tokens.background.transparent.accent.muted};
-  color: ${p => p.theme.tokens.content.accent};
-  font-weight: ${p => p.theme.font.weight.sans.medium};
-`;
-
-const CtaBand = styled('div')`
-  padding: 40px ${p => p.theme.space['2xl']};
-  border: 1px solid ${p => p.theme.tokens.border.primary};
-  border-radius: ${p => p.theme.radius.lg};
-  background: ${p => p.theme.tokens.background.secondary};
-
-  p {
-    margin: 0;
-  }
-`;

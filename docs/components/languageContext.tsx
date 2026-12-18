@@ -1,11 +1,23 @@
 'use client';
 
 import {createContext, use, useCallback, useState} from 'react';
-import styled from '@emotion/styled';
-import {CompactSelect} from '@sentry/scraps/compactSelect';
-import {OverlayTrigger} from '@sentry/scraps/overlayTrigger';
 
-import {DEFAULT_LANGUAGE, getLanguage, type Language, LANGUAGE_COOKIE, LANGUAGES} from './languages';
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from '@/components/ui/select';
+import {cn} from '@/lib/utils';
+
+import {
+  DEFAULT_LANGUAGE,
+  getLanguage,
+  type Language,
+  LANGUAGE_COOKIE,
+  LANGUAGES,
+} from './languages';
 
 const LanguageContext = createContext<{
   language: Language;
@@ -40,47 +52,32 @@ export function LanguageProvider({
   return <LanguageContext value={{language, setLanguage}}>{children}</LanguageContext>;
 }
 
-/** Picks the site's language. `fullWidth` fills the sidebar. */
-export function LanguageSelect({fullWidth = false}: {fullWidth?: boolean}) {
+const LANGUAGE_ITEMS = LANGUAGES.map(({id, label}) => ({value: id, label}));
+
+/** Picks the site's language. */
+export function LanguageSelect({className}: {className?: string}) {
   const {language, setLanguage} = useLanguage();
-  const Select = fullWidth ? FullWidthSelect : CompactSelect;
-  const Trigger = fullWidth ? FullWidthTrigger : OverlayTrigger.Button;
   return (
     <Select
-      size="sm"
-      aria-label="Language"
-      // The sidebar scrolls, which would clip an absolutely positioned menu and
-      // squeeze it sideways to fit, so position it against the whole page.
-      strategy="fixed"
-      preventOverflowOptions={{
-        boundary: typeof document === 'undefined' ? undefined : document.body,
-      }}
+      items={LANGUAGE_ITEMS}
       value={language.id}
-      options={LANGUAGES.map(({id, label}) => ({value: id, label}))}
-      onChange={option => {
-        const next = getLanguage(option.value);
+      onValueChange={id => {
+        const next = getLanguage(id);
         if (next) {
           setLanguage(next);
         }
       }}
-      trigger={triggerProps => (
-        <Trigger {...triggerProps} size="sm">
-          {language.label}
-        </Trigger>
-      )}
-    />
+    >
+      <SelectTrigger size="sm" aria-label="Language" className={cn('min-w-32', className)}>
+        <SelectValue />
+      </SelectTrigger>
+      <SelectContent>
+        {LANGUAGE_ITEMS.map(item => (
+          <SelectItem key={item.value} value={item.value}>
+            {item.label}
+          </SelectItem>
+        ))}
+      </SelectContent>
+    </Select>
   );
 }
-
-// Fill the sidebar's width, with the chevron at the far edge.
-const FullWidthSelect = styled(CompactSelect)`
-  width: 100%;
-` as typeof CompactSelect;
-
-const FullWidthTrigger = styled(OverlayTrigger.Button)`
-  width: 100%;
-
-  > span {
-    justify-content: space-between;
-  }
-`;

@@ -10,8 +10,8 @@ pub fn schema_settings() -> SchemaSettings {
 }
 
 /// Drops Rust number formats like "double" and the `minimum: 0` of unsigned
-/// ints, defaults, `additionalProperties: true`, which is the default anyway,
-/// and anything beside a `const`. Rejoins descriptions, which keep the doc
+/// ints, defaults, `additionalProperties: true` on a map, which is the default
+/// anyway, and anything beside a `const`. Rejoins descriptions, which keep the doc
 /// comments' line breaks, into one line per paragraph.
 fn tidy(schema: &mut Schema) {
     let Some(obj) = schema.as_object_mut() else {
@@ -27,7 +27,9 @@ fn tidy(schema: &mut Schema) {
     if obj.get("format").and_then(Value::as_str).is_some_and(|f| f != "date-time") {
         obj.remove("format");
     }
-    if obj.get("additionalProperties") == Some(&Value::Bool(true)) {
+    if obj.get("additionalProperties") == Some(&Value::Bool(true))
+        && !obj.contains_key("properties")
+    {
         obj.remove("additionalProperties");
     }
     obj.remove("default");

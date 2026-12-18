@@ -169,11 +169,13 @@ Runs the system under test on one case.
 ]}
 ```
 
-eac checks each span has a `span_id` and `name`, and that times are RFC 3339, and saves the trace with the case's output. A case whose trace isn't valid errors, saying where, and isn't judged. Other fields are kept.
+A span whose operation failed has Otel's status, `"status": {"code": "error", "message": "timed out"}`.
+
+eac checks each span has a `span_id` and `name`, that times are RFC 3339, that a status has one of those codes, and that the GenAI attributes of agent, model call and tool call spans have the types the [registry](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/registry/README.md#attributes) gives them, and saves the trace with the case's output. A case whose trace isn't valid errors, saying where, and isn't judged. Token counts may be numbers or numeric strings. Other fields and attributes are kept.
 
 The case's `llm_metrics` are the LLM usage its model call spans record, those whose `gen_ai.operation.name` is `chat`, `generate_content` or `text_completion`:
 
-- `gen_ai.usage.input_tokens`, `output_tokens`, `cache_read.input_tokens`, `cache_write.input_tokens` and `reasoning.output_tokens`, as numbers or numeric strings.
+- `gen_ai.usage.input_tokens`, `output_tokens`, `cache_read.input_tokens`, `cache_write.input_tokens` and `reasoning.output_tokens`.
 - Cost from Sentry's `gen_ai.cost.total_tokens`, in USD, since OpenTelemetry records none.
 - `llm_calls` counts them, and `llm_duration_seconds` adds up their durations.
 - `tool_calls` counts `execute_tool` spans.

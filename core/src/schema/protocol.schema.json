@@ -770,10 +770,10 @@
       "type": "object"
     },
     "Span": {
+      "description": "An Otel span, with GenAI attributes.\n\nhttps://opentelemetry.io/docs/specs/otel/trace/api/#span",
       "properties": {
         "attributes": {
-          "description": "Like `gen_ai.operation.name` and `gen_ai.usage.input_tokens`. Messages and tool calls are JSON strings, as OpenTelemetry records them.",
-          "type": "object"
+          "$ref": "#/$defs/SpanAttributes"
         },
         "end_time": {
           "description": "RFC 3339.",
@@ -805,6 +805,16 @@
             "null"
           ]
         },
+        "status": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SpanStatus"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
         "trace_id": {
           "type": [
             "string",
@@ -817,6 +827,171 @@
         "name"
       ],
       "type": "object"
+    },
+    "SpanAttributes": {
+      "additionalProperties": true,
+      "description": "The GenAI attributes of agent, model call and tool call spans, and any others. Messages and tool calls are JSON strings.\n\nhttps://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/registry/README.md#attributes",
+      "properties": {
+        "gen_ai.agent.description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gen_ai.agent.id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gen_ai.agent.name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gen_ai.agent.version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gen_ai.conversation.id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gen_ai.input.messages": {},
+        "gen_ai.operation.name": {
+          "description": "Like \"chat\", \"execute_tool\" or \"invoke_agent\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gen_ai.output.messages": {},
+        "gen_ai.provider.name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gen_ai.request.model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gen_ai.response.finish_reasons": {
+          "items": {
+            "type": "string"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "gen_ai.response.id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gen_ai.response.model": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gen_ai.system_instructions": {},
+        "gen_ai.tool.call.arguments": {},
+        "gen_ai.tool.call.id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gen_ai.tool.call.result": {},
+        "gen_ai.tool.definitions": {},
+        "gen_ai.tool.description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gen_ai.tool.name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gen_ai.tool.type": {
+          "description": "Like \"function\", \"extension\" or \"datastore\".",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "gen_ai.usage.cache_read.input_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "gen_ai.usage.cache_write.input_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "gen_ai.usage.input_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "gen_ai.usage.output_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "gen_ai.usage.reasoning.output_tokens": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "SpanStatus": {
+      "description": "Whether a span's operation failed.\n\nhttps://opentelemetry.io/docs/specs/otel/trace/api/#set-status",
+      "properties": {
+        "code": {
+          "$ref": "#/$defs/StatusCode"
+        },
+        "message": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "code"
+      ],
+      "type": "object"
+    },
+    "StatusCode": {
+      "description": "https://opentelemetry.io/docs/specs/otel/trace/api/#set-status",
+      "enum": [
+        "unset",
+        "ok",
+        "error"
+      ],
+      "type": "string"
     },
     "Window": {
       "description": "Which production runs to collect.",

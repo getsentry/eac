@@ -130,7 +130,7 @@ It's the run's OpenTelemetry spans, with the attributes of the [GenAI semantic c
 }
 ```
 
-Each span has a `span_id`, a `name` and its `attributes`, and optionally a `parent_span_id`, a `trace_id`, and a `start_time` and `end_time` in RFC 3339. Messages and tool arguments are JSON strings, as OpenTelemetry records them. eac keeps any other fields.
+Each span has a `span_id`, a `name` and its `attributes`, and optionally a `parent_span_id`, a `trace_id`, a `start_time` and `end_time`, and a `status`. A span whose operation failed has Otel's status, like `{"code": "error", "message": "timed out"}`; the code is `unset`, `ok` or `error`. Messages and tool arguments are JSON strings, as OpenTelemetry records them. eac checks that GenAI attributes like `gen_ai.tool.name` and `gen_ai.usage.input_tokens` have the types the [registry](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/registry/README.md#attributes) gives them; token counts may be numeric strings. eac keeps any other fields and attributes.
 
 - **From your traces.** If your agent is instrumented with OpenTelemetry or Sentry, fetch the run's spans by its `conversation_id`. Spans can take a moment to arrive, so retry until they do.
 - **Recorded as the agent runs.** The example's agent records a span for each model call and tool call.

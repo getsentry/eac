@@ -1,12 +1,16 @@
 //! `eac offline`: run the system on your own cases and score it.
 
+use std::collections::HashSet;
+
 use anyhow::Result;
 
 use super::runs::{
     check_judge_args, create_run, fail_on, judge_run, open_run, seed_execute_judge, seed_run,
 };
-use crate::cli::{OfflineJudgeArgs, PhaseArgs, RunArgs, RunFlags, SeedArgs};
-use crate::eac::{select, Discovered, Engine, Manifest, Phase, Run, Selection, ALL_PHASES};
+use crate::cli::{OfflineJudgeArgs, PhaseArgs, PruneArgs, RunArgs, RunFlags, SeedArgs};
+use crate::eac::{
+    seed_id, select, Discovered, Engine, Manifest, Phase, Run, Selection, ALL_PHASES,
+};
 use crate::report;
 use crate::schema::{Mode, Object};
 
@@ -66,6 +70,23 @@ pub fn run(a: &RunArgs) -> Result<()> {
     let (run, m) =
         start_run(&mut engine, &found, selection, &a.run_flags, &a.judge_args, ALL_PHASES)?;
     fail_on(seed_execute_judge(&mut engine, &run, &m, a.keep_seeds)?)
+}
+
+/// Tears down the dataset's cached seeds that no case uses anymore, or every
+/// one with --all.
+pub fn prune(a: &PruneArgs) -> Result<()> {
+    let mut engine = a.scope.project.engine()?;
+    let found = a.scope.discover(&mut engine, Mode::Offline)?;
+    let d = found.to_dataset(Mode::Offline, found.cases.clone());
+    let used: Option<HashSet<String>> = (!a.all).then(|| {
+        let seeds = d.cases.iter().flat_map(|c| &c.seeds).filter(|s| s.cache);
+        seeds.map(|s| seed_id(&d.runtime, s)).collect()
+    });
+    report::phase("prune");
+    let removed = engine.prune(&d, used.as_ref())?;
+    let unused = if a.all { "" } else { "unused " };
+    info!("tore down {removed} {unused}cached {}", report::plural(removed, "seed", "seeds"));
+    Ok(())
 }
 
 /// Picks the cases, validates args and checks credentials, then creates the

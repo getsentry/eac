@@ -105,7 +105,7 @@ jobs:
           # eac exits 1 when a case fails or errors, and 2 when eac itself
           # fails. Low scores are worth uploading, so only 2 stops here.
           status=0
-          run=$(../../core/target/debug/eac offline run) || status=$?
+          run=$(../../core/target/debug/eac offline run "$DATASET") || status=$?
           if [ "$status" -gt 1 ]; then exit "$status"; fi
           echo "run=$run" >> "$GITHUB_OUTPUT"
 
@@ -132,7 +132,7 @@ jobs:
         working-directory: arm/${{ env.EXAMPLE }}
         env:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
-        run: ../../core/target/debug/eac online run --judge triage_llm_judge --since 1h > /dev/null
+        run: ../../core/target/debug/eac online run "$DATASET" --judge triage_llm_judge --since 1h > /dev/null
 
       # Resolves the issues this run's seeds created in Sentry, even if a
       # step above failed.
@@ -142,5 +142,5 @@ jobs:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}
         run: |
           if [ -d "arm/$EXAMPLE/.eac" ]; then
-            cd "arm/$EXAMPLE" && ../../core/target/debug/eac offline prune --all
+            cd "arm/$EXAMPLE" && ../../core/target/debug/eac offline prune "$DATASET" --all
           fi

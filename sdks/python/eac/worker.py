@@ -168,11 +168,18 @@ class LoadedDataset:
             self._with_args[key].args = args
         return self._with_args[key]
 
-    def seed(self, name: str, key: str) -> Seed:
+    def seed(self, name: str, key: str, *, cleanup: bool = False) -> Seed:
         if self._seeds is None:
             self._seeds = {(seed.name, _seed_key(case, seed)): seed for case in self.cases for seed in case.seeds}
         if (name, key) in self._seeds:
             return self._seeds[(name, key)]
+        # Cleanup only needs the seed's code and results. A seed whose key
+        # changed since setup, like one `eac offline prune` tears down, is
+        # matched by name.
+        if cleanup:
+            for (seed_name, _), seed in self._seeds.items():
+                if seed_name == name:
+                    return seed
         raise WorkerError(
             f"dataset {self.name!r} has no seed {name!r} with key {key}. "
             f"If the dataset changed since 'eac offline seed', re-seed the run."
@@ -248,7 +255,12 @@ class LoadedDataset:
         return {"seed_results": seed_results}
 
     def seed_teardown(self, sent: wire.Seed, seed_results: dict[str, Any]) -> dict[str, Any]:
-        _call(self.seed(sent["name"], sent["key"]).cleanup, seed_results)
+        seed = self.seed(sent["name"], sent["key"], cleanup=True)
+        # Removed from its shared cache first, so no machine loads a fixture
+        # that's gone. If that fails, the fixture stays.
+        if sent.get("cache", True):
+            _call(seed.delete_cached, sent["key"])
+        _call(seed.cleanup, seed_results)
         return {}
 
     def run_case(self, params: wire.CaseRunParams) -> wire.CaseRunResult:

@@ -16,7 +16,7 @@ class Seed(ABC):
 
     name: ClassVar[str]
 
-    # Credentials needed for setup and cleanup. eac checks them before seeding.
+    # Credentials needed for setup and cleanup. eac checks them before seeding and pruning.
     credentials: Sequence[Credential] = ()
 
     def key(self) -> str:
@@ -38,8 +38,9 @@ class Seed(ABC):
         """
 
     def cleanup(self, seed_results: dict[str, Any]) -> None:
-        """Release the fixture after the run, for cases with `cache=False`.
-        Cached seeds are kept. Default is a no-op."""
+        """Release the fixture. eac calls it after the run for cases with
+        `cache=False`, and from `eac offline prune` for cached seeds.
+        Default is a no-op."""
 
     def load_cached(self, key: str) -> dict[str, Any] | None:
         """Return the seed results a cache shared between machines, like a
@@ -55,6 +56,13 @@ class Seed(ABC):
         """Save the results a cached seed was just set up with, for
         load_cached() to return. A failure only warns, since the fixture
         exists either way. Default is a no-op."""
+
+    def delete_cached(self, key: str) -> None:
+        """Remove this seed from the shared cache before `eac offline prune`
+        tears it down, so no machine loads a deleted fixture. key is the one
+        it was set up with, which differs from key() once the seed changed. If
+        it raises, the seed isn't torn down and stays cached. Default is a
+        no-op."""
 
 
 @functools.cache

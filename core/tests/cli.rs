@@ -328,14 +328,39 @@ fn each_phase_says_where_it_saved_its_output() {
 }
 
 #[test]
-fn cached_seeds_are_reused() {
+fn cached_seeds_are_reused_until_pruned() {
     let p = Project::new(&base());
     p.eac(&["offline", "run", "chat", "--split", "smoke"]).code(0);
     p.eac(&["offline", "run", "chat", "--split", "smoke"])
         .code(0)
         .says("project (project-) cached");
     assert_eq!(p.events("seed_setup").len(), 1);
-    assert!(p.events("seed_teardown").is_empty(), "cached seeds are never torn down");
+
+    // A case still uses it, so only --all tears it down.
+    p.eac(&["offline", "prune", "chat"]).code(0).says("tore down 0 unused cached seeds");
+    assert!(p.events("seed_teardown").is_empty());
+    p.eac(&["offline", "prune", "chat", "--all"]).code(0).says("tore down 1 cached seed");
+    assert_eq!(names(&p.events("seed_teardown"), "name"), ["project"]);
+    assert_eq!(p.json(&p.path(".eac/seed-cache.json"))["seeds"], json!({}));
+}
+
+#[test]
+fn prune_tears_down_cached_seeds_no_case_uses() {
+    let p = Project::new(&base());
+    p.eac(&["offline", "run", "chat", "--split", "smoke"]).code(0);
+
+    // Changing the project seed's key leaves the cached one unused.
+    let dataset = p.path("evals/chat_eval.py");
+    let source = fs::read_to_string(&dataset).unwrap();
+    fs::write(&dataset, source.replace("project-1", "project-2")).unwrap();
+
+    p.eac(&["offline", "prune", "chat"]).code(0).says("tore down 1 unused cached seed");
+    // It's torn down as cached, with the key it was set up with, so the seed
+    // can remove that key from its own cache.
+    let torn = p.events("seed_teardown");
+    assert_eq!(names(&torn, "name"), ["project"]);
+    assert_eq!((&torn[0]["key"], &torn[0]["cache"]), (&json!("project-1"), &json!(true)));
+    assert_eq!(p.json(&p.path(".eac/seed-cache.json"))["seeds"], json!({}));
 }
 
 #[test]
@@ -878,4 +903,19 @@ fn a_failed_login_says_why() {
     assert_eq!(names(&logins, "name"), ["token_refused"]);
     assert!(!p.path(".env").exists());
     assert!(!p.path(".eac/credentials/saved.json").exists());
+}
+
+#[test]
+fn prune_checks_the_seeds_credentials_before_tearing_down() {
+    let p = Project::new(&base());
+    p.write("needs.json", r#"{"seed": ["TOKEN_A"]}"#);
+    p.write(".env", "TOKEN_A=good\n");
+    p.eac(&["offline", "run", "chat", "--split", "smoke"]).code(0);
+
+    p.write(".env", "");
+    p.eac(&["offline", "prune", "chat", "--all"]).code(2).says("token_a: missing or invalid");
+    assert!(p.events("seed_teardown").is_empty());
+
+    p.write(".env", "TOKEN_A=good\n");
+    p.eac(&["offline", "prune", "chat", "--all"]).code(0).says("tore down 1 cached seed");
 }

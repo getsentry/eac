@@ -22,7 +22,7 @@ macro_rules! warning {
 mod format;
 mod tables;
 
-pub use format::join_or_none;
+pub use format::{join_or_none, plural};
 pub use tables::{print_comparison, print_summary};
 
 pub fn phase(name: &str) {

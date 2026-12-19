@@ -290,9 +290,9 @@ class Project(Seed):
 - `key()` decides sharing. Cases whose seeds have the same key share one
   setup. The default hashes the seed's module source, so editing the seed
   sets it up again. Override it when instances differ, as above.
-- Seeds are cached between runs until their key changes, and eac never tears
-  cached seeds down. Delete `.eac/seed-cache.json` to start over. Use
-  `Case(cache=False)` for a seed that can never be reused.
+- Seeds are cached between runs until their key changes. `eac offline prune
+  <dataset>` tears down the ones no case uses anymore, and `--all` tears down
+  every one. Use `Case(cache=False)` for a seed that can never be reused.
 
 ### Sharing seeds between machines
 
@@ -308,12 +308,18 @@ class SharedSeed(Seed):
 
     def save_cached(self, key: str, seed_results: dict[str, Any]) -> None:
         bucket.put(f"seeds/{self.name}/{key}", seed_results)
+
+    def delete_cached(self, key: str) -> None:
+        bucket.delete(f"seeds/{self.name}/{key}")
 ```
 
 - For a cached seed its local cache doesn't have, eac calls `load_cached()`
   first, and uses the results it returns instead of setting the seed up.
   Otherwise it sets it up and calls `save_cached()` with its results. Either
   failing only warns.
+- Before `eac offline prune` tears a cached seed down, it calls
+  `delete_cached()` with the key it was set up with, which isn't `key()` once
+  the seed has changed. If it raises, the seed isn't torn down.
 - Seeds of a case with `cache=False` never use them.
 
 ## Online runner
@@ -397,7 +403,7 @@ class GitHub(Credential):
 Declare credentials on whatever needs them:
 
 - A seed's `credentials`, e.g. `self.credentials = (GitHub(self.repo),)` in
-  `__init__`. eac checks the picked cases' seeds' before seeding. Include
+  `__init__`. eac checks them before seeding and pruning. Include
   what its shared cache needs.
 - A runner's `credentials`. eac checks them before executing. Include what
   fetching traces needs.

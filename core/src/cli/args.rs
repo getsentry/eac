@@ -53,6 +53,8 @@ pub enum Offline {
     Run(RunArgs),
     /// Run a dataset comparison, one run per arm with shared seeds
     Compare(CompareArgs),
+    /// Tear down the dataset's cached seeds its cases no longer use
+    Prune(PruneArgs),
 }
 
 #[derive(Subcommand)]
@@ -157,6 +159,15 @@ pub struct CompareArgs {
     /// Leave uncached seeds in place after the run
     #[arg(long)]
     pub keep_seeds: bool,
+}
+
+#[derive(Args)]
+pub struct PruneArgs {
+    #[command(flatten)]
+    pub scope: Scope,
+    /// Tear down every cached seed of the dataset instead
+    #[arg(long)]
+    pub all: bool,
 }
 
 #[derive(Args)]

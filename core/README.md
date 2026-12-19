@@ -42,7 +42,7 @@ eac sends requests on the child's file descriptor 3 and reads responses on fd 4.
 **Outside services.** 
 
 Connections to outside services are methods on the user's own code, so workers run them too:
-- A seed's `load_cached` and `save_cached` share it between machines, e.g. in a bucket, so it's only set up once.
+- A seed's `load_cached`, `save_cached` and `delete_cached` share it between machines, e.g. in a bucket, so it's only set up once.
 - A runner returns the agent's trace, its OpenTelemetry GenAI spans, with each case's run results. Every judge reads it, and the case's LLM usage comes from it.
 
 eac doesn't send results anywhere itself. Each run's results stay in its directory for your own scripts to store or upload.

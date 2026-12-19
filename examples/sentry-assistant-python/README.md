@@ -22,7 +22,7 @@ eac offline run triage                                            # with GPT-6 L
 eac offline run triage --args '{"model": "openai/gpt-6.2-sol"}'   # with another model
 ```
 
-eac offers to log in to Sentry and OpenRouter the first time. The first run takes about 30s while the seed waits on Sentry, and later runs reuse it. Delete `.eac/seed-cache.json` to start over.
+eac offers to log in to Sentry and OpenRouter the first time. The first run takes about 30s while the seed waits on Sentry, and later runs reuse it. `eac offline prune triage --all` starts over.
 
 ### 3. Judge production traffic
 

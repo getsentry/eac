@@ -55,6 +55,7 @@ offline seed       discover → args.validate → seed.setup
 offline execute    case.run
 offline judge      case.judge
 offline run        all three phases, then seed.teardown for uncached seeds (compare does the same for each arm)
+offline prune      discover → seed.teardown
 online execute     discover → args.validate → online.execute
 online judge       args.validate → case.judge
 list               discover
@@ -125,9 +126,14 @@ eac calls this before setting anything up. `judges` is an online run's chosen ju
 ### `seed.setup` / `seed.teardown`
 
 - `seed.setup` takes `{"dataset", "seed"}` and returns `{"seed_results": {...}}`, whatever the seed's setup returned. It must be JSON, since later phases read it back from `seeds.json`.
-- `seed.teardown` takes `{"dataset", "seed", "seed_results"}`. eac only sends it for uncached seeds, after their run.
+- `seed.teardown` takes `{"dataset", "seed", "seed_results"}`. eac sends it for uncached seeds after their run, and for cached ones from `eac offline prune`.
 
-eac keeps cached seeds (`cache: true`) in `<artifacts>/seed-cache.json`, never tears them down, and only sends `seed.setup` for one it doesn't have there. A seed can also have a cache of its own, shared between machines, like a bucket. In `seed.setup` for a cached seed, look the seed's `key` up in its own cache first. If it's there, return `{"seed_results": {...}, "from_cache": true}` without setting anything up. Otherwise set it up and save its results to its cache. A cache that fails to load or save should only warn.
+eac keeps cached seeds (`cache: true`) in `<artifacts>/seed-cache.json` and only sends `seed.setup` for one it doesn't have there. A seed can also have a cache of its own, shared between machines, like a bucket:
+
+- In `seed.setup` for a cached seed, look the seed's `key` up in its own cache first. If it's there, return `{"seed_results": {...}, "from_cache": true}` without setting anything up. Otherwise set it up and save its results to its cache. A cache that fails to load or save should only warn.
+- In `seed.teardown` for a cached seed, remove `key` from its own cache before tearing the seed down, and fail without tearing it down if that fails, so no machine loads a fixture that's gone. `key` is the one the seed was set up with, which may not be the seed's current key.
+
+`eac offline prune <dataset>` tears down the dataset's seeds in eac's local seed cache that none of its cases use, or all of them with `--all`. Seeds in a seed's own cache that no machine has locally are the seed's to clean up.
 
 ### `case.run`
 

@@ -1,4 +1,4 @@
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashSet};
 
 use anyhow::{bail, Result};
 use serde_json::Value;
@@ -6,7 +6,7 @@ use serde_json::Value;
 use crate::eac::{
     read_seed_cache, seed_id, write_seed_cache, Dataset, Engine, Manifest, SeedEntry, Seeds,
 };
-use crate::schema::{Case, Object, SeedSetupParams, SeedSetupResult, SeedTeardownParams};
+use crate::schema::{Case, Object, Phase, SeedSetupParams, SeedSetupResult, SeedTeardownParams};
 
 impl Engine {
     /// Sets up every seed the run's cases need, once per seed id. Cached seeds
@@ -74,6 +74,35 @@ impl Engine {
             }
         }
         first_err.map_or(Ok(()), Err)
+    }
+
+    /// Tears down the dataset's locally cached seeds whose ids aren't in
+    /// `used`, or all of them if `used` is None. Seeds that fail to tear down
+    /// stay cached. Returns how many were removed.
+    pub fn prune(&mut self, d: &Dataset, used: Option<&HashSet<String>>) -> Result<usize> {
+        let artifacts = self.cfg.artifacts.clone();
+        let mut cache = read_seed_cache(&artifacts)?;
+        let mut unused = cache.seeds.clone();
+        unused.retain(|id, e| e.dataset == d.name && used.is_none_or(|used| !used.contains(id)));
+        if unused.is_empty() {
+            return Ok(0);
+        }
+        self.check_credentials(d, &[Phase::Seed])?;
+
+        let (mut removed, mut first_err) = (0, None);
+        for (id, entry) in unused {
+            match self.teardown_one(&entry) {
+                Ok(()) => {
+                    cache.seeds.remove(&id);
+                    removed += 1;
+                }
+                Err(e) => {
+                    first_err.get_or_insert(e);
+                }
+            }
+        }
+        write_seed_cache(&artifacts, &cache)?;
+        first_err.map_or(Ok(removed), Err)
     }
 
     fn teardown_one(&mut self, entry: &SeedEntry) -> Result<()> {

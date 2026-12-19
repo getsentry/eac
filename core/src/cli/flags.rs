@@ -22,7 +22,7 @@ pub struct Project {
 pub struct Scope {
     #[command(flatten)]
     pub project: Project,
-    /// Name of the dataset to run
+    /// Name of the dataset
     pub dataset: String,
 }
 

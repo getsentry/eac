@@ -20,6 +20,7 @@ pub fn dispatch(command: Command) -> Result<()> {
         Command::Offline(Offline::Judge(a)) => offline::judge(&a),
         Command::Offline(Offline::Run(a)) => offline::run(&a),
         Command::Offline(Offline::Compare(a)) => commands::compare(&a),
+        Command::Offline(Offline::Prune(a)) => offline::prune(&a),
         Command::Online(Online::Execute(a)) => online::execute(&a),
         Command::Online(Online::Judge(a)) => online::judge(&a),
         Command::Online(Online::Run(a)) => online::run(&a),

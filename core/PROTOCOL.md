@@ -55,13 +55,12 @@ offline seed       discover → args.validate → seed.setup
 offline execute    case.run
 offline judge      case.judge
 offline run        all three phases, then seed.teardown for uncached seeds (compare does the same for each arm)
-offline prune      discover → seed.teardown
 online execute     discover → args.validate → online.execute
-online judge       args.validate → online.judge
+online judge       args.validate → case.judge
 list               discover
 ```
 
-Before each phase, eac also sends `credentials.check` for what the phase needs, and `credentials.login` if the user agrees to log in. The [credentials](#credentialscheck--credentialslogin) section covers both.
+Before the first phase, eac also sends `credentials.check` for what the phases need, and `credentials.login` if the user agrees to log in. The [credentials](#credentialscheck--credentialslogin) section covers both.
 
 ## Shared types
 
@@ -76,15 +75,7 @@ These types show up in the params and results of many methods:
 
 // Seed: key is a content hash, and seeds with the same key are set up once
 {"name": "project", "key": "4d950d98...",
- "cache": true,                              // false: torn down after each run (e.g. the agent mutates it)
- "credentials": [Credential]}                // optional: what setting it up and tearing it down need
-
-// Credential: a token, CLI login and so on that something needs. The SDK
-// rebuilds it from path and fields, and the same path and fields are the
-// same credential.
-{"path": "evals.auth:GitHub", "fields": {"repo": "getsentry/sentry"},
- "name": "github",                           // for status lines and prompts
- "manual": false}                            // true: it can only be set up by hand, so eac doesn't offer to log in
+ "cache": true}                              // false: torn down after each run (e.g. the agent mutates it)
 
 // DatasetRef: where a dataset's code is. References are "module.path:attr"
 // or "./file.py:attr" relative to the project root. eac rewrites a
@@ -127,31 +118,22 @@ Imports the dataset's code and returns what only the code knows. It shouldn't ha
 
 Params: `{"dataset", "mode": "offline"|"online", "args", "judges"?, "judge_args"?}`.
 
-eac calls this before setting anything up. `judges` is an online run's chosen judges, or the judges a comparison scores every case with. Check that those can be built.
+eac calls this before setting anything up. `judges` is an online run's chosen judges, or the judges a comparison scores every case with. Check that those can be built, and return nothing.
 
-- Return `"runner_credentials": [Credential]`, what the runner needs, and `"judge_credentials": {name: [Credential]}`, what each of the run's judges needs. eac records both so later phases can check them.
 - `args` is `--args` and `judge_args` is `--judge-args`, keyed by judge name, e.g. `{"llm_judge": {"rubric_file": "r.md"}}`. eac records them as given and sends them on to the runner and judges, and rejects judge names that no dataset uses. An SDK may return an error to reject them, but doesn't have to check them.
 
 ### `seed.setup` / `seed.teardown`
 
 - `seed.setup` takes `{"dataset", "seed"}` and returns `{"seed_results": {...}}`, whatever the seed's setup returned. It must be JSON, since later phases read it back from `seeds.json`.
-- `seed.teardown` takes `{"dataset", "seed", "seed_results"}`.
+- `seed.teardown` takes `{"dataset", "seed", "seed_results"}`. eac only sends it for uncached seeds, after their run.
 
-eac keeps cached seeds (`cache: true`) in `<artifacts>/seed-cache.json` and only sends `seed.setup` for one it doesn't have there. A seed can also have a cache of its own, shared between machines, like a bucket:
-
-- In `seed.setup` for a cached seed, look the seed's `key` up in its own cache first. If it's there, return `{"seed_results": {...}, "from_cache": true}` without setting anything up. Otherwise set it up and save its results to its cache. A cache that fails to load or save should only warn.
-- In `seed.teardown` for a cached seed, remove `key` from its own cache before tearing the seed down, and fail without tearing it down if that fails, so no machine loads a fixture that's gone. `key` is the one the seed was set up with, which may not be the seed's current key, as when pruning.
-
-`eac offline prune` tears down the seeds in eac's local seed cache that no case uses. Seeds in a seed's own cache that no machine has locally are the seed's to clean up.
+eac keeps cached seeds (`cache: true`) in `<artifacts>/seed-cache.json`, never tears them down, and only sends `seed.setup` for one it doesn't have there. A seed can also have a cache of its own, shared between machines, like a bucket. In `seed.setup` for a cached seed, look the seed's `key` up in its own cache first. If it's there, return `{"seed_results": {...}, "from_cache": true}` without setting anything up. Otherwise set it up and save its results to its cache. A cache that fails to load or save should only warn.
 
 ### `case.run`
 
-Params: `{"dataset", "case", "seed_results": {name: seed_results}, "args", "conversation_id"}`.
+Params: `{"dataset", "case", "seed_results": {name: seed_results}, "args"}`.
 
-Runs the system under test on one case.
-
-- Tag the agent run with `conversation_id`.
-- Return `{"run_results": {...}, "trace": AgentTrace, "conversation_id"?}`. If the agent used its own conversation id, return it and it replaces eac's.
+Runs the system under test on one case and returns `{"run_results": {...}, "trace": AgentTrace}`. The case's `conversation_id` is the first `gen_ai.conversation.id` in the trace's spans.
 
 **Agent traces.** Every case has the agent's trace, which `case.run` and `online.execute` return with its run results. It's the run's OpenTelemetry spans, with the attributes of the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai/tree/v0.1.0):
 
@@ -190,7 +172,7 @@ Scores one case's run results and returns `{"judge_results": [Score]}`.
 
 - A judge that raises gets a Score with its `error` and no `score`.
 - `case` carries its `run_results` and `conversation_id`. A case whose runner failed isn't judged.
-- `judges`, when given, names judges to score with instead of the case's own, as in a comparison. Build each one from the class of the case's judge with that name.
+- `judges`, when given, names judges to score with instead of the case's own. Online, they're the run's picked judges, named in the DatasetRef. In a comparison, build each one from the class of the case's judge with that name.
 - `judge_args` is `--judge-args`, keyed by judge name.
 - `trace` is the case's agent trace, from `case.run`. Give it to every judge.
 
@@ -202,23 +184,26 @@ Returns `{"cases": [Case]}`, at most `limit` of the window's runs. Each case has
 
 Return only sampled runs: those whose id's SHA-256 has its first 8 bytes, as a big-endian integer, below `sample_rate × 2^64`. SDKs should give runners a helper for this, so every SDK picks the same runs.
 
-### `online.judge`
-
-Params: `{"dataset", "case", "judges", "judge_args"?, "trace"}`.
-
-Scores a collected case, with its `run_results` and `conversation_id`, with the named online judges and returns `{"judge_results": [Score]}`. The names are the ones in the DatasetRef, and `judge_args` is keyed by them. Judge errors and traces work as in `case.judge`.
-
 ### `credentials.check` / `credentials.login`
-
-These are the only methods that don't take a `dataset`.
 
 **Checking.** 
 
-Before each phase, eac sends `credentials.check {"credentials": [Credential]}` with every distinct credential the phase needs. Return `{"authenticated": [bool]}` in the same order. Check them all at once, and report any that fail to check as not set up. eac skips this when `$CI` is set.
+Before the first phase of a command, eac sends `credentials.check {"dataset", "phases", "cases"?, "judges"?}`. `phases` are the ones about to run, from `seed`, `execute` and `judge`. `cases` are an offline run's picked case names, and `judges` replace the cases' own, as in `case.judge`. eac skips this when `$CI` is set.
+
+Return `{"credentials": [Credential]}`, every distinct credential the phases need, checked: the picked cases' seeds' for `seed`, the runner's for `execute`, and the judges' for `judge`. Check them all at once, and report any that fail to check as not set up.
+
+```jsonc
+// Credential: a token, CLI login and so on. The id is the SDK's, and equal
+// credentials share one, so eac checks and logs in to each once.
+{"id": "9c1e04b2...",
+ "name": "github",                           // for status lines and prompts
+ "manual": false,                            // true: it can only be set up by hand, so eac doesn't offer to log in
+ "authenticated": true}                      // it's set up and works
+```
 
 **Logging in.** 
 
-For each credential that isn't set up, eac may send `credentials.login {"credential"}`, when the user agrees to log in on a terminal. eac starts a separate worker for this with the terminal as its stdin and stderr, and its stdout going to eac's stderr, so login can prompt or run a command like `gh auth login`.
+For each credential that isn't set up, eac may send `credentials.login {"dataset", "id"}`, with the dataset that reported it, when the user agrees to log in on a terminal. eac starts a separate worker for this with the terminal as its stdin and stderr, and its stdout going to eac's stderr, so login can prompt or run a command like `gh auth login`.
 
 Return `{"env": {...}}` with any variables the credential needs, or an error saying why login failed.
 

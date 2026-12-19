@@ -25,7 +25,7 @@ class Judge(ABC):
     credentials: Sequence[Credential] = ()
 
     @abstractmethod
-    def judge(self, case: Case, *, agent_trace: AgentTrace) -> Score | None:
+    def judge(self, case: Case, agent_trace: AgentTrace, /) -> Score | None:
         """Score `case.run_results`, or return None if this judge doesn't apply to
         the case, e.g. one without the expected output it compares against.
 

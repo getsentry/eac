@@ -78,7 +78,7 @@ runner or judge reference can name a class, which eac builds with no
 arguments, or an instance you've configured.
 
 The `offline` section can also have `comparisons`: named sets of arms that run
-the cases with different `--args`, for `eac offline compare <name>`.
+the cases with different `--args`, for `eac offline compare <dataset> <name>`.
 
 ## Cases
 
@@ -98,15 +98,16 @@ CASES = [
 
 - `name` must be unique in the dataset. `--case` picks by it.
 - `input` and `expected_output` are dicts that your runner and judges read.
-- `run_results` and `conversation_id` are what the system produced. eac sets
-  them to what the runner returned before judging, and an online runner sets
-  them on the cases it collects.
+- `run_results` and `conversation_id` are what the system produced. Before
+  judging, eac sets `run_results` to what the runner returned and
+  `conversation_id` to the first `gen_ai.conversation.id` in its trace. An
+  online runner sets them on the cases it collects.
 - `seed_results` maps each of the case's seed names to what its `setup()`
   returned. eac sets it before running and judging. It's empty online.
 - `enabled=False` leaves a case out unless it's picked by name or split.
 - `seeds` lists the fixtures the case needs. See [Seeds](#seeds).
 - `cache=False` sets the case's seeds up fresh and tears them down after the
-  run, for cases that change their fixtures.
+  run, for cases that change their fixtures or use ones that can't be reused.
 
 To keep cases in data files, `from_jsonl("cases/*.jsonl", judges=[...])` reads
 one case per line, `{"name", "input", "expected_output", "splits"}`, from
@@ -118,24 +119,21 @@ The runner calls your system on one case, and returns its results and the
 agent's trace. Scoring is left to the judges.
 
 ```python
+import uuid
+
 from eac import AgentTrace, Case, OfflineRunner
 
 class ChatRunner(OfflineRunner):
 
-    def run_case(
-        self,
-        case: Case,
-        *,
-        conversation_id: str,
-    ) -> tuple[dict[str, Any], AgentTrace]:
+    def run_case(self, case: Case) -> tuple[dict[str, Any], AgentTrace]:
         model = self.args.get("model", "small")
+        conversation_id = str(uuid.uuid4())
         reply = my_chatbot(case.input["query"], model=model, tag=conversation_id)
         spans = fetch_spans(conversation_id)   # e.g. from Sentry
         return {"response": reply}, {"spans": spans}
 ```
 
 - Read what the case's seeds set up from `case.seed_results`.
-- Tag your agent's run with `conversation_id`.
 - `self.args` is the run's `--args`, as a plain dict. eac doesn't check them,
   so check any you rely on yourself. Each distinct set of args gets its own
   copy of the runner, as in a comparison's arms.
@@ -224,12 +222,7 @@ from eac import AgentTrace, Case, Judge, Score
 class Matches(Judge):
     name = "matches"                       # what its scores are called
 
-    def judge(
-        self,
-        case: Case,
-        *,
-        agent_trace: AgentTrace,
-    ) -> Score | None:
+    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
         expected = case.expected_output.get("response")
         if expected is None:
             return None                    # doesn't apply, e.g. online
@@ -243,12 +236,7 @@ class CalledTool(Judge):
     def __init__(self, tool: str):
         self.tool = tool
 
-    def judge(
-        self,
-        case: Case,
-        *,
-        agent_trace: AgentTrace,
-    ) -> Score | None:
+    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
         called = [
             span["attributes"].get("gen_ai.tool.name")
             for span in agent_trace["spans"]
@@ -302,9 +290,9 @@ class Project(Seed):
 - `key()` decides sharing. Cases whose seeds have the same key share one
   setup. The default hashes the seed's module source, so editing the seed
   sets it up again. Override it when instances differ, as above.
-- Seeds are cached between runs until their key changes. `eac offline prune`
-  tears down the ones no case uses anymore. Set `cacheable = False` on a seed
-  that can never be reused.
+- Seeds are cached between runs until their key changes, and eac never tears
+  cached seeds down. Delete `.eac/seed-cache.json` to start over. Use
+  `Case(cache=False)` for a seed that can never be reused.
 
 ### Sharing seeds between machines
 
@@ -320,22 +308,13 @@ class SharedSeed(Seed):
 
     def save_cached(self, key: str, seed_results: dict[str, Any]) -> None:
         bucket.put(f"seeds/{self.name}/{key}", seed_results)
-
-    def delete_cached(self, key: str) -> None:
-        bucket.delete(f"seeds/{self.name}/{key}")
 ```
 
 - For a cached seed its local cache doesn't have, eac calls `load_cached()`
   first, and uses the results it returns instead of setting the seed up.
   Otherwise it sets it up and calls `save_cached()` with its results. Either
   failing only warns.
-- Before tearing a cached seed down, eac calls `delete_cached()` with the key
-  it was set up with, which isn't `key()` once the seed has changed. If it
-  raises, the seed isn't torn down.
-- Seeds that aren't cached, with `cacheable = False` or `Case(cache=False)`,
-  never use them.
-- `eac offline prune` tears down the seeds in the local cache. Fixtures that
-  only other machines set up are yours to clean up, e.g. by listing them.
+- Seeds of a case with `cache=False` never use them.
 
 ## Online runner
 
@@ -372,8 +351,8 @@ rows = [row for row in query_traces(window.since, window.until) if window.sample
 ```
 
 Online judges are named in each `dataset.yml` and picked with
-`--judge <name>`. `eac online run --judge <name>` collects cases and
-judges them in one go, or `eac online execute` saves them in a run for
+`--judge <name>`. `eac online run <dataset> --judge <name>` collects cases
+and judges them in one go, or `eac online execute <dataset>` saves them in a run for
 `eac online judge --run <id> --judge <name>` to score later. Production runs
 have no `expected_output`, so judges that compare against it should return
 `None`. Online runs report each judge's mean score and never fail.
@@ -418,8 +397,8 @@ class GitHub(Credential):
 Declare credentials on whatever needs them:
 
 - A seed's `credentials`, e.g. `self.credentials = (GitHub(self.repo),)` in
-  `__init__`. eac checks them before seeding and tearing down. Include what
-  its shared cache needs.
+  `__init__`. eac checks the picked cases' seeds' before seeding. Include
+  what its shared cache needs.
 - A runner's `credentials`. eac checks them before executing. Include what
   fetching traces needs.
 - A judge's `credentials`, checked before judging.
@@ -437,20 +416,17 @@ eac shows the error, so say what to do by hand in it. A credential without
 `authenticate()` can only be set up by hand, so eac doesn't offer to log in.
 CI, where `$CI` is set, skips the checks.
 
-eac rebuilds credentials in other processes from their class and
-arguments, so build them with plain values like strings.
-
 ## Running
 
 ```sh
 eac list                        # the datasets and cases eac found
-eac offline run                 # seed, execute and judge, then print the results
+eac offline run chat            # seed, execute and judge, then print the results
 eac offline judge --run latest  # judge the last run again, without re-running it
-eac online run --judge polite --since 24h
+eac online run chat --judge polite --since 24h
 eac --help                      # every command and flag
 ```
 
-Narrow a run with `--dataset`, `--case` and `--split`, and pass runner args
+Each run names its one dataset, like `eac offline run chat`. Narrow it with `--case` and `--split`, and pass runner args
 with `--args '{"model": "big"}'`. Each run is saved under `.eac/runs/<id>/`.
 eac exits with `0` when no case failed or errored, `1` when any did, and `2`
 when eac itself failed.

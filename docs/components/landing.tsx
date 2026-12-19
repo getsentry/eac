@@ -50,7 +50,7 @@ const EXAMPLES = {
         </>
       ),
     },
-    command: 'eac offline run --dataset chat',
+    command: 'eac offline run chat',
     output: `
 ${B}DISCOVER${X}
   chat                     2/2 cases  evals/chat/dataset.yml
@@ -103,7 +103,7 @@ ${B}RESULTS${X}
         </>
       ),
     },
-    command: 'eac online run --judge greets_judge --since 24h',
+    command: 'eac online run chat --judge greets_judge --since 24h',
     output: `
 ${B}EXECUTE${X}
   chat                     3 cases
@@ -153,12 +153,7 @@ from openai import OpenAI
 
 class ChatRunner(OfflineRunner):
 
-    def run_case(
-        self,
-        case: Case,
-        *,
-        conversation_id: str,
-    ) -> tuple[dict[str, Any], AgentTrace]:
+    def run_case(self, case: Case) -> tuple[dict[str, Any], AgentTrace]:
         response = OpenAI().responses.create(
             model="gpt-6-luna",
             instructions="You're a friendly assistant. Reply in one short sentence.",
@@ -184,12 +179,7 @@ class ChatRunner(OfflineRunner):
 class GreetsJudge(Judge):
     name = "greets_judge"
 
-    def judge(
-        self,
-        case: Case,
-        *,
-        agent_trace: AgentTrace,
-    ) -> Score | None:
+    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
         response = case.run_results.get("response", "")
         if response.lower().startswith(("hello", "hi", "hey")):
             return Score(name=self.name, score=1.0)
@@ -250,12 +240,7 @@ class ChatRunner(OnlineRunner):
 class GreetsJudge(Judge):
     name = "greets_judge"
 
-    def judge(
-        self,
-        case: Case,
-        *,
-        agent_trace: AgentTrace,
-    ) -> Score | None:
+    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
         response = case.run_results.get("response", "")
         if "hello" in response:
             return Score(name=self.name, score=1.0)

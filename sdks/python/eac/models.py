@@ -5,9 +5,10 @@ import hashlib
 import inspect
 import json
 import os
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Any, Sequence
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
     from eac.judge import Judge
@@ -99,8 +100,8 @@ class Case:
     enabled: bool = True
     seeds: Sequence[Seed] = ()
     judges: Sequence[Judge] = ()
-    #: Set False for a case that changes its fixtures. Its seeds are then set
-    #: up fresh for it and cleaned up after the run.
+    #: Set False when the case changes its fixtures or can't reuse them. Its
+    #: seeds are then set up fresh and cleaned up after the run.
     cache: bool = True
 
     def __post_init__(self) -> None:

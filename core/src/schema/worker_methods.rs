@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::agent_trace::AgentTrace;
 use super::fields::{no_object, no_strings, nullable};
-use super::types::{Case, Credential, DatasetRef, Mode, Object, Score, Seed, Window};
+use super::types::{Case, Credential, DatasetRef, Mode, Object, Phase, Score, Seed, Window};
 
 #[derive(Serialize, JsonSchema)]
 pub struct DiscoverParams<'a> {
@@ -37,31 +37,32 @@ pub struct ArgsValidateParams<'a> {
     pub judge_args: &'a Object,
 }
 
-#[derive(Default, Deserialize, JsonSchema)]
-pub struct ArgsValidateResult {
-    /// The credentials the runner needs.
-    #[serde(default, deserialize_with = "nullable")]
-    pub runner_credentials: Vec<Credential>,
-    /// The credentials each of the run's judges needs by judge name.
-    #[serde(default, deserialize_with = "nullable")]
-    pub judge_credentials: BTreeMap<String, Vec<Credential>>,
-}
-
 #[derive(Serialize, JsonSchema)]
 pub struct CredentialsCheckParams<'a> {
-    pub credentials: &'a [Credential],
+    pub dataset: &'a DatasetRef,
+    /// The phases about to run. Seed needs the seeds' credentials, execute
+    /// the runner's and judge the judges'.
+    pub phases: &'a [Phase],
+    /// The run's cases. Only their seeds and judges count. Offline only.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub cases: Vec<&'a str>,
+    /// Judges that replace the cases' own, as in args.validate.
+    #[serde(skip_serializing_if = "no_strings")]
+    pub judges: &'a [String],
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
 pub struct CredentialsCheckResult {
-    /// Whether each credential is set up and works, in the order sent.
+    /// Each credential the phases need, once, with whether it works.
     #[serde(default, deserialize_with = "nullable")]
-    pub authenticated: Vec<bool>,
+    pub credentials: Vec<Credential>,
 }
 
 #[derive(Serialize, JsonSchema)]
 pub struct CredentialsLoginParams<'a> {
-    pub credential: &'a Credential,
+    /// The dataset that reported the credential.
+    pub dataset: &'a DatasetRef,
+    pub id: &'a str,
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
@@ -106,8 +107,6 @@ pub struct CaseRunParams<'a> {
     pub seed_results: BTreeMap<&'a str, &'a Object>,
     #[serde(skip_serializing_if = "no_object")]
     pub args: &'a Object,
-    /// The ID to tag the agent's run with.
-    pub conversation_id: &'a str,
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
@@ -115,9 +114,6 @@ pub struct CaseRunResult {
     /// Saved for the judge phase, so it must be JSON.
     #[serde(default)]
     pub run_results: Option<Object>,
-    /// The conversation ID the agent used, if it isn't the one eac sent.
-    #[serde(default)]
-    pub conversation_id: Option<String>,
     /// The agent's run. Judges read it, and the case's LLM usage comes from it.
     #[schemars(with = "AgentTrace")]
     pub trace: Value,
@@ -127,8 +123,8 @@ pub struct CaseRunResult {
 pub struct CaseJudgeParams<'a> {
     pub dataset: &'a DatasetRef,
     pub case: Case,
-    /// Judges to use instead of the case's own. Empty defaults to the case's
-    /// judges.
+    /// Judges to use instead of the case's own, from --judge online or a
+    /// comparison. Empty uses the case's judges.
     #[serde(skip_serializing_if = "no_strings")]
     pub judges: &'a [String],
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
@@ -140,7 +136,7 @@ pub struct CaseJudgeParams<'a> {
     pub trace: &'a Value,
 }
 
-/// What case.judge and online.judge return.
+/// What case.judge returns.
 #[derive(Default, Deserialize, JsonSchema)]
 pub struct CaseJudgeResult {
     #[serde(default, deserialize_with = "nullable")]
@@ -169,17 +165,4 @@ pub struct CollectedCase {
     pub case: Case,
     #[schemars(with = "AgentTrace")]
     pub trace: Value,
-}
-
-#[derive(Serialize, JsonSchema)]
-pub struct OnlineJudgeParams<'a> {
-    pub dataset: &'a DatasetRef,
-    pub case: Case,
-    /// The judges picked with --judge.
-    pub judges: &'a [String],
-    /// --judge-args, by judge name.
-    #[serde(skip_serializing_if = "no_object")]
-    pub judge_args: &'a Object,
-    #[schemars(with = "AgentTrace")]
-    pub trace: &'a Value,
 }

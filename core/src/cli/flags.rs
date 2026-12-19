@@ -17,20 +17,21 @@ pub struct Project {
     pub dir: PathBuf,
 }
 
+/// The dataset a run uses.
 #[derive(Args)]
 pub struct Scope {
     #[command(flatten)]
     pub project: Project,
-    #[arg(long = "dataset", value_name = "NAME")]
-    pub datasets: Vec<String>,
+    /// Name of the dataset to run
+    pub dataset: String,
 }
 
 #[derive(Args)]
 pub struct Select {
-    /// Limit to a case (repeatable)
+    /// Limit to case(s)
     #[arg(long = "case", value_name = "NAME")]
     pub cases: Vec<String>,
-    /// Limit to cases in a split (repeatable)
+    /// Limit to cases in split(s)
     #[arg(long = "split", value_name = "NAME")]
     pub splits: Vec<String>,
 }
@@ -41,7 +42,7 @@ pub struct RunFlags {
     /// JSON args for the runner, e.g. '{"model": "big"}'
     #[arg(long, value_name = "JSON", value_parser = parse_object)]
     pub args: Option<Object>,
-    /// Extra metadata for results (repeatable)
+    /// Extra metadata field(s) for results
     #[arg(long = "meta", value_name = "KEY=VALUE", value_parser = parse_meta)]
     pub meta: Vec<(String, String)>,
 }
@@ -55,7 +56,7 @@ pub struct WindowFlags {
     /// End of the window, as an RFC 3339 time (default: now)
     #[arg(long, value_name = "TIME")]
     pub window_end: Option<String>,
-    /// Most cases to collect per dataset
+    /// Most cases to collect
     #[arg(long, default_value_t = 500, allow_negative_numbers = true)]
     pub limit: i64,
     /// Fraction of the window's production runs to collect, e.g. 0.1
@@ -71,12 +72,11 @@ impl Project {
 }
 
 impl Scope {
-    /// Imports the code of the selected datasets that run in mode, or of
-    /// every selected dataset in both modes if mode is None.
-    pub fn discover(&self, engine: &mut Engine, mode: Option<Mode>) -> Result<Vec<Discovered>> {
-        let datasets = engine.config().select(&self.datasets, mode)?;
+    /// Imports the dataset's code for mode.
+    pub fn discover(&self, engine: &mut Engine, mode: Mode) -> Result<Discovered> {
+        let dataset = engine.config().dataset(&self.dataset, Some(mode))?;
         report::phase("discover");
-        engine.discover(&datasets)
+        Ok(engine.discover(&[dataset])?.remove(0))
     }
 }
 

@@ -4,7 +4,7 @@ It speaks protocol v1 over fd 3 and fd 4 and forwards each method to a
 function in the module named by the dataset's runner reference, so tests
 control behavior from there.
 
-Its stand-in credentials are set up when the variable their fields name is
+Its stand-in credentials are set up when the variable their id names is
 "good". Logging in prints a line and returns that, unless the variable's name
 ends in REFUSED.
 
@@ -39,38 +39,36 @@ def log(event, **fields):
 
 
 def handle(method, p):
-    if method == "credentials.check":
-        checked = [os.environ.get(c["fields"]["var"]) == "good" for c in p["credentials"]]
-        log("credentials_check", names=[c["name"] for c in p["credentials"]], checked=checked)
-        return {"authenticated": checked}
     if method == "credentials.login":
-        var = p["credential"]["fields"]["var"]
-        log("credentials_login", name=p["credential"]["name"])
+        var = p["id"]
+        log("credentials_login", name=var.lower())
         print(f"logging in to {var}", flush=True)
         if var.endswith("REFUSED"):
             raise RuntimeError("the login was refused")
         return {"env": {var: "good"}}
     ds = load(p["dataset"])
+    if method == "credentials.check":
+        return ds.check_credentials(p["phases"], p.get("cases", []), p.get("judges", []))
     if method == "discover":
         return ds.discover(p["dataset"])
     if method == "args.validate":
         ds.validate_args(p["mode"], p.get("args", {}), p.get("judges", []), p.get("judge_args", {}))
-        return ds.credentials(p["mode"], p.get("judges", []))
+        return {}
     if method == "seed.setup":
         return ds.seed_setup(p["seed"])
     if method == "seed.teardown":
         ds.seed_teardown(p["seed"], p.get("seed_results", {}))
         return {}
     if method == "case.run":
-        return ds.run_case(p["case"], p.get("seed_results", {}), p.get("args", {}), p["conversation_id"])
+        return ds.run_case(p["case"], p.get("seed_results", {}), p.get("args", {}))
+    if method == "case.judge" and p["dataset"]["mode"] == "online":
+        return ds.online_judge(p["case"], p["judges"], p.get("judge_args", {}), p["trace"])
     if method == "case.judge":
         case = p["case"]
         return ds.judge(case, case["run_results"], p.get("judges", []), p.get("seed_results", {}), p["trace"])
     if method == "online.execute":
         w = p["window"]
         return {"cases": ds.collect(w["since"], w["until"], w["limit"], w["sample_rate"], p.get("args", {}))}
-    if method == "online.judge":
-        return ds.online_judge(p["case"], p["judges"], p.get("judge_args", {}), p["trace"])
     raise ValueError(f"unknown method {method!r}")
 
 

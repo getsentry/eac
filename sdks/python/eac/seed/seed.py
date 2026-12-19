@@ -3,9 +3,9 @@ from __future__ import annotations
 import functools
 import inspect
 import sys
-
 from abc import ABC, abstractmethod
-from typing import Any, ClassVar, Sequence
+from collections.abc import Sequence
+from typing import Any, ClassVar
 
 from eac.credential import Credential
 from eac.models import stable_hash
@@ -16,12 +16,7 @@ class Seed(ABC):
 
     name: ClassVar[str]
 
-    #: Set False for a fixture that can never be reused, like an in-memory
-    #: fake. A case that changes its fixtures sets Case(cache=False) instead.
-    cacheable: ClassVar[bool] = True
-
-    #: What setting this seed up and cleaning it up needs. eac checks them
-    #: before seeding and tearing down.
+    # Credentials needed for setup and cleanup. eac checks them before seeding.
     credentials: Sequence[Credential] = ()
 
     def key(self) -> str:
@@ -43,7 +38,8 @@ class Seed(ABC):
         """
 
     def cleanup(self, seed_results: dict[str, Any]) -> None:
-        """Release the fixture. Default is a no-op."""
+        """Release the fixture after the run, for cases with `cache=False`.
+        Cached seeds are kept. Default is a no-op."""
 
     def load_cached(self, key: str) -> dict[str, Any] | None:
         """Return the seed results a cache shared between machines, like a
@@ -59,13 +55,6 @@ class Seed(ABC):
         """Save the results a cached seed was just set up with, for
         load_cached() to return. A failure only warns, since the fixture
         exists either way. Default is a no-op."""
-
-    def delete_cached(self, key: str) -> None:
-        """Remove this seed from the shared cache before eac tears it down,
-        so no machine loads a deleted fixture. key is the one it was set up
-        with, which differs from key() once the seed has changed, as when
-        pruning. If it raises, the seed isn't torn down and stays cached.
-        Default is a no-op."""
 
 
 @functools.cache

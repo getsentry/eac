@@ -54,7 +54,7 @@ Setting up fixtures can be slow, so eac caches them between runs:
 
 - Seeds with the same `key()` are set up once and shared. Every triage case uses `Incident()`, so they all share one incident.
 - By default, the key changes when you edit the seed's code.
-- `eac offline prune` cleans up seeds nothing uses anymore.
+- eac never tears down cached seeds. Delete `.eac/seed-cache.json` to start over.
 
 If instances of a seed differ by their constructor arguments, add those to the key:
 
@@ -67,11 +67,11 @@ def key(self) -> str:
 
 </LanguageCode>
 
-If a case changes its fixtures, use `Case(cache=False)` to get a fresh one each run. If a seed can never be reused, set `cacheable = False` on it.
+If a case changes its fixtures, or uses a seed that can never be reused, use `Case(cache=False)` to get a fresh one each run.
 
 ## Sharing across machines
 
-The cache lives on your machine by default. To share fixtures across CI jobs, store them somewhere shared by implementing `load_cached`, `save_cached` and `delete_cached`:
+The cache lives on your machine by default. To share fixtures across CI jobs, store them somewhere shared by implementing `load_cached` and `save_cached`:
 
 <LanguageCode>
 
@@ -83,9 +83,6 @@ class SharedSeed(Seed):
 
     def save_cached(self, key: str, seed_results: dict[str, Any]) -> None:
         bucket.put(f"seeds/{self.name}/{key}", seed_results)
-
-    def delete_cached(self, key: str) -> None:
-        bucket.delete(f"seeds/{self.name}/{key}")
 ```
 
 </LanguageCode>

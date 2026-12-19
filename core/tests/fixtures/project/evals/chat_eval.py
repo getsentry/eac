@@ -53,38 +53,39 @@ CASES = [
 def discover(dataset):
     log("discover", dataset=dataset)
     if dataset["mode"] == "offline":
-        cases = copy.deepcopy(CASES)
-        for seed in (seed for case in cases for seed in case.get("seeds", [])):
-            if credentials := needs("seed"):
-                seed["credentials"] = credentials
-        return {"cases": cases}
+        return {"cases": copy.deepcopy(CASES)}
     return {}
 
 
 def needs(part):
-    """The stand-in credentials needs.json lists for part: seed, runner or judge."""
+    """The variables needs.json lists for part: seed, runner or judge."""
     try:
         with open("needs.json") as f:
             names = json.load(f).get(part, [])
     except FileNotFoundError:
         return []
-    return [
-        {
-            "path": "fixture:Token",
-            "fields": {"var": var},
-            "name": var.lower(),
-            "manual": var.endswith("MANUAL"),
-        }
-        for var in names
-    ]
+    return names
 
 
-def credentials(mode, judges):
-    """What args.validate reports the runner and the run's judges need."""
-    judge = needs("judge")
+def check_credentials(phases, cases, judges):
+    """Checks what the phases need, once each: the picked cases' seeds, the
+    runner and the judges."""
+    picked = [c for c in CASES if c["name"] in cases]
+    needed = []
+    if "seed" in phases and any(c.get("seeds") for c in picked):
+        needed += needs("seed")
+    if "execute" in phases:
+        needed += needs("runner")
+    if "judge" in phases and (picked or judges):
+        needed += needs("judge")
+    needed = list(dict.fromkeys(needed))
+    checked = [os.environ.get(var) == "good" for var in needed]
+    log("credentials_check", names=[var.lower() for var in needed], checked=checked)
     return {
-        "runner_credentials": needs("runner"),
-        "judge_credentials": {name: judge for name in judges or ["matches"]} if judge else {},
+        "credentials": [
+            {"id": var, "name": var.lower(), "manual": var.endswith("MANUAL"), "authenticated": ok}
+            for var, ok in zip(needed, checked)
+        ]
     }
 
 
@@ -178,17 +179,16 @@ def trace(reply, conversation_id):
     }
 
 
-def run_case(case, seed_results, args, conversation_id):
+def run_case(case, seed_results, args):
     log(
         "run",
         case=case["name"],
         seed_results=sorted(seed_results),
         args=args,
-        conversation_id=conversation_id,
         together=together("run", case["name"]),
     )
     run_results = {"reply": case["input"]["reply"], "model": args.get("model"), "attributes": {"turns": 1}}
-    return {"run_results": run_results, "trace": trace(run_results["reply"], conversation_id)}
+    return {"run_results": run_results, "trace": trace(run_results["reply"], f"conv-{case['name']}")}
 
 
 def judge(case, run_results, judges, seed_results, trace):

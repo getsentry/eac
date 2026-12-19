@@ -18,12 +18,7 @@ class FoundIssueJudge(Judge):
 
     name = "found_issue"
 
-    def judge(
-        self,
-        case: Case,
-        *,
-        agent_trace: AgentTrace,
-    ) -> Score | None:
+    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
         error = case.expected_output["error"]
         expected = case.seed_results["incident"]["issues"][error] if error else None
         actual = case.run_results.get("issue")
@@ -66,12 +61,7 @@ An LLM judge asks a model to grade the agent's run. Each model call's input repe
 <CodeFile filename="evals/triage/judges/triage_llm_judge.py" source="examples/sentry-assistant-python/evals/triage/judges/triage_llm_judge.py">
 
 ```python
-    def judge(
-        self,
-        case: Case,
-        *,
-        agent_trace: AgentTrace,
-    ) -> Score | None:
+    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
         with client() as openrouter:
             result = openrouter.chat.send(
                 model=self.args.get("model", JUDGE_MODEL),
@@ -113,7 +103,7 @@ def conversation(agent_trace):
 Need settings that change per run, like the judge's model? Pass them with `--judge-args`, keyed by the judge's name:
 
 ```sh
-eac offline run --judge-args '{"triage_llm_judge": {"model": "openai/gpt-6.2-sol"}}'
+eac offline run triage --judge-args '{"triage_llm_judge": {"model": "openai/gpt-6.2-sol"}}'
 ```
 
 The judge gets its entry as `self.args`, a plain dict, or `{}` without one. eac doesn't check what's inside, so check anything you rely on. It does reject a name that no judge in the run has, to catch typos.

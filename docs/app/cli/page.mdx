@@ -10,15 +10,14 @@ Run `eac --help` any time for the full list.
   columns={['Command', 'What it does']}
   widths={[240, 'auto']}
   rows={[
-    ['`eac list`', 'Show the datasets and cases eac found.'],
-    ['`eac offline run`', 'Seed, execute and judge in one go.'],
-    ['`eac offline seed`', 'Set up fixtures and start a new run.'],
+    ['`eac list [DATASET]`', 'Show the datasets and cases eac found.'],
+    ['`eac offline run DATASET`', 'Seed, execute and judge in one go.'],
+    ['`eac offline seed DATASET`', 'Set up fixtures and start a new run.'],
     ['`eac offline execute`', 'Run your system on each case.'],
     ['`eac offline judge`', 'Score the outputs.'],
-    ['`eac offline compare NAME`', 'Run a comparison, one run per arm.'],
-    ['`eac offline prune`', "Clean up cached fixtures nothing uses."],
-    ['`eac online run`', 'Collect production runs and judge them.'],
-    ['`eac online execute`', 'Collect production runs into a new run.'],
+    ['`eac offline compare DATASET NAME`', 'Run a comparison, one run per arm.'],
+    ['`eac online run DATASET`', 'Collect production runs and judge them.'],
+    ['`eac online execute DATASET`', 'Collect production runs into a new run.'],
     ['`eac online judge`', 'Judge a collected run.'],
   ]}
 />
@@ -29,7 +28,6 @@ Run `eac --help` any time for the full list.
   columns={['Flag', 'What it does']}
   widths={[240, 'auto']}
   rows={[
-    ['`--dataset NAME`', 'Only run this dataset.'],
     ['`--case NAME`', 'Only run this case.'],
     ['`--split NAME`', 'Only run cases in this split.'],
     ['`--args JSON`', 'Pass args to your runner, as `self.args`.'],
@@ -43,7 +41,7 @@ Run `eac --help` any time for the full list.
   ]}
 />
 
-`--dataset`, `--case`, `--split` and `--judge` can be repeated.
+A run uses the one dataset it names. `--case`, `--split` and `--judge` can be repeated.
 
 ## Exit codes
 

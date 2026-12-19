@@ -157,6 +157,11 @@ impl AgentTrace {
             .map_err(|e| anyhow!("the agent trace isn't valid: {}: {}", e.path(), e.inner()))
     }
 
+    /// The first `gen_ai.conversation.id` its spans record.
+    pub fn conversation_id(&self) -> Option<&str> {
+        self.spans.iter().find_map(|s| s.attributes.conversation_id.as_deref())
+    }
+
     /// The LLM usage the trace's model call spans record, and how many tools
     /// it ran. Spans like `invoke_agent` often total their children's usage,
     /// so only model calls count. Cost is Sentry's `gen_ai.cost.total_tokens`,

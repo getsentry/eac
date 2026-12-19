@@ -1,4 +1,4 @@
-use std::collections::{BTreeMap, HashSet};
+use std::collections::BTreeMap;
 
 use anyhow::{bail, Result};
 use serde_json::Value;
@@ -17,47 +17,46 @@ impl Engine {
         let mut cache = read_seed_cache(&artifacts)?;
         let mut out = Seeds::default();
 
-        for d in &m.datasets {
-            for seed in d.cases.iter().flat_map(|c| &c.seeds) {
-                let id = seed_id(&d.runtime, seed);
-                if out.seeds.contains_key(&id) {
-                    continue;
-                }
-                let short: String = seed.key.chars().take(8).collect();
-                if let Some(entry) = cache.seeds.get(&id).filter(|_| seed.cache) {
-                    info!("{} ({short}) cached", seed.name);
-                    out.seeds.insert(id, entry.clone());
-                    continue;
-                }
-
-                info!("{} ({short}){}", seed.name, if seed.cache { "" } else { " uncached" });
-                let params = SeedSetupParams { dataset: &d.code, seed };
-                let res: SeedSetupResult = match self.call(&d.runtime, "seed.setup", params) {
-                    Ok(res) => res,
-                    Err(e) => {
-                        // Don't leak the uncached seeds this run already set up.
-                        let _ = self.teardown(out.seeds.values().filter(|e| !e.cached));
-                        return Err(e.context(format!("seeding {}", seed.name)));
-                    }
-                };
-                if res.from_cache {
-                    detail!("{} came from its own cache", seed.name);
-                }
-                let entry = SeedEntry {
-                    seed: seed.clone(),
-                    runtime: d.runtime.clone(),
-                    dataset: d.name.clone(),
-                    code: d.code.clone(),
-                    seed_results: res.seed_results,
-                    cached: seed.cache,
-                };
-                if seed.cache {
-                    // Saved straight away, so a later failure can't lose track of it.
-                    cache.seeds.insert(id.clone(), entry.clone());
-                    write_seed_cache(&artifacts, &cache)?;
-                }
-                out.seeds.insert(id, entry);
+        let d = &m.dataset;
+        for seed in d.cases.iter().flat_map(|c| &c.seeds) {
+            let id = seed_id(&d.runtime, seed);
+            if out.seeds.contains_key(&id) {
+                continue;
             }
+            let short: String = seed.key.chars().take(8).collect();
+            if let Some(entry) = cache.seeds.get(&id).filter(|_| seed.cache) {
+                info!("{} ({short}) cached", seed.name);
+                out.seeds.insert(id, entry.clone());
+                continue;
+            }
+
+            info!("{} ({short}){}", seed.name, if seed.cache { "" } else { " uncached" });
+            let params = SeedSetupParams { dataset: &d.code, seed };
+            let res: SeedSetupResult = match self.call(&d.runtime, "seed.setup", params) {
+                Ok(res) => res,
+                Err(e) => {
+                    // Don't leak the uncached seeds this run already set up.
+                    let _ = self.teardown(out.seeds.values().filter(|e| !e.cached));
+                    return Err(e.context(format!("seeding {}", seed.name)));
+                }
+            };
+            if res.from_cache {
+                detail!("{} came from its own cache", seed.name);
+            }
+            let entry = SeedEntry {
+                seed: seed.clone(),
+                runtime: d.runtime.clone(),
+                dataset: d.name.clone(),
+                code: d.code.clone(),
+                seed_results: res.seed_results,
+                cached: seed.cache,
+            };
+            if seed.cache {
+                // Saved straight away, so a later failure can't lose track of it.
+                cache.seeds.insert(id.clone(), entry.clone());
+                write_seed_cache(&artifacts, &cache)?;
+            }
+            out.seeds.insert(id, entry);
         }
         if out.seeds.is_empty() {
             detail!("no seeds");
@@ -75,32 +74,6 @@ impl Engine {
             }
         }
         first_err.map_or(Ok(()), Err)
-    }
-
-    /// Tears down the locally cached seeds whose ids aren't in `used`, or all
-    /// of them if `used` is None. Seeds that fail to tear down stay cached.
-    /// Returns how many were removed.
-    pub fn prune(&mut self, used: Option<&HashSet<String>>) -> Result<usize> {
-        let artifacts = self.cfg.artifacts.clone();
-        let mut cache = read_seed_cache(&artifacts)?;
-        let mut unused = cache.seeds.clone();
-        unused.retain(|id, _| used.is_none_or(|used| !used.contains(id)));
-        self.check_seed_credentials(unused.values())?;
-
-        let (mut removed, mut first_err) = (0, None);
-        for (id, entry) in unused {
-            match self.teardown_one(&entry) {
-                Ok(()) => {
-                    cache.seeds.remove(&id);
-                    removed += 1;
-                }
-                Err(e) => {
-                    first_err.get_or_insert(e);
-                }
-            }
-        }
-        write_seed_cache(&artifacts, &cache)?;
-        first_err.map_or(Ok(removed), Err)
     }
 
     fn teardown_one(&mut self, entry: &SeedEntry) -> Result<()> {

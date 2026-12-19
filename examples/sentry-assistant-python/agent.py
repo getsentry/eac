@@ -38,9 +38,10 @@ of the function your fix changes, or null>", "root_cause": "<a sentence or two>"
 "fix": "<the change to make>"}"""
 
 
-def triage(alert, *, conversation_id, model=DEFAULT_MODEL):
+def triage(alert, *, model=DEFAULT_MODEL):
     """Investigate `alert` and return the agent's answer and the run's trace,
     saving both."""
+    conversation_id = str(uuid.uuid4())
     log(conversation_id, f"{model}: {alert}")
 
     messages = [
@@ -305,5 +306,5 @@ def log(conversation_id, message):
 
 
 if __name__ == "__main__":
-    answer, _ = triage(" ".join(sys.argv[1:]), conversation_id=str(uuid.uuid4()))
+    answer, _ = triage(" ".join(sys.argv[1:]))
     print(json.dumps(answer, indent=2))

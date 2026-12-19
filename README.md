@@ -2,14 +2,16 @@
 
 # eac (evals-as-code)
 
-eac is a command line tool & SDKs to write evals for AI systems. It handles fixtures, running and judging your AI system, all configurable through code.
+eac is a command line tool & SDKs to write evals for AI systems using agent traces as the primary input to judge. 
+
+It handles fixtures, running and judging your AI system, all configurable through code.
 
 📚 [Full Documentation](https://eac.sentry.dev)
 
 > [!WARNING]
 > eac is an early release, used internally at Sentry. There may be breaking changes in the future.
 
-## Get started
+## Get started (Python example)
 
 ### 1. Install
 
@@ -17,8 +19,6 @@ eac is a command line tool & SDKs to write evals for AI systems. It handles fixt
 curl -fsSL https://eac.sentry.dev/install | bash   # the CLI, on macOS or Linux
 pip install eac-sdk                                # the SDK, needs Python 3.11+
 ```
-
-To build the CLI from source instead, run `make install` in the repo (needs Rust 1.87+).
 
 ### 2. Write an eval
 
@@ -46,12 +46,7 @@ def reply(query: str) -> str:
 
 class ChatRunner(OfflineRunner):
 
-    def run_case(
-        self,
-        case: Case,
-        *,
-        conversation_id: str,
-    ) -> tuple[dict[str, Any], AgentTrace]:
+    def run_case(self, case: Case) -> tuple[dict[str, Any], AgentTrace]:
         response = reply(case.input["query"])
         # The agent's run as OpenTelemetry spans, e.g. fetched from Sentry.
         # This stand-in is one model call.
@@ -63,12 +58,8 @@ class ChatRunner(OfflineRunner):
 class Greets(Judge):
     name = "greets_judge"
 
-    def judge(
-        self,
-        case: Case,
-        *,
-        agent_trace: AgentTrace,
-    ) -> Score | None:
+    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
+        # Judge using either the outputs from run_case or the agent trace of the entire run
         response = case.run_results.get("response", "")
         if "hello" in response:
             return Score(name=self.name, score=1.0)
@@ -91,7 +82,7 @@ CASES = [
 eac seeds fixtures, runs each case, judges the output and prints the results.
 
 ```sh
-eac offline run --dataset chat
+eac offline run chat
 ```
 
 ```text

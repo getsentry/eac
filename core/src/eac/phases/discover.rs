@@ -1,11 +1,8 @@
-use std::collections::BTreeMap;
-
 use anyhow::{Context, Result};
+use serde_json::Value;
 
 use crate::eac::{Dataset, DatasetConfig, Engine};
-use crate::schema::{
-    ArgsValidateParams, ArgsValidateResult, Case, DiscoverParams, DiscoverResult, Mode, Object,
-};
+use crate::schema::{ArgsValidateParams, Case, DiscoverParams, DiscoverResult, Mode, Object};
 
 /// A dataset as its dataset.yml defines it and its code describes it, before
 /// any case selection.
@@ -29,8 +26,6 @@ impl Discovered {
             args: Object::new(),
             judges: vec![],
             judge_args: Object::new(),
-            runner_credentials: vec![],
-            judge_credentials: BTreeMap::new(),
             cases,
         }
     }
@@ -61,9 +56,8 @@ impl Engine {
             .with_context(|| format!("discovering {} dataset {}", mode.as_str(), config.name))
     }
 
-    /// Stores the run's args on d, along with what its runner and judges
-    /// need, which the dataset's SDK reports. The SDK may reject the args
-    /// before any work starts.
+    /// Stores the run's args on d. The SDK can reject them, or judges it can't
+    /// build, before anything runs.
     pub fn validate_args(&mut self, d: &mut Dataset, args: &Object) -> Result<()> {
         let params = ArgsValidateParams {
             dataset: &d.code,
@@ -72,11 +66,9 @@ impl Engine {
             judges: &d.judges,
             judge_args: &d.judge_args,
         };
-        let res: ArgsValidateResult = (self.call(&d.runtime, "args.validate", params))
+        (self.call::<Value>(&d.runtime, "args.validate", params))
             .with_context(|| format!("validating dataset {}", d.name))?;
         d.args = args.clone();
-        d.runner_credentials = res.runner_credentials;
-        d.judge_credentials = res.judge_credentials;
         Ok(())
     }
 }

@@ -58,9 +58,6 @@ pub struct Config {
     /// against it, and workers run in it.
     pub root: PathBuf,
     pub artifacts: PathBuf,
-    /// The directory eac was pointed at, if below root. Commands default to
-    /// the datasets under it.
-    pub scope: Option<PathBuf>,
     pub runtimes: BTreeMap<String, Runtime>,
     /// Every dataset.yml under root, in path order.
     pub datasets: Vec<DatasetConfig>,
@@ -120,7 +117,6 @@ impl Config {
         }
 
         Ok(Config {
-            scope: (start != root && start.starts_with(&root)).then_some(start),
             env_file: read_env_file(&root.join(ENV_FILE))?,
             credentials_env: read_saved_credentials(&artifacts.join(SAVED_CREDENTIALS))?,
             runtimes: eac_yml.runtimes,
@@ -130,29 +126,17 @@ impl Config {
         })
     }
 
-    /// Picks the datasets that run in mode, with only that mode's section, or
-    /// every dataset with both if mode is None. With no names, picks those
-    /// under the scope directory, or all of them if none are.
-    pub fn select(&self, names: &[String], mode: Option<Mode>) -> Result<Vec<DatasetConfig>> {
+    /// Finds a dataset by name. With a mode, only that mode's section is kept.
+    pub fn dataset(&self, name: &str, mode: Option<Mode>) -> Result<DatasetConfig> {
         let candidates: Vec<DatasetConfig> =
             self.datasets.iter().filter_map(|d| d.only(mode)).collect();
-        if let Some(unknown) = names.iter().find(|n| !candidates.iter().any(|d| &d.name == *n)) {
-            let mode = mode.map_or(String::new(), |m| format!("{} ", m.as_str()));
-            let mut known: Vec<&str> = candidates.iter().map(|d| d.name.as_str()).collect();
-            known.sort_unstable();
-            bail!("unknown {mode}dataset {unknown:?}; try one of: {}", join_or_none(known));
+        if let Some(d) = candidates.iter().find(|d| d.name == name) {
+            return Ok(d.clone());
         }
-        if !names.is_empty() {
-            return Ok(candidates.into_iter().filter(|d| names.contains(&d.name)).collect());
-        }
-        let in_scope: Vec<DatasetConfig> =
-            candidates.iter().filter(|d| self.in_scope(d)).cloned().collect();
-        Ok(if in_scope.is_empty() { candidates } else { in_scope })
-    }
-
-    /// Whether d's dataset.yml is under the scope directory, if there is one.
-    fn in_scope(&self, d: &DatasetConfig) -> bool {
-        self.scope.as_ref().is_none_or(|scope| self.root.join(&d.file).starts_with(scope))
+        let mode = mode.map_or(String::new(), |m| format!("{} ", m.as_str()));
+        let mut known: Vec<&str> = candidates.iter().map(|d| d.name.as_str()).collect();
+        known.sort_unstable();
+        bail!("unknown {mode}dataset {name:?}; try one of: {}", join_or_none(known));
     }
 
     /// Adds vars to the saved credentials, which later commands load, and
@@ -314,10 +298,9 @@ online:
         assert_eq!(offline.comparisons[0].judges, ["matches"]);
         assert_eq!(online.runner, "./evals/chat/runner.py:Prod");
 
-        let picked = cfg.select(&["chat".into(), "chat".into()], Some(Mode::Offline)).unwrap();
-        assert_eq!(picked.len(), 1);
-        assert!(picked[0].online.is_none(), "only the offline section");
-        assert!(format!("{:#}", cfg.select(&["nope".into()], Some(Mode::Offline)).unwrap_err())
+        let picked = cfg.dataset("chat", Some(Mode::Offline)).unwrap();
+        assert!(picked.online.is_none(), "only the offline section");
+        assert!(format!("{:#}", cfg.dataset("nope", Some(Mode::Offline)).unwrap_err())
             .contains("unknown offline dataset \"nope\"; try one of: chat"));
     }
 
@@ -360,7 +343,6 @@ online:
         fs::create_dir(repo.join(".git")).unwrap();
         let cfg = Config::load(&chat).unwrap();
         assert_eq!(cfg.root, repo);
-        assert_eq!(cfg.scope.as_deref(), Some(chat.as_path()));
         assert_eq!(cfg.datasets[0].file, FILE);
 
         write(&repo.join("evals/eac.yml"), "");

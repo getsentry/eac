@@ -33,17 +33,6 @@ class ArgsValidateParams(TypedDict):
     mode: Mode
 
 
-class ArgsValidateResult(TypedDict):
-    judge_credentials: NotRequired[dict[str, list[Credential]]]
-    """
-    The credentials each of the run's judges needs by judge name.
-    """
-    runner_credentials: NotRequired[list[Credential]]
-    """
-    The credentials the runner needs.
-    """
-
-
 class Case(TypedDict):
     """
     An offline case's name.
@@ -81,7 +70,7 @@ class CaseJudgeParams(TypedDict):
     """
     judges: NotRequired[list[str]]
     """
-    Judges to use instead of the case's own. Empty defaults to the case's judges.
+    Judges to use instead of the case's own, from --judge online or a comparison. Empty uses the case's judges.
     """
     seed_results: NotRequired[dict[str, dict[str, Any]]]
     trace: AgentTrace
@@ -89,7 +78,7 @@ class CaseJudgeParams(TypedDict):
 
 class CaseJudgeResult(TypedDict):
     """
-    What case.judge and online.judge return.
+    What case.judge returns.
     """
 
     judge_results: NotRequired[list[Score]]
@@ -98,10 +87,6 @@ class CaseJudgeResult(TypedDict):
 class CaseRunParams(TypedDict):
     args: NotRequired[dict[str, Any]]
     case: Case
-    conversation_id: str
-    """
-    The ID to tag the agent's run with.
-    """
     dataset: DatasetRef
     seed_results: NotRequired[dict[str, dict[str, Any]]]
     """
@@ -110,10 +95,6 @@ class CaseRunParams(TypedDict):
 
 
 class CaseRunResult(TypedDict):
-    conversation_id: NotRequired[str | None]
-    """
-    The conversation ID the agent used, if it isn't the one eac sent.
-    """
     run_results: NotRequired[dict[str, Any] | None]
     """
     Saved for the judge phase, so it must be JSON.
@@ -158,9 +139,13 @@ class Credential(TypedDict):
     A credential a seed, runner or judge needs, like a token or a CLI login.
     """
 
-    fields: NotRequired[dict[str, Any]]
+    authenticated: NotRequired[bool]
     """
-    The arguments its class is built with.
+    Whether it's set up and works.
+    """
+    id: str
+    """
+    Set by the SDK. Equal credentials share an id.
     """
     manual: NotRequired[bool]
     """
@@ -170,25 +155,37 @@ class Credential(TypedDict):
     """
     Shown in status lines and prompts, like "github".
     """
-    path: str
-    """
-    The credential's class, as a code reference.
-    """
 
 
 class CredentialsCheckParams(TypedDict):
-    credentials: list[Credential]
+    cases: NotRequired[list[str]]
+    """
+    The run's cases. Only their seeds and judges count. Offline only.
+    """
+    dataset: DatasetRef
+    judges: NotRequired[list[str]]
+    """
+    Judges that replace the cases' own, as in args.validate.
+    """
+    phases: list[Phase]
+    """
+    The phases about to run. Seed needs the seeds' credentials, execute the runner's and judge the judges'.
+    """
 
 
 class CredentialsCheckResult(TypedDict):
-    authenticated: NotRequired[list[bool]]
+    credentials: NotRequired[list[Credential]]
     """
-    Whether each credential is set up and works, in the order sent.
+    Each credential the phases need, once, with whether it works.
     """
 
 
 class CredentialsLoginParams(TypedDict):
-    credential: Credential
+    dataset: DatasetRef
+    """
+    The dataset that reported the credential.
+    """
+    id: str
 
 
 class CredentialsLoginResult(TypedDict):
@@ -284,18 +281,10 @@ class OnlineExecuteResult(TypedDict):
     cases: NotRequired[list[CollectedCase]]
 
 
-class OnlineJudgeParams(TypedDict):
-    case: Case
-    dataset: DatasetRef
-    judge_args: NotRequired[dict[str, Any]]
-    """
-    --judge-args, by judge name.
-    """
-    judges: list[str]
-    """
-    The judges picked with --judge.
-    """
-    trace: AgentTrace
+Phase: TypeAlias = Literal['seed', 'execute', 'judge']
+"""
+A run phase. eac checks its credentials before it starts.
+"""
 
 
 class Ready(TypedDict):
@@ -355,10 +344,6 @@ class Seed(TypedDict):
     cache: NotRequired[bool]
     """
     Whether to keep the seed for later runs, instead of tearing it down after this one.
-    """
-    credentials: NotRequired[list[Credential]]
-    """
-    The credentials setting it up or tearing it down needs.
     """
     key: str
     name: str

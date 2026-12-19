@@ -78,7 +78,7 @@ const JUDGE_ARGS: &str = r#"JSON args for the judges, by judge name, e.g. '{"llm
 pub struct ListArgs {
     #[command(flatten)]
     pub project: Project,
-    /// Only list this dataset
+    /// Name of the dataset. Lists every dataset when left out
     pub dataset: Option<String>,
     #[command(flatten)]
     pub select: Select,

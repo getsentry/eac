@@ -54,7 +54,7 @@ Setting up fixtures can be slow, so eac caches them between runs:
 
 - Seeds with the same `key()` are set up once and shared. Every triage case uses `Incident()`, so they all share one incident.
 - By default, the key changes when you edit the seed's code.
-- `eac offline prune` cleans up seeds nothing uses anymore.
+- `eac offline prune <dataset>` tears down seeds no case uses anymore. `--all` tears down every one.
 
 If instances of a seed differ by their constructor arguments, add those to the key:
 
@@ -67,7 +67,7 @@ def key(self) -> str:
 
 </LanguageCode>
 
-If a case changes its fixtures, use `Case(cache=False)` to get a fresh one each run. If a seed can never be reused, set `cacheable = False` on it.
+If a case changes its fixtures, or uses a seed that can never be reused, use `Case(cache=False)` to get a fresh one each run.
 
 ## Sharing across machines
 

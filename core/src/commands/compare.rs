@@ -1,7 +1,6 @@
 //! `eac offline compare`: one run per arm of a dataset's comparison.
 
 use std::collections::{BTreeSet, HashSet};
-use std::slice;
 
 use anyhow::{bail, Context, Result};
 
@@ -16,27 +15,17 @@ use crate::schema::Mode;
 pub fn compare(a: &CompareArgs) -> Result<()> {
     let mut engine = a.scope.project.engine()?;
     engine.set_concurrency(a.concurrency);
-    let found = a.scope.discover(&mut engine, Some(Mode::Offline))?;
-    let (mut matching, mut available) = (Vec::new(), Vec::new());
-    for d in &found {
-        for c in d.config.offline.iter().flat_map(|o| &o.comparisons) {
-            available.push(format!("{}.{}", d.config.name, c.name));
-            if c.name == a.comparison {
-                matching.push((d, c));
-            }
-        }
-    }
-    if matching.is_empty() {
+    let d = a.scope.discover(&mut engine, Mode::Offline)?;
+    let comparisons = d.config.offline.as_ref().map_or(&[][..], |o| &o.comparisons);
+    let Some(comparison) = comparisons.iter().find(|c| c.name == a.comparison) else {
         bail!(
-            "no selected dataset has a comparison named {:?}; available: {}",
+            "dataset {} has no comparison named {:?}; available: {}",
+            d.config.name,
             a.comparison,
-            join_or_none(available)
+            join_or_none(comparisons.iter().map(|c| c.name.as_str()))
         );
-    }
-    for (d, comparison) in matching {
-        compare_dataset(&mut engine, d, comparison, a)?;
-    }
-    Ok(())
+    };
+    compare_dataset(&mut engine, &d, comparison, a)
 }
 
 fn compare_dataset(
@@ -61,7 +50,7 @@ fn compare_dataset(
             selection.splits.push(split.clone());
         }
     }
-    let mut base = select(slice::from_ref(d), &selection)?.remove(0);
+    let mut base = select(d, &selection)?;
     // The comparison's judges replace each case's own judges.
     if !comparison.judges.is_empty() {
         let used: BTreeSet<&str> =
@@ -98,19 +87,15 @@ fn compare_dataset(
             .with_context(|| format!("{label} arm {}", arm.name))?;
         arms.push((arm.name.clone(), dataset));
     }
-    let datasets: Vec<Dataset> = arms.iter().map(|(_, d)| d.clone()).collect();
-    engine.check_credentials(&datasets, ALL_PHASES)?;
+    // Arms only differ by args, so they share credentials.
+    engine.check_credentials(&base, ALL_PHASES)?;
 
     // Each arm seeds separately. Cached seeds come from the shared seed cache,
     // and uncached ones are fresh because the agent may change them.
     let mut rows = Vec::new();
     for (arm, dataset) in arms {
-        let m = Manifest {
-            comparison: Some(ArmRef { comparison: comparison.name.clone(), arm: arm.clone() }),
-            metadata: a.meta.iter().cloned().collect(),
-            datasets: vec![dataset],
-            ..Default::default()
-        };
+        let mut m = Manifest::new(dataset, a.meta.iter().cloned().collect());
+        m.comparison = Some(ArmRef { comparison: comparison.name.clone(), arm: arm.clone() });
         let (run, m) = create_run(engine, m)?;
         report::phase(&format!("arm {arm}"));
         info!("run {}", run.id);

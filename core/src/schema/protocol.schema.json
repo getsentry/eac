@@ -46,28 +46,6 @@
       ],
       "type": "object"
     },
-    "ArgsValidateResult": {
-      "properties": {
-        "judge_credentials": {
-          "additionalProperties": {
-            "items": {
-              "$ref": "#/$defs/Credential"
-            },
-            "type": "array"
-          },
-          "description": "The credentials each of the run's judges needs by judge name.",
-          "type": "object"
-        },
-        "runner_credentials": {
-          "description": "The credentials the runner needs.",
-          "items": {
-            "$ref": "#/$defs/Credential"
-          },
-          "type": "array"
-        }
-      },
-      "type": "object"
-    },
     "Case": {
       "description": "An offline case's name.",
       "properties": {
@@ -142,7 +120,7 @@
           "type": "object"
         },
         "judges": {
-          "description": "Judges to use instead of the case's own. Empty defaults to the case's judges.",
+          "description": "Judges to use instead of the case's own, from --judge online or a comparison. Empty uses the case's judges.",
           "items": {
             "type": "string"
           },
@@ -166,7 +144,7 @@
       "type": "object"
     },
     "CaseJudgeResult": {
-      "description": "What case.judge and online.judge return.",
+      "description": "What case.judge returns.",
       "properties": {
         "judge_results": {
           "items": {
@@ -185,10 +163,6 @@
         "case": {
           "$ref": "#/$defs/Case"
         },
-        "conversation_id": {
-          "description": "The ID to tag the agent's run with.",
-          "type": "string"
-        },
         "dataset": {
           "$ref": "#/$defs/DatasetRef"
         },
@@ -202,20 +176,12 @@
       },
       "required": [
         "dataset",
-        "case",
-        "conversation_id"
+        "case"
       ],
       "type": "object"
     },
     "CaseRunResult": {
       "properties": {
-        "conversation_id": {
-          "description": "The conversation ID the agent used, if it isn't the one eac sent.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "run_results": {
           "description": "Saved for the judge phase, so it must be JSON.",
           "type": [
@@ -301,9 +267,13 @@
     "Credential": {
       "description": "A credential a seed, runner or judge needs, like a token or a CLI login.",
       "properties": {
-        "fields": {
-          "description": "The arguments its class is built with.",
-          "type": "object"
+        "authenticated": {
+          "description": "Whether it's set up and works.",
+          "type": "boolean"
+        },
+        "id": {
+          "description": "Set by the SDK. Equal credentials share an id.",
+          "type": "string"
         },
         "manual": {
           "description": "Can only be set up by hand, so eac doesn't offer to log in.",
@@ -312,38 +282,53 @@
         "name": {
           "description": "Shown in status lines and prompts, like \"github\".",
           "type": "string"
-        },
-        "path": {
-          "description": "The credential's class, as a code reference.",
-          "type": "string"
         }
       },
       "required": [
-        "path",
+        "id",
         "name"
       ],
       "type": "object"
     },
     "CredentialsCheckParams": {
       "properties": {
-        "credentials": {
+        "cases": {
+          "description": "The run's cases. Only their seeds and judges count. Offline only.",
           "items": {
-            "$ref": "#/$defs/Credential"
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "dataset": {
+          "$ref": "#/$defs/DatasetRef"
+        },
+        "judges": {
+          "description": "Judges that replace the cases' own, as in args.validate.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "phases": {
+          "description": "The phases about to run. Seed needs the seeds' credentials, execute the runner's and judge the judges'.",
+          "items": {
+            "$ref": "#/$defs/Phase"
           },
           "type": "array"
         }
       },
       "required": [
-        "credentials"
+        "dataset",
+        "phases"
       ],
       "type": "object"
     },
     "CredentialsCheckResult": {
       "properties": {
-        "authenticated": {
-          "description": "Whether each credential is set up and works, in the order sent.",
+        "credentials": {
+          "description": "Each credential the phases need, once, with whether it works.",
           "items": {
-            "type": "boolean"
+            "$ref": "#/$defs/Credential"
           },
           "type": "array"
         }
@@ -352,12 +337,17 @@
     },
     "CredentialsLoginParams": {
       "properties": {
-        "credential": {
-          "$ref": "#/$defs/Credential"
+        "dataset": {
+          "$ref": "#/$defs/DatasetRef",
+          "description": "The dataset that reported the credential."
+        },
+        "id": {
+          "type": "string"
         }
       },
       "required": [
-        "credential"
+        "dataset",
+        "id"
       ],
       "type": "object"
     },
@@ -536,36 +526,14 @@
       },
       "type": "object"
     },
-    "OnlineJudgeParams": {
-      "properties": {
-        "case": {
-          "$ref": "#/$defs/Case"
-        },
-        "dataset": {
-          "$ref": "#/$defs/DatasetRef"
-        },
-        "judge_args": {
-          "description": "--judge-args, by judge name.",
-          "type": "object"
-        },
-        "judges": {
-          "description": "The judges picked with --judge.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "trace": {
-          "$ref": "#/$defs/AgentTrace"
-        }
-      },
-      "required": [
-        "dataset",
-        "case",
-        "judges",
-        "trace"
+    "Phase": {
+      "description": "A run phase. eac checks its credentials before it starts.",
+      "enum": [
+        "seed",
+        "execute",
+        "judge"
       ],
-      "type": "object"
+      "type": "string"
     },
     "Ready": {
       "description": "The first line a worker sends.",
@@ -700,13 +668,6 @@
         "cache": {
           "description": "Whether to keep the seed for later runs, instead of tearing it down after this one.",
           "type": "boolean"
-        },
-        "credentials": {
-          "description": "The credentials setting it up or tearing it down needs.",
-          "items": {
-            "$ref": "#/$defs/Credential"
-          },
-          "type": "array"
         },
         "key": {
           "type": "string"
@@ -1026,14 +987,12 @@
       "properties": {
         "args.validate": {
           "additionalProperties": false,
-          "description": "Returns the credentials the run's runner and judges need.",
+          "description": "Checks the run's args and judges before anything runs.",
           "properties": {
             "params": {
               "$ref": "#/$defs/ArgsValidateParams"
             },
-            "result": {
-              "$ref": "#/$defs/ArgsValidateResult"
-            }
+            "result": true
           },
           "required": [
             "params",
@@ -1077,7 +1036,7 @@
         },
         "credentials.check": {
           "additionalProperties": false,
-          "description": "Checks whether each credential is set up and works.",
+          "description": "Returns the credentials the phases need and whether each works.",
           "properties": {
             "params": {
               "$ref": "#/$defs/CredentialsCheckParams"
@@ -1143,23 +1102,6 @@
           ],
           "type": "object"
         },
-        "online.judge": {
-          "additionalProperties": false,
-          "description": "Scores a collected case with the judges picked with --judge.",
-          "properties": {
-            "params": {
-              "$ref": "#/$defs/OnlineJudgeParams"
-            },
-            "result": {
-              "$ref": "#/$defs/CaseJudgeResult"
-            }
-          },
-          "required": [
-            "params",
-            "result"
-          ],
-          "type": "object"
-        },
         "seed.setup": {
           "additionalProperties": false,
           "description": "Sets up a seed, or loads a cached one from its own cache.",
@@ -1201,7 +1143,6 @@
         "credentials.login",
         "discover",
         "online.execute",
-        "online.judge",
         "seed.setup",
         "seed.teardown"
       ],

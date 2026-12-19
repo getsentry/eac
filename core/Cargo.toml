@@ -30,5 +30,4 @@ serde_yaml = "0.9"
 tempfile = "3"
 # For the notice when a newer release is out.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
-uuid = { version = "1", features = ["v4"] }
 which = "8"

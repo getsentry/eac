@@ -2,37 +2,21 @@ from __future__ import annotations
 
 from abc import ABC, abstractmethod
 from collections.abc import Mapping
-from typing import Any, Self
 
 
 class Credential(ABC):
-    """Credentials a seed, runner or judge needs, such as a token in .env or
-    a CLI login.
+    """Credentials a seed/runner/judge requires, such as a token in .env or a CLI login.
 
     List them in `credentials` on a Seed, Judge or runner. Before each phase,
-    eac checks every distinct credential the phase needs and stops if one
-    isn't set up. On a terminal it offers to log in first.
-
-    eac rebuilds credentials in other processes from their class and
-    arguments, so build them with JSON values. Credentials with the same class
-    and arguments are checked once.
+    eac checks every credential the phase needs and stops if one isn't set up.
     """
 
     #: Shown in status lines and prompts, e.g. "github".
     name: str
 
-    def __new__(cls, /, *args: Any, **kwargs: Any) -> Self:
-        if cls.__init__ is object.__init__ and (args or kwargs):
-            raise TypeError(f"{cls.__qualname__}() takes no arguments")
-        credential = super().__new__(cls)
-        # object.__setattr__ works on frozen dataclasses too.
-        object.__setattr__(credential, "_eac_built_with", (args, kwargs))
-        return credential
-
     @abstractmethod
     def is_authenticated(self, env: Mapping[str, str]) -> bool:
-        """Whether the credentials are present and still work. `env` is the
-        environment, which includes the .env next to eac.yml."""
+        """Whether the credentials are present and still work."""
 
     def authenticate(self) -> dict[str, str]:
         """Obtain the credentials and return any environment variables they

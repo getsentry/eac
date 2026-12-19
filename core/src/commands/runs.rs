@@ -103,9 +103,7 @@ pub fn judge_run(engine: &mut Engine, run: &Run, m: &Manifest) -> Result<Summary
     report::phase("judge");
     let (summary, results) = engine.judge(run, m)?;
     run.write_results(&results)?;
-    for r in &results {
-        report::saved(&run.results_file(&r.dataset_name));
-    }
+    report::saved(&run.results_file(&results.dataset_name));
     report::print_summary(&summary);
     println!("{}", run.id);
     Ok(summary)

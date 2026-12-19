@@ -6,12 +6,7 @@ class FoundCauseJudge(Judge):
 
     name = "found_cause"
 
-    def judge(
-        self,
-        case: Case,
-        *,
-        agent_trace: AgentTrace,
-    ) -> Score | None:
+    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
         expected = case.expected_output["function"]
         actual = case.run_results.get("function")
         

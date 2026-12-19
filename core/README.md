@@ -31,7 +31,7 @@ The CLI drives every run, but your code runs in separate SDK processes. The CLI 
 
 A project's root is the nearest folder with an `eac.yml`, which holds settings that every dataset shares, or else the git repository's root. Each dataset is a `dataset.yml` file that sits next to its code, anywhere under the root.
 
-The CLI finds all of them, checks everything up front into a single `Config`, and then picks the datasets the command applies to.
+The CLI finds all of them and checks everything up front into a single `Config`. Each run uses the one dataset it names, like `eac offline run chat`.
 
 **Workers.** 
 
@@ -94,7 +94,7 @@ eac online judge       score each case with the picked judges                   
 
 **Execute**
 
-Asks each dataset's online runner for the production runs in a time window (`--since`, `--window-end`, `--limit`), sampled at `--sample-rate`, as cases with their outputs and agent traces, and saves each output.
+Asks the dataset's online runner for the production runs in a time window (`--since`, `--window-end`, `--limit`), sampled at `--sample-rate`, as cases with their outputs and agent traces, and saves each output.
 
 **Judge**
 
@@ -213,13 +213,13 @@ online:
   manifest.json                 what was selected, the args, the source (git or CI)
   seeds.json                    results of every seed the run used
   outputs/<ds>/<case>.json      each case's run results and agent trace
-  results/<ds>.json             each dataset's results, see schemas/results.schema.json
+  results/<ds>.json             the dataset's results, see schemas/results.schema.json
 ```
 
 To store or upload results, run your own script on the run's directory after the judge phase. Read only `results/`, whose format [`schemas/results.schema.json`](../schemas/results.schema.json) describes. The other files are eac's own and may change. Every command that judges, `run` included, prints the run's id to stdout, even when cases fail (`compare` prints one per arm). Judging exits with `1` when a case fails, so run the script whatever eac's exit code is:
 
 ```sh
-id=$(eac offline run --dataset chat); ./upload.py ".eac/runs/$id"
+id=$(eac offline run chat); ./upload.py ".eac/runs/$id"
 ```
 
 ## Not built yet

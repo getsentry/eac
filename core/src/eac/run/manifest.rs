@@ -7,9 +7,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::eac::Source;
-use crate::schema::{nullable, Case, Credential, DatasetRef, Mode, Object, Window};
+use crate::schema::{nullable, Case, DatasetRef, Mode, Object, Window};
 
-#[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Manifest {
     #[serde(default)]
     pub id: String,
@@ -26,11 +26,24 @@ pub struct Manifest {
     pub metadata: BTreeMap<String, String>,
     #[serde(default)]
     pub source: Source,
-    #[serde(default, deserialize_with = "nullable")]
-    pub datasets: Vec<Dataset>,
+    pub dataset: Dataset,
 }
 
 impl Manifest {
+    /// A new run of dataset. `create_run` fills in its id, time and source.
+    pub fn new(dataset: Dataset, metadata: BTreeMap<String, String>) -> Manifest {
+        Manifest {
+            id: String::new(),
+            created_at: DateTime::default(),
+            online: false,
+            window: None,
+            comparison: None,
+            metadata,
+            source: Source::default(),
+            dataset,
+        }
+    }
+
     pub fn mode(&self) -> Mode {
         if self.online {
             Mode::Online
@@ -65,12 +78,6 @@ pub struct Dataset {
     /// --judge-args by judge name, kept so a re-judge uses the same ones.
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Object::is_empty")]
     pub judge_args: Object,
-    /// What the runner needs with these args, checked before executing.
-    #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Vec::is_empty")]
-    pub runner_credentials: Vec<Credential>,
-    /// What each judge needs, by judge name, checked before judging.
-    #[serde(default, deserialize_with = "nullable", skip_serializing_if = "BTreeMap::is_empty")]
-    pub judge_credentials: BTreeMap<String, Vec<Credential>>,
     #[serde(default, deserialize_with = "nullable")]
     pub cases: Vec<Case>,
 }

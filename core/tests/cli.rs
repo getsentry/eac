@@ -225,7 +225,7 @@ fn case_names(results: &Value) -> Vec<&str> {
 #[test]
 fn run_writes_results_and_fails_on_a_wrong_case() {
     let p = Project::new(&base());
-    let ran = p.eac(&["offline", "run"]);
+    let ran = p.eac(&["offline", "run", "chat"]);
     ran.code(1).says("1 failed");
     // The run id is printed even though a case failed, so a script can find
     // the results.
@@ -242,7 +242,8 @@ fn run_writes_results_and_fails_on_a_wrong_case() {
     assert_eq!(greets["llm_metrics"]["total_tokens"], 99.0);
     assert_eq!(greets["expected_output"], json!({"reply": "hello"}));
     assert_eq!(greets["attributes"], json!({"turns": 1, "splits": ["smoke"]}));
-    assert!(greets["conversation_id"].as_str().unwrap().starts_with("eval-"));
+    // From the agent trace too.
+    assert_eq!(greets["conversation_id"], "conv-greets");
     assert_eq!(results["run_id"], id);
     assert_eq!(
         results["args"],
@@ -279,7 +280,7 @@ fn run_writes_results_and_fails_on_a_wrong_case() {
 #[test]
 fn phases_run_separately() {
     let p = Project::new(&base());
-    let seeded = p.eac(&["offline", "seed", "--case", "wrong"]);
+    let seeded = p.eac(&["offline", "seed", "chat", "--case", "wrong"]);
     seeded.code(0);
     let id = seeded.stdout.trim().to_string();
     p.eac(&["offline", "execute", "--run", &id]).code(0);
@@ -292,7 +293,7 @@ fn phases_run_separately() {
 #[test]
 fn judging_again_can_change_the_judge_args() {
     let p = Project::new(&base());
-    p.eac(&["offline", "run", "--case", "greets"]).code(0);
+    p.eac(&["offline", "run", "chat", "--case", "greets"]).code(0);
     let strict = json!({"matches": {"strict": true}});
     p.eac(&["offline", "judge", "--judge-args", &strict.to_string()]).code(0);
     // The SDK checks them, and the run records them for its results and the
@@ -312,14 +313,14 @@ fn judging_again_can_change_the_judge_args() {
 #[test]
 fn each_phase_says_where_it_saved_its_output() {
     let p = Project::new(&base());
-    let seeded = p.eac(&["offline", "seed", "--case", "wrong"]);
+    let seeded = p.eac(&["offline", "seed", "chat", "--case", "wrong"]);
     let id = seeded.stdout.trim().to_string();
     seeded.says(&format!("saved .eac/runs/{id}/seeds.json"));
     p.eac(&["offline", "execute", "--run", &id]).says(&format!("saved .eac/runs/{id}/outputs"));
     p.eac(&["offline", "judge", "--run", &id])
         .says(&format!("saved .eac/runs/{id}/results/chat.json"));
 
-    let online = p.eac(&["online", "run", "--judge", "nonempty"]);
+    let online = p.eac(&["online", "run", "chat", "--judge", "nonempty"]);
     let id = online.stdout.trim().to_string();
     online
         .says(&format!("saved .eac/runs/{id}/outputs"))
@@ -329,14 +330,16 @@ fn each_phase_says_where_it_saved_its_output() {
 #[test]
 fn cached_seeds_are_reused_until_pruned() {
     let p = Project::new(&base());
-    p.eac(&["offline", "run", "--split", "smoke"]).code(0);
-    p.eac(&["offline", "run", "--split", "smoke"]).code(0).says("project (project-) cached");
+    p.eac(&["offline", "run", "chat", "--split", "smoke"]).code(0);
+    p.eac(&["offline", "run", "chat", "--split", "smoke"])
+        .code(0)
+        .says("project (project-) cached");
     assert_eq!(p.events("seed_setup").len(), 1);
 
     // A case still uses it, so only --all tears it down.
-    p.eac(&["offline", "prune"]).code(0).says("tore down 0 unused cached seeds");
+    p.eac(&["offline", "prune", "chat"]).code(0).says("tore down 0 unused cached seeds");
     assert!(p.events("seed_teardown").is_empty());
-    p.eac(&["offline", "prune", "--all"]).code(0).says("tore down 1 cached seed");
+    p.eac(&["offline", "prune", "chat", "--all"]).code(0).says("tore down 1 cached seed");
     assert_eq!(names(&p.events("seed_teardown"), "name"), ["project"]);
     assert_eq!(p.json(&p.path(".eac/seed-cache.json"))["seeds"], json!({}));
 }
@@ -344,16 +347,16 @@ fn cached_seeds_are_reused_until_pruned() {
 #[test]
 fn prune_tears_down_cached_seeds_no_case_uses() {
     let p = Project::new(&base());
-    p.eac(&["offline", "run", "--split", "smoke"]).code(0);
+    p.eac(&["offline", "run", "chat", "--split", "smoke"]).code(0);
 
     // Changing the project seed's key leaves the cached one unused.
     let dataset = p.path("evals/chat_eval.py");
     let source = fs::read_to_string(&dataset).unwrap();
     fs::write(&dataset, source.replace("project-1", "project-2")).unwrap();
 
-    p.eac(&["offline", "prune"]).code(0).says("tore down 1 unused cached seed");
-    // It's torn down as cached and with the key it was set up with, so the
-    // seed can forget that key in its own cache.
+    p.eac(&["offline", "prune", "chat"]).code(0).says("tore down 1 unused cached seed");
+    // It's torn down as cached, with the key it was set up with, so the seed
+    // can remove that key from its own cache.
     let torn = p.events("seed_teardown");
     assert_eq!(names(&torn, "name"), ["project"]);
     assert_eq!((&torn[0]["key"], &torn[0]["cache"]), (&json!("project-1"), &json!(true)));
@@ -367,10 +370,10 @@ fn selection_checks_case_and_dataset_names() {
     listed.code(0).says("chat/greets  [smoke]").says("chat/slow  [smoke]  (disabled)");
     assert!(!listed.stderr.contains("chat/wrong"));
 
-    p.eac(&["offline", "run", "--case", "smoke"])
+    p.eac(&["offline", "run", "chat", "--case", "smoke"])
         .code(2)
         .says("unknown case smoke; available: greets, slow, wrong");
-    p.eac(&["offline", "run", "--dataset", "nope"])
+    p.eac(&["offline", "run", "nope"])
         .code(2)
         .says("unknown offline dataset \"nope\"; try one of: chat");
 }
@@ -380,7 +383,7 @@ fn concurrency_runs_cases_at_once_on_workers_of_their_own() {
     let p = Project::new(&base());
     p.edit("evals/dataset.yml", "  comparisons:", "  concurrency: 4\n  comparisons:");
     p.write("rendezvous", "2");
-    let ran = p.eac(&["offline", "run"]);
+    let ran = p.eac(&["offline", "run", "chat"]);
     ran.code(1).says("starting python worker 2");
     assert!(!ran.stderr.contains("python worker 3"), "no more workers than cases");
     // Both cases ran at once, then were judged at once, each on its own worker.
@@ -398,19 +401,19 @@ fn concurrency_runs_cases_at_once_on_workers_of_their_own() {
     // --concurrency overrides dataset.yml.
     fs::remove_file(p.path("rendezvous")).unwrap();
     fs::remove_file(p.path("worker-log.jsonl")).unwrap();
-    p.eac(&["offline", "run", "--concurrency", "1"]).code(1);
+    p.eac(&["offline", "run", "chat", "--concurrency", "1"]).code(1);
     let discovered = &p.events("discover")[0];
     for call in p.events("run").iter().chain(&p.events("judge")) {
         assert_eq!(call["pid"], discovered["pid"], "one worker for everything");
     }
-    p.eac(&["offline", "run", "--concurrency", "0"]).code(2).says("at least 1");
+    p.eac(&["offline", "run", "chat", "--concurrency", "0"]).code(2).says("at least 1");
 }
 
 #[test]
 fn online_cases_are_judged_at_once_with_concurrency() {
     let p = Project::new(&base());
     p.write("rendezvous", "2");
-    let args = ["online", "run", "--judge", "nonempty", "--concurrency", "2"];
+    let args = ["online", "run", "chat", "--judge", "nonempty", "--concurrency", "2"];
     p.eac(&args).code(0).says("chat/trace_0 judged").says("chat/trace_1 judged");
     let calls = p.events("online_judge");
     assert_eq!(calls.len(), 2);
@@ -423,7 +426,7 @@ fn online_cases_are_judged_at_once_with_concurrency() {
 #[test]
 fn invalid_args_fail_before_anything_is_set_up() {
     let p = Project::new(&base());
-    p.eac(&["offline", "run", "--args", r#"{"temperature": 1}"#])
+    p.eac(&["offline", "run", "chat", "--args", r#"{"temperature": 1}"#])
         .code(2)
         .says("validating dataset chat: ValueError: unknown args: temperature");
     assert!(p.runs().is_empty());
@@ -434,7 +437,7 @@ fn invalid_args_fail_before_anything_is_set_up() {
 fn args_and_metadata_reach_the_runner_and_results() {
     let p = Project::new(&base());
     let args = ["--args", r#"{"model": "big"}"#, "--meta", "team=evals"];
-    p.eac(&[&["offline", "run", "--split", "smoke"][..], &args].concat()).code(0);
+    p.eac(&[&["offline", "run", "chat", "--split", "smoke"][..], &args].concat()).code(0);
 
     assert!(p.events("run").iter().all(|e| e["args"] == json!({"model": "big"})));
     let results = p.json(&p.latest().join("results/chat.json"));
@@ -447,7 +450,7 @@ fn args_and_metadata_reach_the_runner_and_results() {
 fn cases_without_a_score_are_skipped_and_dont_fail_the_run() {
     let p = Project::new(&base());
     p.edit("evals/chat_eval.py", "\"score\": 1.0 if ok else 0.0,", "\"score\": None,");
-    p.eac(&["offline", "run"]).code(0).says("2 skipped");
+    p.eac(&["offline", "run", "chat"]).code(0).says("2 skipped");
 
     let results = p.json(&p.latest().join("results/chat.json"));
     assert_eq!(results["cases"][0]["status"], "skipped");
@@ -458,7 +461,7 @@ fn cases_without_a_score_are_skipped_and_dont_fail_the_run() {
 fn a_judge_that_raises_errors_its_case() {
     let p = Project::new(&base());
     p.write("broken-judge", "");
-    p.eac(&["offline", "run", "--case", "greets"])
+    p.eac(&["offline", "run", "chat", "--case", "greets"])
         .code(1)
         .says("chat/greets › flaky: TimeoutError: the LLM timed out")
         .says("1 errored");
@@ -499,7 +502,7 @@ fn a_pull_request_run_records_its_source_from_github_actions() {
         ("GITHUB_REPOSITORY", "getsentry/eac"),
         ("GITHUB_RUN_ID", "42"),
     ];
-    p.eac_with(".", &env, &["offline", "run", "--case", "greets"]).code(0);
+    p.eac_with(".", &env, &["offline", "run", "chat", "--case", "greets"]).code(0);
 
     let results = p.json(&p.latest().join("results/chat.json"));
     assert_eq!(
@@ -527,7 +530,7 @@ fn a_pull_request_run_records_its_source_from_github_actions() {
 #[test]
 fn the_runners_trace_is_saved_for_judging_again() {
     let p = Project::new(&base());
-    p.eac(&["offline", "run", "--case", "greets"]).code(0);
+    p.eac(&["offline", "run", "chat", "--case", "greets"]).code(0);
 
     // eac saved it with the output, as it was, with its own fields, and the
     // judges got it.
@@ -566,12 +569,14 @@ fn the_runners_trace_is_saved_for_judging_again() {
 fn a_case_without_a_valid_trace_errors_without_being_judged() {
     let p = Project::new(&base());
     p.write("no-trace", "");
-    p.eac(&["offline", "run", "--case", "greets"]).code(1).says("LookupError: no trace of eval-");
+    p.eac(&["offline", "run", "chat", "--case", "greets"])
+        .code(1)
+        .says("LookupError: no trace of conv-greets");
     assert!(p.events("judge").is_empty());
 
     fs::remove_file(p.path("no-trace")).unwrap();
     p.write("bad-trace", "");
-    p.eac(&["offline", "run", "--case", "greets"]).code(1).says(
+    p.eac(&["offline", "run", "chat", "--case", "greets"]).code(1).says(
         "the agent trace isn't valid: spans[1].start_time: input contains invalid characters",
     );
     assert!(p.events("judge").is_empty());
@@ -585,20 +590,24 @@ fn a_case_without_a_valid_trace_errors_without_being_judged() {
 fn a_seed_can_come_from_its_own_cache() {
     let p = Project::new(&base());
     p.write("shared-seeds.json", r#"{"project-1": {"id": "shared"}}"#);
-    p.eac(&["offline", "run", "--split", "smoke"]).code(0).says("project came from its own cache");
+    p.eac(&["offline", "run", "chat", "--split", "smoke"])
+        .code(0)
+        .says("project came from its own cache");
     assert!(p.events("seed_setup").is_empty());
     let cache = p.json(&p.path(".eac/seed-cache.json"));
     assert_eq!(cache["seeds"]["python:project-1"]["seed_results"], json!({"id": "shared"}));
 
     // It's in the local seed cache now, so the next run doesn't ask for it.
-    p.eac(&["offline", "run", "--split", "smoke"]).code(0).says("project (project-) cached");
+    p.eac(&["offline", "run", "chat", "--split", "smoke"])
+        .code(0)
+        .says("project (project-) cached");
     assert_eq!(p.events("seed_load").len(), 1);
 }
 
 #[test]
 fn compare_runs_each_arm_with_its_args() {
     let p = Project::new(&base());
-    p.eac(&["offline", "compare", "models", "--split", "smoke"])
+    p.eac(&["offline", "compare", "chat", "models", "--split", "smoke"])
         .code(0)
         .says("COMPARE CHAT.MODELS");
 
@@ -607,7 +616,7 @@ fn compare_runs_each_arm_with_its_args() {
     let manifests: Vec<Value> = runs.iter().map(|r| p.json(&r.join("manifest.json"))).collect();
     assert_eq!(manifests[0]["comparison"]["arm"], "small");
     assert_eq!(manifests[1]["comparison"], json!({"comparison": "models", "arm": "big"}));
-    assert_eq!(manifests[1]["datasets"][0]["args"], json!({"model": "big"}));
+    assert_eq!(manifests[1]["dataset"]["args"], json!({"model": "big"}));
     let args = &p.json(&runs[1].join("results/chat.json"))["args"];
     assert_eq!(args["comparison"], "models");
     assert_eq!(args["arm"], "big");
@@ -617,21 +626,23 @@ fn compare_runs_each_arm_with_its_args() {
     // The comparison names no judges, so each case keeps its own.
     assert!(p.events("judge").iter().all(|e| e["judges"] == json!([])));
 
-    p.eac(&["offline", "compare", "nope"]).code(2).says("available: chat.models, chat.strict");
+    p.eac(&["offline", "compare", "chat", "nope"])
+        .code(2)
+        .says("dataset chat has no comparison named \"nope\"; available: models, strict");
 }
 
 #[test]
 fn a_comparisons_judges_score_every_case() {
     let p = Project::new(&base());
-    p.eac(&["offline", "compare", "strict", "--split", "smoke"]).code(0);
+    p.eac(&["offline", "compare", "chat", "strict", "--split", "smoke"]).code(0);
     assert!(p.events("judge").iter().all(|e| e["judges"] == json!(["matches"])));
     assert!(p.events("validate").iter().all(|e| e["judges"] == json!(["matches"])));
     let manifest = p.json(&p.latest().join("manifest.json"));
-    assert_eq!(manifest["datasets"][0]["judges"], json!(["matches"]));
+    assert_eq!(manifest["dataset"]["judges"], json!(["matches"]));
 
     let p = Project::new(&base());
     p.edit("evals/dataset.yml", "judges: [matches]", "judges: [exact]");
-    p.eac(&["offline", "compare", "strict"]).code(2).says(
+    p.eac(&["offline", "compare", "chat", "strict"]).code(2).says(
         "chat.strict judges with exact, which no case it compares uses; their judges: matches",
     );
 }
@@ -642,6 +653,7 @@ fn judge_args_must_name_a_judge_in_the_run() {
     let args = [
         "online",
         "run",
+        "chat",
         "--judge",
         "polite",
         "--judge-args",
@@ -656,6 +668,7 @@ fn online_run_fetches_the_window_with_judge_args() {
     let args = [
         "online",
         "run",
+        "chat",
         "--judge",
         "nonempty",
         "--judge",
@@ -713,13 +726,13 @@ fn online_run_fetches_the_window_with_judge_args() {
     assert_eq!(conversations, [json!("conv-0"), json!("conv-1")]);
     assert_eq!(results["cases"][1]["llm_metrics"]["total_tokens"], 99.0);
 
-    p.eac(&["online", "run", "--judge", "rude"]).code(2).says("has no online judge rude");
+    p.eac(&["online", "run", "chat", "--judge", "rude"]).code(2).says("has no online judge rude");
 }
 
 #[test]
 fn online_runs_ask_for_a_sample_and_record_its_rate() {
     let p = Project::new(&base());
-    let executed = p.eac(&["online", "execute", "--sample-rate", "0.25"]);
+    let executed = p.eac(&["online", "execute", "chat", "--sample-rate", "0.25"]);
     executed.code(0).says("sample rate 0.25");
     assert_eq!(p.events("collect")[0]["sample_rate"], 0.25);
 
@@ -729,7 +742,7 @@ fn online_runs_ask_for_a_sample_and_record_its_rate() {
     assert_eq!(results["args"]["window"]["sample_rate"], 0.25);
 
     for bad in ["0", "1.5", "-1", "half"] {
-        p.eac(&["online", "run", "--judge", "nonempty", "--sample-rate", bad])
+        p.eac(&["online", "run", "chat", "--judge", "nonempty", "--sample-rate", bad])
             .code(2)
             .says("expected a fraction more than 0 and at most 1");
     }
@@ -739,7 +752,7 @@ fn online_runs_ask_for_a_sample_and_record_its_rate() {
 #[test]
 fn online_runs_can_execute_then_judge() {
     let p = Project::new(&base());
-    let executed = p.eac(&["online", "execute", "--limit", "5"]);
+    let executed = p.eac(&["online", "execute", "chat", "--limit", "5"]);
     executed.code(0);
     let id = executed.stdout.trim().to_string();
     assert_eq!(p.events("collect").len(), 1);
@@ -750,7 +763,7 @@ fn online_runs_can_execute_then_judge() {
     judged.code(0).says("nonempty");
     assert_eq!(judged.stdout.trim(), id);
     let manifest = p.json(&p.path(&format!(".eac/runs/{id}/manifest.json")));
-    assert_eq!(manifest["datasets"][0]["judges"], json!(["nonempty"]));
+    assert_eq!(manifest["dataset"]["judges"], json!(["nonempty"]));
 
     // A re-judge uses the run's last judges, without fetching again.
     p.eac(&["online", "judge", "--run", &id]).code(0);
@@ -769,21 +782,24 @@ fn online_runs_can_execute_then_judge() {
 }
 
 #[test]
-fn datasets_are_picked_by_name_or_the_directory_eac_runs_in() {
+fn runs_name_their_dataset() {
     let p = Project::new(&base());
     p.write("more/more_eval.py", MORE);
     p.write("more/dataset.yml", MORE_DATASET);
 
     p.eac(&["list"]).code(0).says("chat/greets").says("more/greets").says("evals/dataset.yml");
-    let scoped = p.eac_in("more", &["list"]);
-    scoped.code(0).says("more/greets");
-    assert!(!scoped.stderr.contains("chat/"));
-    let named = p.eac(&["list", "--dataset", "more"]);
+    let named = p.eac(&["list", "more"]);
     named.code(0).says("more/greets");
     assert!(!named.stderr.contains("chat/"));
-    p.eac(&["list", "--dataset", "nope"])
-        .code(2)
-        .says("unknown dataset \"nope\"; try one of: chat, more");
+    p.eac(&["list", "nope"]).code(2).says("unknown dataset \"nope\"; try one of: chat, more");
+    p.eac(&["list", "--split", "smoke"]).code(2).says("--case and --split need a dataset");
+
+    // A run needs exactly one dataset.
+    p.eac(&["offline", "run"]).code(2).says("<DATASET>");
+    p.eac(&["offline", "run", "chat", "more"]).code(2);
+    let ran = p.eac(&["offline", "run", "more", "--split", "smoke"]);
+    ran.code(0).says("more/greets");
+    assert!(!ran.stderr.contains("chat/"));
 }
 
 #[test]
@@ -800,15 +816,21 @@ fn every_dataset_needs_its_own_name() {
 fn credentials_are_checked_before_the_phases_that_need_them() {
     let p = Project::new(&base());
     p.write("needs.json", r#"{"seed": ["TOKEN_A"], "runner": ["TOKEN_B"]}"#);
-    p.eac(&["offline", "run"]).code(2).says("✗ token_a").says("token_a: missing or invalid");
+    p.eac(&["offline", "run", "chat"])
+        .code(2)
+        .says("✗ token_a")
+        .says("token_a: missing or invalid");
     assert!(p.runs().is_empty(), "nothing is set up");
     // Both seeds need TOKEN_A, which is checked once.
     let checks = p.events("credentials_check");
     assert_eq!(checks[0]["names"], json!(["token_a", "token_b"]));
 
+    // Only the picked cases' seeds count, and slow has none.
+    p.eac(&["offline", "seed", "chat", "--case", "slow"]).code(0);
+
     // Seeding needs only the seeds' credentials, and executing the runner's.
     p.write(".env", "TOKEN_A=good\n");
-    let seeded = p.eac(&["offline", "seed", "--split", "smoke"]);
+    let seeded = p.eac(&["offline", "seed", "chat", "--split", "smoke"]);
     seeded.code(0).says("✓ token_a");
     let id = seeded.stdout.trim().to_string();
     p.eac(&["offline", "execute", "--run", &id]).code(2).says("token_b: missing or invalid");
@@ -821,7 +843,7 @@ fn credentials_are_checked_before_the_phases_that_need_them() {
 fn credentials_arent_checked_in_ci() {
     let p = Project::new(&base());
     p.write("needs.json", r#"{"seed": ["TOKEN_A"]}"#);
-    p.eac_with(".", &[("CI", "true")], &["offline", "run", "--split", "smoke"]).code(0);
+    p.eac_with(".", &[("CI", "true")], &["offline", "run", "chat", "--split", "smoke"]).code(0);
     assert!(p.events("credentials_check").is_empty());
     // CI other than GitHub Actions is still recorded as CI.
     let results = p.json(&p.latest().join("results/chat.json"));
@@ -836,7 +858,7 @@ fn logins_on_a_terminal_are_saved_for_later_commands() {
     // Before seeding, eac offers to log in to everything the run needs, and
     // Enter means yes. A stale TOKEN_A in the environment loses to the one
     // login saves.
-    let args = ["offline", "run", "--split", "smoke"];
+    let args = ["offline", "run", "chat", "--split", "smoke"];
     let ran = p.eac_on_terminal(&[("TOKEN_A", "stale")], &args, &["", "", ""]);
     ran.code(0)
         .says("Set up token_a now? [Y/n]")
@@ -854,7 +876,7 @@ fn logins_on_a_terminal_are_saved_for_later_commands() {
     assert!(ignore.lines().any(|l| l == "*"), "{ignore}");
 
     // Later commands use them over the stale values in .env and the environment.
-    p.eac_with(".", &[("TOKEN_A", "stale")], &["offline", "run", "--split", "smoke"])
+    p.eac_with(".", &[("TOKEN_A", "stale")], &["offline", "run", "chat", "--split", "smoke"])
         .code(0)
         .says("✓ token_a")
         .says("✓ token_b");
@@ -865,7 +887,7 @@ fn logins_on_a_terminal_are_saved_for_later_commands() {
 fn a_failed_login_says_why() {
     let p = Project::new(&base());
     p.write("needs.json", r#"{"runner": ["TOKEN_REFUSED", "TOKEN_MANUAL"]}"#);
-    let args = ["offline", "run", "--split", "smoke"];
+    let args = ["offline", "run", "chat", "--split", "smoke"];
     // Saying no leaves it to be set up by hand.
     p.eac_on_terminal(&[], &args, &["n"]).code(2).says("token_refused: missing or invalid");
     assert!(p.events("credentials_login").is_empty());
@@ -888,12 +910,12 @@ fn prune_checks_the_seeds_credentials_before_tearing_down() {
     let p = Project::new(&base());
     p.write("needs.json", r#"{"seed": ["TOKEN_A"]}"#);
     p.write(".env", "TOKEN_A=good\n");
-    p.eac(&["offline", "run", "--split", "smoke"]).code(0);
+    p.eac(&["offline", "run", "chat", "--split", "smoke"]).code(0);
 
     p.write(".env", "");
-    p.eac(&["offline", "prune", "--all"]).code(2).says("token_a: missing or invalid");
+    p.eac(&["offline", "prune", "chat", "--all"]).code(2).says("token_a: missing or invalid");
     assert!(p.events("seed_teardown").is_empty());
 
     p.write(".env", "TOKEN_A=good\n");
-    p.eac(&["offline", "prune", "--all"]).code(0).says("tore down 1 cached seed");
+    p.eac(&["offline", "prune", "chat", "--all"]).code(0).says("tore down 1 cached seed");
 }

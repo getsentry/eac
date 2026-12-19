@@ -62,31 +62,30 @@ pub struct Seed {
     /// this one.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub cache: bool,
-    /// The credentials setting it up or tearing it down needs.
-    #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Vec::is_empty")]
-    pub credentials: Vec<Credential>,
 }
 
 /// A credential a seed, runner or judge needs, like a token or a CLI login.
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
 pub struct Credential {
-    /// The credential's class, as a code reference.
-    pub path: String,
-    /// The arguments its class is built with.
-    #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Object::is_empty")]
-    pub fields: Object,
+    /// Set by the SDK. Equal credentials share an id.
+    pub id: String,
     /// Shown in status lines and prompts, like "github".
     pub name: String,
     /// Can only be set up by hand, so eac doesn't offer to log in.
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[serde(default)]
     pub manual: bool,
+    /// Whether it's set up and works.
+    #[serde(default)]
+    pub authenticated: bool,
 }
 
-impl Credential {
-    /// Credentials with the same class and fields are the same.
-    pub fn key(&self) -> String {
-        format!("{}:{}", self.path, Value::Object(self.fields.clone()))
-    }
+/// A run phase. eac checks its credentials before it starts.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum Phase {
+    Seed,
+    Execute,
+    Judge,
 }
 
 /// A judge's score from 0 to 1. Null doesn't count toward pass or fail.
@@ -141,7 +140,7 @@ fn full_sample() -> f64 {
 
 /// Where a dataset's code is, from its dataset.yml. Code references are
 /// `module.path:attr` or `./file.py:attr`, relative to the project root.
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct DatasetRef {
     pub name: String,
     pub mode: Mode,
@@ -156,7 +155,7 @@ pub struct DatasetRef {
 }
 
 /// A judge named in a dataset.yml's online.judges.
-#[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct JudgeRef {
     /// The name --judge and --judge-args use.
     pub name: String,

@@ -1,16 +1,25 @@
 use std::collections::BTreeSet;
 
-use anyhow::Result;
+use anyhow::{bail, Result};
 
 use crate::cli::ListArgs;
 use crate::eac::{select, Discovered};
+use crate::report;
 
 pub fn list(a: &ListArgs) -> Result<()> {
-    let mut engine = a.scope.project.engine()?;
-    let found = a.scope.discover(&mut engine, None)?;
-    // With a selection, list only the cases a run would pick.
-    let picked =
-        if a.select.is_empty() { None } else { Some(select(&found, &a.select.selection())?) };
+    let mut engine = a.project.engine()?;
+    let datasets = match &a.dataset {
+        Some(name) => vec![engine.config().dataset(name, None)?],
+        None => engine.config().datasets.clone(),
+    };
+    report::phase("discover");
+    let found = engine.discover(&datasets)?;
+    // With --case or --split, list only the cases a run would pick.
+    let picked = match (&found[..], a.select.is_empty()) {
+        (_, true) => None,
+        ([d], false) => Some(select(d, &a.select.selection())?),
+        _ => bail!("--case and --split need a dataset, e.g. 'eac list chat --split smoke'"),
+    };
 
     for d in &found {
         let mut about = Vec::new();
@@ -35,9 +44,7 @@ pub fn list(a: &ListArgs) -> Result<()> {
         info!("{:<24} {}  {}", d.config.name, about.join(", "), d.config.file);
 
         let cases: Vec<_> = match &picked {
-            Some(picked) => {
-                picked.iter().filter(|p| p.name == d.config.name).flat_map(|p| &p.cases).collect()
-            }
+            Some(picked) => picked.cases.iter().collect(),
             None => d.cases.iter().collect(),
         };
         for c in cases {

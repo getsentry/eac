@@ -7,12 +7,7 @@ class FoundIssueJudge(Judge):
 
     name = "found_issue"
 
-    def judge(
-        self,
-        case: Case,
-        *,
-        agent_trace: AgentTrace,
-    ) -> Score | None:
+    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
         error = case.expected_output["error"]
         
         expected = case.seed_results["incident"]["issues"][error] if error else None

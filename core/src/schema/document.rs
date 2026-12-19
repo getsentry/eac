@@ -19,9 +19,9 @@ pub fn document() -> Value {
         "discover",
         "Imports the dataset's code and describes it.",
     );
-    m.add::<ArgsValidateParams, ArgsValidateResult>(
+    m.add::<ArgsValidateParams, Value>(
         "args.validate",
-        "Returns the credentials the run's runner and judges need.",
+        "Checks the run's args and judges before anything runs.",
     );
     m.add::<SeedSetupParams, SeedSetupResult>(
         "seed.setup",
@@ -43,13 +43,9 @@ pub fn document() -> Value {
         "online.execute",
         "Returns up to `limit` production runs from the window, as cases with their run results and traces.",
     );
-    m.add::<OnlineJudgeParams, CaseJudgeResult>(
-        "online.judge",
-        "Scores a collected case with the judges picked with --judge.",
-    );
     m.add::<CredentialsCheckParams, CredentialsCheckResult>(
         "credentials.check",
-        "Checks whether each credential is set up and works.",
+        "Returns the credentials the phases need and whether each works.",
     );
     m.add::<CredentialsLoginParams, CredentialsLoginResult>(
         "credentials.login",

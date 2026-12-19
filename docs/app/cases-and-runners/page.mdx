@@ -66,25 +66,17 @@ from eac import AgentTrace, Case, OfflineRunner
 class OfflineTriageRunner(OfflineRunner):
     credentials = [OpenRouterKey(), SentryLogin()]
 
-    def run_case(
-        self,
-        case: Case,
-        *,
-        conversation_id: str,
-    ) -> tuple[dict[str, Any], AgentTrace]:
+    def run_case(self, case: Case) -> tuple[dict[str, Any], AgentTrace]:
         alert = case.input["alert"].format(release=case.seed_results["incident"]["release"])
         model = self.args.get("model", DEFAULT_MODEL)
-        return triage(alert, conversation_id=conversation_id, model=model)
+        return triage(alert, model=model)
 ```
 
 </CodeFile>
 
 </LanguageCode>
 
-Return the run's results as plain JSON, with the [agent's trace](#agent-traces), and leave the scoring to your judges. Here `triage()` returns both. Here the seed made a new release, so the runner reads it from `case.seed_results` and puts it in the alert. Along with the case, you get:
-
-- `conversation_id` to tag your agent's run with.
-- `self.args`, whatever was passed with `--args`, as a plain dict. eac doesn't check it, so check anything you rely on.
+Return the run's results as plain JSON, with the [agent's trace](#agent-traces), and leave the scoring to your judges. Here `triage()` returns both. Here the seed made a new release, so the runner reads it from `case.seed_results` and puts it in the alert. `self.args` is whatever was passed with `--args`, as a plain dict. eac doesn't check it, so check anything you rely on.
 
 `credentials` lists what the runner needs, which eac checks before running anything. See [Credentials](/credentials).
 
@@ -132,7 +124,7 @@ It's the run's OpenTelemetry spans, with the attributes of the [GenAI semantic c
 
 Each span has a `span_id`, a `name` and its `attributes`, and optionally a `parent_span_id`, a `trace_id`, a `start_time` and `end_time`, and a `status`. A span whose operation failed has Otel's status, like `{"code": "error", "message": "timed out"}`; the code is `unset`, `ok` or `error`. Messages and tool arguments are JSON strings, as OpenTelemetry records them. eac checks that GenAI attributes like `gen_ai.tool.name` and `gen_ai.usage.input_tokens` have the types the [registry](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/registry/README.md#attributes) gives them; token counts may be numeric strings. eac keeps any other fields and attributes.
 
-- **From your traces.** If your agent is instrumented with OpenTelemetry or Sentry, fetch the run's spans by its `conversation_id`. Spans can take a moment to arrive, so retry until they do.
+- **From your traces.** If your agent is instrumented with OpenTelemetry or Sentry, fetch the run's spans by the conversation ID your agent tagged them with. Spans can take a moment to arrive, so retry until they do.
 - **Recorded as the agent runs.** The example's agent records a span for each model call and tool call.
 
 If the runner raises, or returns a trace eac can't read, the case errors without being judged, and eac says where the trace is wrong. The trace is saved with the case's output, so re-judging reads it from there.

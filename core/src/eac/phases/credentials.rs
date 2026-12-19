@@ -1,81 +1,48 @@
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 use std::io::{self, BufRead, IsTerminal, Write};
 
 use anyhow::{bail, Context, Result};
 
-use crate::eac::{in_ci, Dataset, Engine, SeedEntry};
+use crate::eac::{in_ci, Dataset, Engine};
 use crate::report;
+pub use crate::schema::Phase;
 use crate::schema::{
     Credential, CredentialsCheckParams, CredentialsCheckResult, CredentialsLoginParams,
-    CredentialsLoginResult, Error,
+    CredentialsLoginResult, Error, Mode,
 };
 use crate::worker::{check_interrupted, Interrupted, Worker};
-
-/// The phases of a run whose credentials a command checks.
-#[derive(Clone, Copy, PartialEq, Eq)]
-pub enum Phase {
-    Seed,
-    Execute,
-    Judge,
-}
 
 pub const ALL_PHASES: &[Phase] = &[Phase::Seed, Phase::Execute, Phase::Judge];
 
 impl Engine {
-    /// Checks what the datasets need for phases before any phase starts. On a
-    /// terminal, offers to log in to the credentials that aren't set up. CI
-    /// sets credentials up itself, and checking them takes time, so they
-    /// aren't checked there.
-    pub fn check_credentials(&mut self, datasets: &[Dataset], phases: &[Phase]) -> Result<()> {
+    /// Checks the credentials the phases need before any of them start. On a
+    /// terminal, offers to log in to missing ones. Skipped in CI, which sets
+    /// up its own.
+    pub fn check_credentials(&mut self, d: &Dataset, phases: &[Phase]) -> Result<()> {
         if in_ci() {
             return Ok(());
         }
-        self.ensure(needed(datasets, phases))
-    }
-
-    /// Checks what tearing down the seeds needs.
-    pub fn check_seed_credentials<'a>(
-        &mut self,
-        entries: impl IntoIterator<Item = &'a SeedEntry>,
-    ) -> Result<()> {
-        if in_ci() {
-            return Ok(());
-        }
-        let mut needed = Vec::new();
-        for e in entries {
-            add(&mut needed, &e.runtime, &e.seed.credentials);
-        }
-        self.ensure(needed)
-    }
-
-    /// Checks each credential, which comes with the runtime whose SDK checks
-    /// it, and on a terminal offers to log in to the ones that aren't set up.
-    /// Fails listing the ones that still aren't.
-    fn ensure(&mut self, needed: Vec<(String, Credential)>) -> Result<()> {
-        if needed.is_empty() {
+        let checked = self.check(d, phases)?;
+        if checked.is_empty() {
             return Ok(());
         }
         report::phase("credentials");
-        let checked = self.check(&needed)?;
-        for ((_, c), &ok) in needed.iter().zip(&checked) {
-            report::checked(ok, &c.name);
+        for c in &checked {
+            report::checked(c.authenticated, &c.name);
         }
 
         let mut failures = Vec::new();
         // Each credential logged in to, with the variables its login set.
-        let mut logins: Vec<((String, Credential), BTreeMap<String, String>)> = Vec::new();
-        for ((runtime, c), ok) in needed.into_iter().zip(checked) {
-            if ok {
-                continue;
-            }
+        let mut logins: Vec<(Credential, BTreeMap<String, String>)> = Vec::new();
+        for c in checked.into_iter().filter(|c| !c.authenticated) {
             let log_in = !c.manual && on_terminal() && confirm(&format!("Set up {} now?", c.name))?;
             check_interrupted()?;
             if !log_in {
                 failures.push(failure(&c, "missing or invalid"));
                 continue;
             }
-            match self.log_in(&runtime, &c) {
-                Ok(env) => logins.push(((runtime, c), env)),
+            match self.log_in(d, &c) {
+                Ok(env) => logins.push((c, env)),
                 Err(e) if e.is::<Interrupted>() => return Err(e),
                 Err(e) => failures.push(failure(&c, &reason(&e))),
             }
@@ -84,11 +51,10 @@ impl Engine {
         if !logins.is_empty() {
             // Workers restart once, after every login, since imports can be slow.
             self.add_login_env(logins.iter().flat_map(|(_, env)| env.clone()).collect());
-            let logged_in: Vec<(String, Credential)> =
-                logins.iter().map(|(n, _)| n.clone()).collect();
-            let rechecked = self.check(&logged_in)?;
+            let rechecked = self.check(d, phases)?;
             let mut working = BTreeMap::new();
-            for (((_, c), env), ok) in logins.into_iter().zip(rechecked) {
+            for (c, env) in logins {
+                let ok = rechecked.iter().any(|r| r.id == c.id && r.authenticated);
                 report::checked(ok, &c.name);
                 if ok {
                     working.extend(env);
@@ -105,39 +71,29 @@ impl Engine {
         Ok(())
     }
 
-    /// Whether each credential works, asking the SDK of each one's runtime.
-    fn check(&mut self, needed: &[(String, Credential)]) -> Result<Vec<bool>> {
-        let mut ok = vec![false; needed.len()];
-        let runtimes: BTreeSet<&str> = needed.iter().map(|(r, _)| r.as_str()).collect();
-        for runtime in runtimes {
-            let indices: Vec<usize> =
-                (0..needed.len()).filter(|&i| needed[i].0 == runtime).collect();
-            let credentials: Vec<Credential> =
-                indices.iter().map(|&i| needed[i].1.clone()).collect();
-            let params = CredentialsCheckParams { credentials: &credentials };
-            let res: CredentialsCheckResult =
-                self.call(runtime, "credentials.check", params).context("checking credentials")?;
-            if res.authenticated.len() != credentials.len() {
-                bail!(
-                    "the {runtime} worker checked {} credentials, but eac sent {}",
-                    res.authenticated.len(),
-                    credentials.len()
-                );
-            }
-            for (i, authenticated) in indices.into_iter().zip(res.authenticated) {
-                ok[i] = authenticated;
-            }
-        }
-        Ok(ok)
+    /// Asks the SDK which credentials the phases need and whether each works.
+    fn check(&mut self, d: &Dataset, phases: &[Phase]) -> Result<Vec<Credential>> {
+        let params = CredentialsCheckParams {
+            dataset: &d.code,
+            phases,
+            cases: match d.code.mode {
+                Mode::Offline => d.cases.iter().map(|c| c.name.as_str()).collect(),
+                Mode::Online => vec![],
+            },
+            judges: &d.judges,
+        };
+        let res: CredentialsCheckResult =
+            self.call(&d.runtime, "credentials.check", params).context("checking credentials")?;
+        Ok(res.credentials)
     }
 
     /// Logs in on a worker started on the terminal, and returns the variables
     /// it sets.
-    fn log_in(&mut self, runtime: &str, c: &Credential) -> Result<BTreeMap<String, String>> {
-        let mut worker =
-            Worker::spawn_attached(&format!("{runtime} login"), self.cfg.worker_command(runtime)?)?;
-        let res: CredentialsLoginResult =
-            worker.call("credentials.login", CredentialsLoginParams { credential: c })?;
+    fn log_in(&mut self, d: &Dataset, c: &Credential) -> Result<BTreeMap<String, String>> {
+        let command = self.cfg.worker_command(&d.runtime)?;
+        let mut worker = Worker::spawn_attached(&format!("{} login", d.runtime), command)?;
+        let params = CredentialsLoginParams { dataset: &d.code, id: &c.id };
+        let res: CredentialsLoginResult = worker.call("credentials.login", params)?;
         if let Some(bad) = res.env.keys().find(|k| !is_var_name(k)) {
             bail!("login returned {bad:?}, which isn't an environment variable name");
         }
@@ -157,39 +113,6 @@ impl Engine {
                 detail!("saved {} to {}", names.join(", "), path.display());
             }
             Err(e) => warning!("couldn't save {}: {e:#}", names.join(", ")),
-        }
-    }
-}
-
-/// What the datasets need for phases, each credential once.
-fn needed(datasets: &[Dataset], phases: &[Phase]) -> Vec<(String, Credential)> {
-    let mut needed = Vec::new();
-    for d in datasets {
-        if phases.contains(&Phase::Seed) {
-            let seeds = d.cases.iter().flat_map(|c| &c.seeds);
-            add(&mut needed, &d.runtime, seeds.flat_map(|s| &s.credentials));
-        }
-        if phases.contains(&Phase::Execute) {
-            add(&mut needed, &d.runtime, &d.runner_credentials);
-        }
-        if phases.contains(&Phase::Judge) {
-            let judges = d.used_judges().into_iter().filter_map(|j| d.judge_credentials.get(j));
-            add(&mut needed, &d.runtime, judges.flatten());
-        }
-    }
-    needed
-}
-
-/// Adds the credentials needed doesn't have yet. Credentials with the same
-/// key are the same, and each runtime checks its own.
-fn add<'a>(
-    needed: &mut Vec<(String, Credential)>,
-    runtime: &str,
-    credentials: impl IntoIterator<Item = &'a Credential>,
-) {
-    for c in credentials {
-        if !needed.iter().any(|(r, n)| r == runtime && n.key() == c.key()) {
-            needed.push((runtime.to_string(), c.clone()));
         }
     }
 }

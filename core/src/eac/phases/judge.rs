@@ -9,42 +9,35 @@ use crate::eac::{
     aggregate, case_result, run_result, status_for, CaseResult, Dataset, Engine, Manifest, Output,
     Run, RunResult, Scored, Seeds, Status, Summary,
 };
-use crate::schema::{
-    AgentTrace, Case, CaseJudgeParams, CaseJudgeResult, Metrics, OnlineJudgeParams, Score,
-};
+use crate::schema::{AgentTrace, Case, CaseJudgeParams, CaseJudgeResult, Metrics, Score};
 use crate::worker::{each, Interrupted, Worker};
 
 impl Engine {
     /// Scores every recorded output, passing judges the case's seeds and its
     /// agent trace. Judges up to the dataset's concurrency at a time.
-    pub fn judge(&mut self, run: &Run, m: &Manifest) -> Result<(Summary, Vec<RunResult>)> {
+    pub fn judge(&mut self, run: &Run, m: &Manifest) -> Result<(Summary, RunResult)> {
         let seeds = if m.online { Seeds::default() } else { run.read_seeds()? };
         let mut summary =
             Summary { run_id: run.id.clone(), online: m.online, ..Default::default() };
-        let mut results = Vec::new();
         let start = Instant::now();
 
-        for d in &m.datasets {
-            let dataset_start = Instant::now();
-            let n = self.concurrency(d);
-            let judging = Judging { run, online: m.online, d, seeds: &seeds };
-            let judged =
-                each(self.workers(&d.runtime, n)?, d.cases.iter().collect(), |worker, c| {
-                    judging.case(worker, c)
-                })?;
-
-            let mut cases = Vec::new();
-            for (scored, case) in judged {
-                summary.add(scored);
-                cases.push(case);
-            }
-            results.push(run_result(m, d, cases, dataset_start.elapsed().as_secs_f64()));
+        let d = &m.dataset;
+        let n = self.concurrency(d);
+        let judging = Judging { run, d, seeds: &seeds };
+        let judged = each(self.workers(&d.runtime, n)?, d.cases.iter().collect(), |worker, c| {
+            judging.case(worker, c)
+        })?;
+        let mut cases = Vec::new();
+        for (scored, case) in judged {
+            summary.add(scored);
+            cases.push(case);
         }
 
         summary.duration_seconds = start.elapsed().as_secs_f64();
         if summary.online {
             summary.judges = aggregate(&summary.results);
         }
+        let results = run_result(m, d, cases, summary.duration_seconds);
         Ok((summary, results))
     }
 }
@@ -52,7 +45,6 @@ impl Engine {
 /// What judging a dataset's cases needs, shared by every worker's thread.
 struct Judging<'a> {
     run: &'a Run,
-    online: bool,
     d: &'a Dataset,
     seeds: &'a Seeds,
 }
@@ -104,27 +96,15 @@ impl Judging<'_> {
             conversation_id: out.conversation_id.clone(),
             ..c.clone()
         };
-        let res: CaseJudgeResult = if self.online {
-            let params = OnlineJudgeParams {
-                dataset: &d.code,
-                case,
-                judges: &d.judges,
-                judge_args: &d.judge_args,
-                trace,
-            };
-            worker.call("online.judge", params)
-        } else {
-            let params = CaseJudgeParams {
-                dataset: &d.code,
-                case,
-                judges: &d.judges,
-                seed_results: seed_results_for(self.seeds, d, c, false)?,
-                judge_args: &d.judge_args,
-                trace,
-            };
-            worker.call("case.judge", params)
-        }
-        .context("judge failed")?;
+        let params = CaseJudgeParams {
+            dataset: &d.code,
+            case,
+            judges: &d.judges,
+            seed_results: seed_results_for(self.seeds, d, c, false)?,
+            judge_args: &d.judge_args,
+            trace,
+        };
+        let res: CaseJudgeResult = worker.call("case.judge", params).context("judge failed")?;
         Ok((res.judge_results, metrics))
     }
 }

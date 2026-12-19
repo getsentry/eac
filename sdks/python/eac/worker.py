@@ -1,6 +1,8 @@
-"""The eac Python worker. The CLI sends it newline-delimited JSON requests on
-fd 3 and reads responses on fd 4, leaving stdout and stderr to user code. See
-core/PROTOCOL.md.
+"""The eac Python worker.
+
+CLI sends JSON requests on fd 3, reads responses on fd 4, leaving stdout and stderr to user code. 
+
+See core/PROTOCOL.md for full details.
 """
 
 from __future__ import annotations
@@ -14,12 +16,12 @@ import json
 import os
 import sys
 import traceback
+from collections.abc import Callable, Iterable, Sequence
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
-from inspect import Parameter
 from pathlib import Path
 from types import ModuleType
-from typing import Any, BinaryIO, Callable, Iterable, Sequence, cast
+from typing import Any, BinaryIO, cast
 
 from eac import protocol as wire
 from eac._version import __version__
@@ -69,13 +71,12 @@ class Worker:
             self._send({"id": request_id, "error": error})
 
     def _dispatch(self, method: str, params: Any) -> Any:
-        match method:
-            case "credentials.check":
-                return _check_credentials(params["credentials"])
-            case "credentials.login":
-                return _log_in(params["credential"])
         dataset = self._load(params["dataset"])
         match method:
+            case "credentials.check":
+                return dataset.check_credentials(params)
+            case "credentials.login":
+                return _log_in(dataset.credential(params["id"]))
             case "discover":
                 return dataset.discover()
             case "args.validate":
@@ -88,8 +89,7 @@ class Worker:
                 return dataset.run_case(params)
             case "online.execute":
                 return dataset.collect_cases(params)
-            case "case.judge" | "online.judge":
-                # online.judge's params are a subset of case.judge's.
+            case "case.judge":
                 return dataset.judge(params)
             case _:
                 raise WorkerError(f"unknown method {method!r}")
@@ -173,8 +173,9 @@ class LoadedDataset:
             self._seeds = {(seed.name, _seed_key(case, seed)): seed for case in self.cases for seed in case.seeds}
         if (name, key) in self._seeds:
             return self._seeds[(name, key)]
-        # Cleanup needs only the seed's code and results, so a seed whose key
-        # changed since setup, like one being pruned, is matched by name.
+        # Cleanup only needs the seed's code and results. A seed whose key
+        # changed since setup, like one `eac offline prune` tears down, is
+        # matched by name.
         if cleanup:
             for (seed_name, _), seed in self._seeds.items():
                 if seed_name == name:
@@ -182,6 +183,19 @@ class LoadedDataset:
         raise WorkerError(
             f"dataset {self.name!r} has no seed {name!r} with key {key}. "
             f"If the dataset changed since 'eac offline seed', re-seed the run."
+        )
+
+    def credential(self, credential_id: str) -> Credential:
+        """The credential the runner, a judge or a seed declared with this id."""
+        judges = [*self.judges.values(), *self._named.values(), *(j for c in self.cases for j in c.judges)]
+        owners: list[Runner | Judge | Seed] = [self.runner, *judges, *(s for c in self.cases for s in c.seeds)]
+        for owner in owners:
+            for credential in owner.credentials:
+                if _credential_id(credential) == credential_id:
+                    return credential
+        raise WorkerError(
+            f"dataset {self.name!r} has no credential with id {credential_id}. "
+            f"If the dataset changed since the run was created, start a new run."
         )
 
     def discover(self) -> wire.DiscoverResult:
@@ -202,24 +216,28 @@ class LoadedDataset:
             ]
         }
 
-    def validate_args(self, judge_names: list[str]) -> wire.ArgsValidateResult:
-        """What the run's runner and judges need. Looking the judges up also
-        fails early on ones that can't be built. --args and --judge-args aren't
-        checked; they reach the runner and judges as self.args."""
+    def validate_args(self, judge_names: list[str]) -> dict[str, Any]:
+        """Fail early on judges that can't be built. Args aren't checked, they
+        reach the runner and judges as `self.args`."""
         if judge_names:
-            judges = self.judges_named(judge_names)
-        else:
-            judges = [(judge.name, judge) for case in self.cases for judge in case.judges]
+            self.judges_named(judge_names)
+        return {}
 
-        result: wire.ArgsValidateResult = {}
-        if runner_credentials := _credentials(self.runner.credentials):
-            result["runner_credentials"] = runner_credentials
-        by_judge: dict[str, list[Credential]] = {}
-        for name, judge in judges:
-            by_judge.setdefault(name, []).extend(judge.credentials)
-        if judge_credentials := {name: _credentials(c) for name, c in by_judge.items() if c}:
-            result["judge_credentials"] = judge_credentials
-        return result
+    def check_credentials(self, params: wire.CredentialsCheckParams) -> wire.CredentialsCheckResult:
+        """Check the credentials the phases need: the cases' seeds for seed,
+        the runner for execute, and the judges for judge."""
+        phases = params["phases"]
+        cases = [self.case(name) for name in params.get("cases") or []]
+        names = params.get("judges") or []
+        needed: list[Credential] = []
+        if "seed" in phases:
+            needed += [c for case in cases for seed in case.seeds for c in seed.credentials]
+        if "execute" in phases:
+            needed += self.runner.credentials
+        if "judge" in phases:
+            judges = [j for _, j in self.judges_named(names)] if names else [j for c in cases for j in c.judges]
+            needed += [c for judge in judges for c in judge.credentials]
+        return {"credentials": _check_credentials(needed)}
 
     def seed_setup(self, sent: wire.Seed) -> wire.SeedSetupResult:
         """Set the seed up, or load it from its own cache if it's cached."""
@@ -238,8 +256,8 @@ class LoadedDataset:
 
     def seed_teardown(self, sent: wire.Seed, seed_results: dict[str, Any]) -> dict[str, Any]:
         seed = self.seed(sent["name"], sent["key"], cleanup=True)
-        # Forgotten first, so the cache never points at a fixture that's gone.
-        # If forgetting fails, the fixture stays.
+        # Removed from its shared cache first, so no machine loads a fixture
+        # that's gone. If that fails, the fixture stays.
         if sent.get("cache", True):
             _call(seed.delete_cached, sent["key"])
         _call(seed.cleanup, seed_results)
@@ -249,7 +267,7 @@ class LoadedDataset:
         case = dataclasses.replace(self.case(params["case"]["name"]), seed_results=params.get("seed_results") or {})
         runner = self.with_args(self.runner, params.get("args") or {})
         what = f"{type(runner).__name__}.run_case()"
-        run_results, trace = _pair(_call(runner.run_case, case, conversation_id=params["conversation_id"]), what)
+        run_results, trace = _pair(_call(runner.run_case, case), what)
         return {"run_results": _json_dict(run_results, what), "trace": _trace(trace, what)}
 
     def collect_cases(self, params: wire.OnlineExecuteParams) -> wire.OnlineExecuteResult:
@@ -305,7 +323,7 @@ def _score(judge: Judge, case: Case, agent_trace: wire.AgentTrace) -> wire.Score
     """The judge's score, or None if it doesn't apply. A judge that raises
     gets its error instead of a score, which errors the case."""
     try:
-        score = _call(judge.judge, case, agent_trace=agent_trace)
+        score = _call(judge.judge, case, agent_trace)
         if score is None:
             return None
         if not isinstance(score, Score):
@@ -354,6 +372,12 @@ def _import_file(path: Path) -> ModuleType:
     file = path.resolve()
     if not file.is_file():
         raise WorkerError(f"no such file: {path}")
+    # Credential ids include it, so it has to be the same in every process.
+    name = f"eac_file_{stable_hash(str(file))}"
+    # Already loaded by path. Its folder is on sys.path now, so importing it
+    # by name would load it twice.
+    if name in sys.modules:
+        return sys.modules[name]
     roots = sorted({Path(entry or ".").resolve() for entry in sys.path}, key=lambda r: len(r.parts), reverse=True)
     for root in roots:
         if not file.is_relative_to(root):
@@ -361,16 +385,15 @@ def _import_file(path: Path) -> ModuleType:
         parts = file.relative_to(root).with_suffix("").parts
         if not all(part.isidentifier() for part in parts):
             break
-        name = ".".join(parts)
-        module = importlib.import_module(name)
+        module_name = ".".join(parts)
+        module = importlib.import_module(module_name)
         if Path(module.__file__ or "").resolve() != file:
-            raise WorkerError(f"{path} imports as {name}, but that name is {module.__file__}, which shadows it")
+            raise WorkerError(f"{path} imports as {module_name}, but that name is {module.__file__}, which shadows it")
         return module
 
     # So the file can import its neighbors by name.
     if str(file.parent) not in sys.path:
         sys.path.insert(0, str(file.parent))
-    name = f"eac_file_{abs(hash(str(file)))}"
     spec = importlib.util.spec_from_file_location(name, file)
     if spec is None or spec.loader is None:
         raise WorkerError(f"cannot import {path}")
@@ -417,10 +440,7 @@ def _seed_key(case: Case, seed: Seed) -> str:
 
 def _protocol_seed(case: Case, seed: Seed) -> wire.Seed:
     """A case's seed as the CLI sees it."""
-    out: wire.Seed = {"name": seed.name, "key": _seed_key(case, seed), "cache": case.cache and seed.cacheable}
-    if credentials := _credentials(seed.credentials):
-        out["credentials"] = credentials
-    return out
+    return {"name": seed.name, "key": _seed_key(case, seed), "cache": case.cache}
 
 
 def _load_cached(seed: Seed, key: str) -> dict[str, Any] | None:
@@ -437,123 +457,49 @@ def _load_cached(seed: Seed, key: str) -> dict[str, Any] | None:
 # Credentials.
 
 
-def _credentials(credentials: Iterable[Credential]) -> list[wire.Credential]:
-    """Each distinct credential as the CLI sees it, for the SDK to rebuild
-    from its class and fields."""
-    out: dict[str, wire.Credential] = {}
+def _check_credentials(credentials: Iterable[Credential]) -> list[wire.Credential]:
+    """Check each distinct credential in parallel, since checks can wait on
+    HTTP calls. One that raises counts as not set up."""
+    distinct: dict[str, Credential] = {}
     for credential in credentials:
         if not isinstance(credential, Credential):
             raise WorkerError(f"{credential!r} isn't a Credential")
-        cls = type(credential)
-        if "<locals>" in cls.__qualname__:
-            raise WorkerError(f"{cls.__qualname__} must be defined at the top level of a module")
-        fields = _built_with(credential)
-        name = getattr(credential, "name", None)
-        if not isinstance(name, str):
-            raise WorkerError(f"{cls.__qualname__} needs a name")
-        sent: wire.Credential = {"path": _class_ref(cls), "name": name}
-        if fields:
-            sent["fields"] = fields
-        if cls.authenticate is Credential.authenticate:
-            sent["manual"] = True
-        out.setdefault(json.dumps([sent["path"], fields], sort_keys=True), sent)
-    return list(out.values())
-
-
-def _built_with(credential: Credential) -> dict[str, Any]:
-    """What _credential() rebuilds the credential from."""
-    cls = type(credential)
-    if dataclasses.is_dataclass(credential):
-        fields = {f.name: getattr(credential, f.name) for f in dataclasses.fields(credential) if f.init}
-    else:
-        args, kwargs = getattr(credential, "_eac_built_with", ((), {}))
-        fields = _keyword_arguments(cls, args, kwargs)
-    if bad := [name for name, value in fields.items() if not _is_json(value)]:
-        raise WorkerError(f"{cls.__qualname__}'s {bad[0]} must be JSON, since eac rebuilds credentials from their arguments")
-    return fields
-
-
-def _keyword_arguments(cls: type[Any], args: tuple[Any, ...], kwargs: dict[str, Any]) -> dict[str, Any]:
-    """The arguments as keywords, with JSON defaults filled in."""
-    init = inspect.signature(cls.__init__)
-    try:
-        bound = init.bind(None, *args, **kwargs)  # None for self
-    except TypeError as exc:
-        raise WorkerError(f"can't rebuild {cls.__qualname__}: {exc}") from None
-    given = set(bound.arguments)
-    bound.apply_defaults()
-    arguments = bound.arguments
-    self_param = next(iter(init.parameters.values()))
-    if self_param.kind is Parameter.VAR_POSITIONAL:
-        arguments[self_param.name] = arguments[self_param.name][1:]
-    else:
-        del arguments[self_param.name]
-
-    out: dict[str, Any] = {}
-    for name, value in arguments.items():
-        kind = init.parameters[name].kind
-        if kind is Parameter.VAR_KEYWORD:
-            out.update(value)
-        elif kind in (Parameter.POSITIONAL_ONLY, Parameter.VAR_POSITIONAL):
-            if name in given and (kind is Parameter.POSITIONAL_ONLY or value):
-                raise WorkerError(f"build {cls.__qualname__} with keyword arguments, so eac can rebuild it")
-        elif name in given or _is_json(value):
-            out[name] = value
-    return out
-
-
-def _is_json(value: Any) -> bool:
-    try:
-        json.dumps(value)
-    except (TypeError, ValueError):
-        return False
-    return True
-
-
-def _class_ref(cls: type) -> str:
-    """A reference import_ref resolves to cls. A file loaded by path has no
-    module name to import, so it's referenced by path."""
-    module = sys.modules[cls.__module__]
-    if cls.__module__.startswith("eac_file_"):
-        return f"./{os.path.relpath(module.__file__ or '')}:{cls.__qualname__}"
-    return f"{cls.__module__}:{cls.__qualname__}"
-
-
-def _credential(sent: wire.Credential) -> Credential:
-    """Rebuild a credential the CLI sent. Lists become tuples, which frozen
-    dataclasses hold instead."""
-    specifier, _, qualname = sent["path"].rpartition(":")
-    top, *nested = qualname.split(".")
-    cls = import_ref(f"{specifier}:{top}")
-    for name in nested:
-        cls = getattr(cls, name)
-    if not (isinstance(cls, type) and issubclass(cls, Credential)):
-        raise WorkerError(f"{sent['path']} isn't a Credential subclass")
-    fields = {k: tuple(v) if isinstance(v, list) else v for k, v in (sent.get("fields") or {}).items()}
-    try:
-        return cls(**fields)
-    except TypeError as exc:
-        raise WorkerError(f"can't build {sent['path']}: {exc}") from None
-
-
-def _check_credentials(sent: list[wire.Credential]) -> wire.CredentialsCheckResult:
-    """Check every credential at once, each in a thread, since checks wait on
-    things like HTTP calls. One that fails to check isn't set up."""
+        if not isinstance(getattr(credential, "name", None), str):
+            raise WorkerError(f"{type(credential).__qualname__} needs a name")
+        distinct.setdefault(_credential_id(credential), credential)
     env = dict(os.environ)
 
-    def check(credential: wire.Credential) -> bool:
+    def check(credential: Credential) -> bool:
         try:
-            return bool(_call(_credential(credential).is_authenticated, env))
+            return bool(_call(credential.is_authenticated, env))
         except Exception as exc:
-            _warn(f"checking {credential['name']}", exc)
+            _warn(f"checking {credential.name}", exc)
             return False
 
     with ThreadPoolExecutor() as pool:
-        return {"authenticated": list(pool.map(check, sent))}
+        authenticated = list(pool.map(check, distinct.values()))
+    return [
+        {
+            "id": credential_id,
+            "name": credential.name,
+            "manual": type(credential).authenticate is Credential.authenticate,
+            "authenticated": ok,
+        }
+        for (credential_id, credential), ok in zip(distinct.items(), authenticated)
+    ]
 
 
-def _log_in(sent: wire.Credential) -> wire.CredentialsLoginResult:
-    credential = _credential(sent)
+def _credential_id(credential: Credential) -> str:
+    """Same class and attributes means the same id, in every process. Equal
+    credentials are checked once, and a login can find them again."""
+    cls = type(credential)
+    attributes = json.dumps(
+        getattr(credential, "__dict__", {}), sort_keys=True, default=lambda value: type(value).__qualname__
+    )
+    return stable_hash([cls.__module__, cls.__qualname__, attributes])
+
+
+def _log_in(credential: Credential) -> wire.CredentialsLoginResult:
     env = _call(credential.authenticate) or {}
     if not isinstance(env, dict) or not all(isinstance(k, str) and isinstance(v, str) for k, v in env.items()):
         raise WorkerError(f"{type(credential).__qualname__}.authenticate() must return a dict of strings")

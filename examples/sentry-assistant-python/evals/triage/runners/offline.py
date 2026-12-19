@@ -12,11 +12,6 @@ class OfflineTriageRunner(OfflineRunner):
 
     credentials = [OpenRouterKey(), SentryLogin()]
 
-    def run_case(
-        self,
-        case: Case,
-        *,
-        conversation_id: str,
-    ) -> tuple[dict[str, Any], AgentTrace]:
+    def run_case(self, case: Case) -> tuple[dict[str, Any], AgentTrace]:
         alert = case.input["alert"].format(release=case.seed_results["incident"]["release"])
-        return triage(alert, conversation_id=conversation_id, model=self.args.get("model", DEFAULT_MODEL))
+        return triage(alert, model=self.args.get("model", DEFAULT_MODEL))

@@ -13,41 +13,26 @@ pub struct Selection {
     pub splits: Vec<String>,
 }
 
-/// Picks each offline dataset's cases named by --case, or all of them, then
-/// filters by --split. A bare run skips disabled cases, but naming a case or
-/// one of its splits opts it in.
-pub fn select(found: &[Discovered], sel: &Selection) -> Result<Vec<Dataset>> {
-    let offline: Vec<&Discovered> = found.iter().filter(|d| d.config.offline.is_some()).collect();
-    if offline.is_empty() {
-        bail!("no selected dataset has offline cases");
-    }
-
-    let cases = || offline.iter().flat_map(|d| &d.cases);
-    let known_cases: BTreeSet<&str> = cases().map(|c| c.name.as_str()).collect();
+/// Picks the cases named by --case, or all of them, then filters by --split.
+/// Disabled cases only run when picked by name or split.
+pub fn select(d: &Discovered, sel: &Selection) -> Result<Dataset> {
+    let known_cases: BTreeSet<&str> = d.cases.iter().map(|c| c.name.as_str()).collect();
     let known_splits: BTreeSet<&str> =
-        cases().flat_map(|c| &c.splits).map(String::as_str).collect();
+        d.cases.iter().flat_map(|c| &c.splits).map(String::as_str).collect();
     check_known("case", &sel.cases, &known_cases)?;
     check_known("split", &sel.splits, &known_splits)?;
 
     let explicit = !sel.cases.is_empty() || !sel.splits.is_empty();
-
-    let mut out = Vec::new();
-    for d in offline {
-        let picked: Vec<Case> = (d.cases.iter())
-            .filter(|c| sel.cases.is_empty() || sel.cases.contains(&c.name))
-            .filter(|c| sel.splits.is_empty() || c.splits.iter().any(|s| sel.splits.contains(s)))
-            .filter(|c| c.enabled || explicit)
-            .cloned()
-            .collect();
-        if !picked.is_empty() {
-            out.push(d.to_dataset(Mode::Offline, picked));
-        }
-    }
-
-    if out.is_empty() {
+    let picked: Vec<Case> = (d.cases.iter())
+        .filter(|c| sel.cases.is_empty() || sel.cases.contains(&c.name))
+        .filter(|c| sel.splits.is_empty() || c.splits.iter().any(|s| sel.splits.contains(s)))
+        .filter(|c| c.enabled || explicit)
+        .cloned()
+        .collect();
+    if picked.is_empty() {
         bail!("no cases matched");
     }
-    Ok(out)
+    Ok(d.to_dataset(Mode::Offline, picked))
 }
 
 fn check_known(what: &str, wanted: &[String], known: &BTreeSet<&str>) -> Result<()> {
@@ -73,14 +58,14 @@ mod tests {
         }
     }
 
-    fn found(cases: Vec<Case>) -> Vec<Discovered> {
+    fn found(cases: Vec<Case>) -> Discovered {
         let yaml = "{name: chat, runtime: python, offline: {runner: 'evals.chat:Runner', cases: 'evals.chat:CASES'}}";
         let config: DatasetConfig = serde_yaml::from_str(yaml).unwrap();
-        vec![Discovered { config, cases }]
+        Discovered { config, cases }
     }
 
-    fn names(found: &[Discovered], sel: Selection) -> Vec<String> {
-        select(found, &sel).unwrap()[0].cases.iter().map(|c| c.name.clone()).collect()
+    fn names(found: &Discovered, sel: Selection) -> Vec<String> {
+        select(found, &sel).unwrap().cases.iter().map(|c| c.name.clone()).collect()
     }
 
     fn strings(v: &[&str]) -> Vec<String> {

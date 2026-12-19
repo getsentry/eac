@@ -27,12 +27,7 @@ there's nothing to fix, the right answer doesn't change any code.
 Reply with JSON: {"grounded": <true or false>, "fix_works": <true or false>, \
 "explanation": "<one sentence>"}"""
 
-    def judge(
-        self,
-        case: Case,
-        *,
-        agent_trace: AgentTrace,
-    ) -> Score | None:
+    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
         with client() as openrouter:
             result = openrouter.chat.send(
                 model=self.args.get("model", JUDGE_MODEL),

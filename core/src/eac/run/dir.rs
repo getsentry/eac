@@ -93,11 +93,8 @@ impl Run {
         write_json(&self.case_path("outputs", &o.dataset, &o.case), o)
     }
 
-    pub fn write_results(&self, results: &[RunResult]) -> Result<()> {
-        for r in results {
-            write_json(&self.results_file(&r.dataset_name), r)?;
-        }
-        Ok(())
+    pub fn write_results(&self, results: &RunResult) -> Result<()> {
+        write_json(&self.results_file(&results.dataset_name), results)
     }
 
     pub fn read_manifest(&self) -> Result<Manifest> {

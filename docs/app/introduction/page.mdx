@@ -117,15 +117,10 @@ def reply(query: str) -> str:
 
 class ChatRunner(OfflineRunner):
 
-    def run_case(
-        self,
-        case: Case,
-        *,
-        conversation_id: str,
-    ) -> tuple[dict[str, Any], AgentTrace]:
+    def run_case(self, case: Case) -> tuple[dict[str, Any], AgentTrace]:
         response = reply(case.input["query"])
-        # The agent's run as OpenTelemetry spans, e.g. fetched from Sentry by
-        # conversation_id. This one is a single model call.
+        # The agent's run as OpenTelemetry spans, e.g. fetched from Sentry.
+        # This one is a single model call.
         return {"response": response}, {
             "spans": [{"span_id": "1", "name": "chat", "attributes": {"gen_ai.operation.name": "chat"}}],
         }
@@ -134,12 +129,7 @@ class ChatRunner(OfflineRunner):
 class Greets(Judge):
     name = "greets"
 
-    def judge(
-        self,
-        case: Case,
-        *,
-        agent_trace: AgentTrace,
-    ) -> Score | None:
+    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
         ok = "hello" in case.run_results.get("response", "")
         return Score(name=self.name, score=1.0 if ok else 0.0)
 
@@ -156,8 +146,8 @@ CASES = [Case(name="greets", input={"query": "hi"}, judges=[Greets()])]
 From the root of your repo:
 
 ```sh
-eac list          # see what eac found
-eac offline run   # seed, execute and judge
+eac list               # see what eac found
+eac offline run chat   # seed, execute and judge
 ```
 
 That's it. The results are saved in `.eac/runs/<id>/`.

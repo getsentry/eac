@@ -18,18 +18,18 @@ uv sync
 ### 2. Run the evals
 
 ```sh
-eac offline run                                            # with GPT-6 Luna
-eac offline run --args '{"model": "openai/gpt-6.2-sol"}'   # with another model
+eac offline run triage                                            # with GPT-6 Luna
+eac offline run triage --args '{"model": "openai/gpt-6.2-sol"}'   # with another model
 ```
 
-eac offers to log in to Sentry and OpenRouter the first time. The first run takes about 30s while the seed waits on Sentry, and later runs reuse it. `eac offline prune --all` starts over.
+eac offers to log in to Sentry and OpenRouter the first time. The first run takes about 30s while the seed waits on Sentry, and later runs reuse it. `eac offline prune triage --all` starts over.
 
 ### 3. Judge production traffic
 
 The agent saves each run, with its trace, to `.traces/`, standing in for production traces.
 
 ```sh
-eac online run --judge triage_llm_judge
+eac online run triage --judge triage_llm_judge
 ```
 
 ## How it works

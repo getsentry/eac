@@ -18,7 +18,7 @@ use crate::schema::{Mode, Object};
 /// can pass it to the later phases.
 pub fn seed(a: &SeedArgs) -> Result<()> {
     let mut engine = a.scope.project.engine()?;
-    let found = a.scope.discover(&mut engine, Some(Mode::Offline))?;
+    let found = a.scope.discover(&mut engine, Mode::Offline)?;
     let selection = a.select.selection();
     let (run, m) =
         start_run(&mut engine, &found, selection, &a.run_flags, &a.judge_args, &[Phase::Seed])?;
@@ -34,7 +34,7 @@ pub fn execute(a: &PhaseArgs) -> Result<()> {
     let mut engine = a.project.engine()?;
     engine.set_concurrency(a.concurrency);
     let (run, m) = open_run(&engine, &a.run, Mode::Offline, "execute")?;
-    engine.check_credentials(&m.datasets, &[Phase::Execute])?;
+    engine.check_credentials(&m.dataset, &[Phase::Execute])?;
     let seeds = run.read_seeds()?;
     report::phase("execute");
     engine.execute(&run, &m, &seeds)?;
@@ -50,16 +50,14 @@ pub fn judge(a: &OfflineJudgeArgs) -> Result<()> {
     engine.set_concurrency(a.concurrency);
     let (run, mut m) = open_run(&engine, &a.run, Mode::Offline, "judge")?;
     if let Some(judge_args) = &a.judge_args {
-        check_judge_args(judge_args, m.datasets.iter().flat_map(|d| d.used_judges()))?;
-        for d in &mut m.datasets {
-            d.judge_args = judge_args.clone();
-            let args = d.args.clone();
-            engine.validate_args(d, &args)?;
-        }
+        check_judge_args(judge_args, m.dataset.used_judges())?;
+        m.dataset.judge_args = judge_args.clone();
+        let args = m.dataset.args.clone();
+        engine.validate_args(&mut m.dataset, &args)?;
         // Recorded, so results and a later re-judge use them.
         run.write_manifest(&m)?;
     }
-    engine.check_credentials(&m.datasets, &[Phase::Judge])?;
+    engine.check_credentials(&m.dataset, &[Phase::Judge])?;
     fail_on(judge_run(&mut engine, &run, &m)?)
 }
 
@@ -67,68 +65,45 @@ pub fn judge(a: &OfflineJudgeArgs) -> Result<()> {
 pub fn run(a: &RunArgs) -> Result<()> {
     let mut engine = a.scope.project.engine()?;
     engine.set_concurrency(a.concurrency);
-    let found = a.scope.discover(&mut engine, Some(Mode::Offline))?;
+    let found = a.scope.discover(&mut engine, Mode::Offline)?;
     let selection = a.select.selection();
     let (run, m) =
         start_run(&mut engine, &found, selection, &a.run_flags, &a.judge_args, ALL_PHASES)?;
     fail_on(seed_execute_judge(&mut engine, &run, &m, a.keep_seeds)?)
 }
 
-/// Tears down the cached seeds no case uses anymore, or every one with --all.
+/// Tears down the dataset's cached seeds that no case uses anymore, or every
+/// one with --all.
 pub fn prune(a: &PruneArgs) -> Result<()> {
-    let mut engine = a.project.engine()?;
-    let used = if a.all {
-        None
-    } else {
-        // Check every dataset, not just those under -C, since a seed is only
-        // unused if no case anywhere needs it.
-        report::phase("discover");
-        let offline: Vec<_> =
-            engine.config().datasets.iter().filter_map(|d| d.only(Some(Mode::Offline))).collect();
-        let mut used = HashSet::new();
-        for d in engine.discover(&offline)? {
-            for seed in d.cases.iter().flat_map(|c| &c.seeds).filter(|s| s.cache) {
-                used.insert(seed_id(&d.config.runtime, seed));
-            }
-        }
-        Some(used)
-    };
+    let mut engine = a.scope.project.engine()?;
+    let found = a.scope.discover(&mut engine, Mode::Offline)?;
+    let d = found.to_dataset(Mode::Offline, found.cases.clone());
+    let used: Option<HashSet<String>> = (!a.all).then(|| {
+        let seeds = d.cases.iter().flat_map(|c| &c.seeds).filter(|s| s.cache);
+        seeds.map(|s| seed_id(&d.runtime, s)).collect()
+    });
     report::phase("prune");
-    let removed = engine.prune(used.as_ref())?;
+    let removed = engine.prune(&d, used.as_ref())?;
     let unused = if a.all { "" } else { "unused " };
     info!("tore down {removed} {unused}cached {}", report::plural(removed, "seed", "seeds"));
     Ok(())
 }
 
-/// Picks the cases, has each dataset's SDK validate --args, and checks the
-/// credentials the run's phases need, all before the run is created so
-/// neither leaves anything behind. Then creates the run.
+/// Picks the cases, validates args and checks credentials, then creates the
+/// run. The checks come first so a failure leaves nothing behind.
 fn start_run(
     engine: &mut Engine,
-    found: &[Discovered],
+    found: &Discovered,
     selection: Selection,
     run_flags: &RunFlags,
     judge_args: &Option<Object>,
     phases: &[Phase],
 ) -> Result<(Run, Manifest)> {
-    let mut datasets = select(found, &selection)?;
-    for f in found {
-        let kept = datasets.iter().find(|d| d.name == f.config.name).map_or(0, |d| d.cases.len());
-        info!("{:<24} {kept}/{} cases  {}", f.config.name, f.cases.len(), f.config.file);
-    }
-    let judge_args = judge_args.clone().unwrap_or_default();
-    check_judge_args(&judge_args, datasets.iter().flat_map(|d| d.used_judges()))?;
-    let args = run_flags.args.clone().unwrap_or_default();
-    for d in &mut datasets {
-        d.judge_args = judge_args.clone();
-        engine.validate_args(d, &args)?;
-    }
-    engine.check_credentials(&datasets, phases)?;
-
-    let m = Manifest {
-        metadata: run_flags.meta.iter().cloned().collect(),
-        datasets,
-        ..Default::default()
-    };
-    create_run(engine, m)
+    let mut d = select(found, &selection)?;
+    info!("{:<24} {}/{} cases  {}", d.name, d.cases.len(), found.cases.len(), found.config.file);
+    d.judge_args = judge_args.clone().unwrap_or_default();
+    check_judge_args(&d.judge_args, d.used_judges())?;
+    engine.validate_args(&mut d, &run_flags.args.clone().unwrap_or_default())?;
+    engine.check_credentials(&d, phases)?;
+    create_run(engine, Manifest::new(d, run_flags.meta.iter().cloned().collect()))
 }

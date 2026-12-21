@@ -9,8 +9,8 @@ protocol version:
 
 - `eac` - the CLI, as binaries on the repo's
   [GitHub releases](https://github.com/getsentry/eac/releases)
-- `eac-sdk` - the Python SDK, on PyPI (`uv add eac-sdk`), Sentry's internal
-  index, and attached to each GitHub release
+- `eac-sdk` - the Python SDK, on PyPI (`uv add eac-sdk`) and attached to each
+  GitHub release
 
 Releases run through [Craft](https://craft.sentry.dev), configured in
 [`.craft.yml`](.craft.yml).
@@ -55,9 +55,9 @@ uv add --editable path/to/eac/sdks/python      # the SDK, in your project
 
 ### Trying a release in another project
 
-Install a release's CLI and SDK, here `0.0.2`:
+Install a release's CLI and SDK, here `0.1.0`:
 
 ```sh
-EAC_VERSION=0.0.2 bash docs/public/install    # the installer at eac.sentry.dev/install
-uv add eac-sdk==0.0.2                         # in your project
+EAC_VERSION=0.1.0 bash docs/public/install    # the installer at eac.sentry.dev/install
+uv add eac-sdk==0.1.0                         # in your project
 ```

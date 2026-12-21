@@ -1,4 +1,20 @@
 # Changelog
+## 0.1.0
+
+### Internal Changes 🔧
+
+- (craft) Stop publishing to internal pypi by @joshuarli with @sentry-junior in [#31](https://github.com/getsentry/eac/pull/31)
+
+### Other
+
+- Prep for release 0.1.0 by @rbro112 in [#34](https://github.com/getsentry/eac/pull/34)
+- Make dataset required, misc cleanups by @rbro112 in [#33](https://github.com/getsentry/eac/pull/33)
+- Use new python generator and better match otel format from protocol by @rbro112 in [#32](https://github.com/getsentry/eac/pull/32)
+- Docs styling update by @rbro112 in [#30](https://github.com/getsentry/eac/pull/30)
+- Use agent trace instead of trajectory by @rbro112 in [#29](https://github.com/getsentry/eac/pull/29)
+- More resilient ATIF parsing from otel by @rbro112 in [#28](https://github.com/getsentry/eac/pull/28)
+- Fix metadata for pypi publish by @rbro112 in [#27](https://github.com/getsentry/eac/pull/27)
+
 ## 0.0.2
 
 - Make ATIF the default trace judge format by @rbro112 in [#25](https://github.com/getsentry/eac/pull/25)

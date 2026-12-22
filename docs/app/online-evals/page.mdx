@@ -33,12 +33,13 @@ The runner's `collect_cases` returns what happened in a time window, as cases wi
 <CodeFile filename="evals/triage/runners/online.py" source="examples/sentry-assistant-python/evals/triage/runners/online.py">
 
 ```python
-from eac import AgentTrace, Case, OnlineRunner, Window
+from atif.v2 import AtifTrajectoriesDocument
+from eac import Case, OnlineRunner, Window
 
 
 class OnlineTriageRunner(OnlineRunner):
 
-    def collect_cases(self, window: Window) -> Iterator[tuple[Case, AgentTrace]]:
+    def collect_cases(self, window: Window) -> Iterator[tuple[Case, AtifTrajectoriesDocument]]:
         runs = recent_runs(window.since, window.until)
         sampled = [r for r in runs if window.samples(r["conversation_id"])]
 
@@ -49,7 +50,7 @@ class OnlineTriageRunner(OnlineRunner):
                 run_results=r["answer"],
                 conversation_id=r["conversation_id"],
             )
-            yield case, r["trace"]
+            yield case, AtifTrajectoriesDocument.model_validate(r["trace"])
 ```
 
 </CodeFile>

@@ -1,4 +1,5 @@
-from eac import AgentTrace, Case, Judge, Score
+from atif.v2 import AtifTrajectoriesDocument
+from eac import Case, Judge, Score
 
 
 class FoundCauseJudge(Judge):
@@ -6,7 +7,7 @@ class FoundCauseJudge(Judge):
 
     name = "found_cause"
 
-    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
+    def judge(self, case: Case, agent_trace: AtifTrajectoriesDocument) -> Score | None:
         expected = case.expected_output["function"]
         actual = case.run_results.get("function")
         

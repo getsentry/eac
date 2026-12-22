@@ -23,6 +23,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, BinaryIO, cast
 
+from atif.v2 import AtifTrajectoriesDocument
+
 from eac import protocol as wire
 from eac._version import __version__
 from eac.credential import Credential
@@ -301,7 +303,7 @@ class LoadedDataset:
 
     def judge(self, params: wire.CaseJudgeParams) -> wire.CaseJudgeResult:
         """Score the case with the judges named in params, or else its own,
-        each given the agent's trace."""
+        each given the agent's trace, which the CLI has checked."""
         sent = params["case"]
         own = self.case(sent["name"]) if self.offline else Case(name=sent["name"], input=sent.get("input") or {})
         case = dataclasses.replace(
@@ -315,11 +317,12 @@ class LoadedDataset:
         judges = self.judges_named(names) if names else [(judge.name, judge) for judge in case.judges]
         judges = [(name, self.with_args(judge, judge_args.get(name) or {})) for name, judge in judges]
 
-        judge_results = [_score(judge, case, params["trace"]) for _, judge in judges]
+        agent_trace = AtifTrajectoriesDocument.model_validate(params["trace"])
+        judge_results = [_score(judge, case, agent_trace) for _, judge in judges]
         return {"judge_results": [score for score in judge_results if score is not None]}
 
 
-def _score(judge: Judge, case: Case, agent_trace: wire.AgentTrace) -> wire.Score | None:
+def _score(judge: Judge, case: Case, agent_trace: AtifTrajectoriesDocument) -> wire.Score | None:
     """The judge's score, or None if it doesn't apply. A judge that raises
     gets its error instead of a score, which errors the case."""
     try:
@@ -523,12 +526,14 @@ def _pair(value: Any, what: str) -> tuple[Any, Any]:
     return value[0], value[1]
 
 
-def _trace(value: Any, what: str) -> wire.AgentTrace:
-    """A runner's agent trace. The CLI checks its spans."""
-    if not isinstance(value, dict):
-        raise WorkerError(f"{what} must return the agent's trace as a dict, got {type(value).__name__}")
-    _require_serializable(value, what)
-    return cast("wire.AgentTrace", value)
+def _trace(value: Any, what: str) -> dict[str, Any]:
+    """A runner's agent trace, as JSON for the CLI to check."""
+    if not isinstance(value, AtifTrajectoriesDocument):
+        hint = ", which AtifTrajectoriesDocument.model_validate() reads" if isinstance(value, dict) else ""
+        raise WorkerError(
+            f"{what} must return the agent's trace as an AtifTrajectoriesDocument, got a {type(value).__name__}{hint}"
+        )
+    return value.model_dump(mode="json", exclude_none=True)
 
 
 def _json_dict(value: Any, what: str) -> dict[str, Any]:

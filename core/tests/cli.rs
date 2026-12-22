@@ -538,10 +538,7 @@ fn the_runners_trace_is_saved_for_judging_again() {
     let output = p.json(&run.join("outputs/chat/greets.json"));
     let trace = output["trace"].clone();
     assert_eq!(trace["custom"], "kept");
-    assert_eq!(
-        trace["spans"][0]["attributes"]["gen_ai.conversation.id"],
-        output["conversation_id"]
-    );
+    assert_eq!(trace["trajectories"][0]["session_id"], output["conversation_id"]);
     assert_eq!(p.events("judge")[0]["trace"], trace);
     // The LLM usage it records is the case's.
     let metrics = |p: &Project| {
@@ -577,7 +574,7 @@ fn a_case_without_a_valid_trace_errors_without_being_judged() {
     fs::remove_file(p.path("no-trace")).unwrap();
     p.write("bad-trace", "");
     p.eac(&["offline", "run", "chat", "--case", "greets"]).code(1).says(
-        "the agent trace isn't valid: spans[1].start_time: input contains invalid characters",
+        "the agent trace isn't valid: trajectories[0].steps[0].start_time: 'yesterday' is not valid date-time",
     );
     assert!(p.events("judge").is_empty());
     // The run results are kept to look at.
@@ -719,10 +716,8 @@ fn online_run_fetches_the_window_with_judge_args() {
     );
     // Each collected run's trace reached the judges and gave its usage.
     let judged = p.events("online_judge");
-    let conversations: Vec<_> = judged
-        .iter()
-        .map(|e| e["trace"]["spans"][0]["attributes"]["gen_ai.conversation.id"].clone())
-        .collect();
+    let conversations: Vec<_> =
+        judged.iter().map(|e| e["trace"]["trajectories"][0]["session_id"].clone()).collect();
     assert_eq!(conversations, [json!("conv-0"), json!("conv-1")]);
     assert_eq!(results["cases"][1]["llm_metrics"]["total_tokens"], 99.0);
 

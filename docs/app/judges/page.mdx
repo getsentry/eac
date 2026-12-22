@@ -9,7 +9,8 @@ A judge looks at one case's output and gives it a score between 0 and 1. Judges 
 <CodeFile filename="evals/triage/judges/found_issue_judge.py" source="examples/sentry-assistant-python/evals/triage/judges/found_issue_judge.py">
 
 ```python
-from eac import AgentTrace, Case, Judge, Score
+from atif.v2 import AtifTrajectoriesDocument
+from eac import Case, Judge, Score
 
 
 class FoundIssueJudge(Judge):
@@ -18,7 +19,7 @@ class FoundIssueJudge(Judge):
 
     name = "found_issue"
 
-    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
+    def judge(self, case: Case, agent_trace: AtifTrajectoriesDocument) -> Score | None:
         error = case.expected_output["error"]
         expected = case.seed_results["incident"]["issues"][error] if error else None
         actual = case.run_results.get("issue")
@@ -38,15 +39,16 @@ If the judge doesn't apply to a case, return `None`. A score of `None` is saved 
 
 ## Reading agent traces
 
-Some judges need more than the final output, like the tools the agent called or what they returned. Every judge gets the case's agent trace as `agent_trace`, the run's OpenTelemetry spans, from the runner. See [Agent traces](/cases-and-runners#agent-traces).
+Some judges need more than the final output, like the tools the agent called or what they returned. Every judge gets the case's agent trace as `agent_trace`, an `AtifTrajectoriesDocument` from the [`atif`](https://pypi.org/project/atif/) package. See [Agent traces](/cases-and-runners#agent-traces).
 
-Each span's `attributes` say what it was: a model call (`chat`), with its `gen_ai.input.messages` and `gen_ai.output.messages`, or a tool call (`execute_tool`), with its `gen_ai.tool.name`, `gen_ai.tool.call.arguments` and `gen_ai.tool.call.result`:
+Each trajectory's `steps` are the user's messages and the agent's model calls, in order. A step's `content` holds what it said, and its `actions` the tools it called, each with its `name`, `arguments` and `output`:
 
 ```python
 called = [
-    span["attributes"]["gen_ai.tool.name"]
-    for span in agent_trace["spans"]
-    if span["attributes"].get("gen_ai.operation.name") == "execute_tool"
+    action.name
+    for trajectory in agent_trace.trajectories
+    for step in trajectory.steps
+    for action in step.actions
 ]
 ```
 
@@ -54,14 +56,14 @@ Since the trace doesn't depend on the case's expected output, a judge that reads
 
 ## LLM judges
 
-An LLM judge asks a model to grade the agent's run. Each model call's input repeats the conversation so far, so this one gives the model the last call's input and reply, which hold the whole conversation. It asks two true-or-false questions, and each is worth half the score:
+An LLM judge asks a model to grade the agent's run. This one gives the model the agent's steps, each with what it said and the tools it called with what they returned. It asks two true-or-false questions, and each is worth half the score:
 
 <LanguageCode>
 
 <CodeFile filename="evals/triage/judges/triage_llm_judge.py" source="examples/sentry-assistant-python/evals/triage/judges/triage_llm_judge.py">
 
 ```python
-    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
+    def judge(self, case: Case, agent_trace: AtifTrajectoriesDocument) -> Score | None:
         with client() as openrouter:
             result = openrouter.chat.send(
                 model=self.args.get("model", JUDGE_MODEL),
@@ -87,9 +89,15 @@ An LLM judge asks a model to grade the agent's run. Each model call's input repe
 
 
 def conversation(agent_trace):
-    calls = [s for s in agent_trace["spans"] if s["attributes"].get("gen_ai.operation.name") == "chat"]
-    last = max(calls, key=lambda s: s["start_time"])["attributes"]
-    return json.loads(last["gen_ai.input.messages"]) + json.loads(last["gen_ai.output.messages"])
+    turns = []
+    for step in agent_trace.trajectories[0].steps:
+        text = "".join(part.text for part in step.content if part.type == "text")
+        tool_calls = [
+            {"name": action.name, "arguments": action.arguments, "output": [part.text for part in action.output]}
+            for action in step.actions
+        ]
+        turns.append({"source": step.source, "text": text, "tool_calls": tool_calls})
+    return turns
 ```
 
 </CodeFile>

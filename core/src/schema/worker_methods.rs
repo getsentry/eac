@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::agent_trace::AgentTrace;
+use super::atif::AgentTrace;
 use super::fields::{no_object, no_strings, nullable};
 use super::types::{Case, Credential, DatasetRef, Mode, Object, Phase, Score, Seed, Window};
 

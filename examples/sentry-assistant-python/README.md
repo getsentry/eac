@@ -8,7 +8,7 @@ Given a Sentry alert like "checkout fails with coupons since shop@1.4.2", the ag
 
 ### 1. Set up
 
-You'll need [uv](https://docs.astral.sh/uv/), eac (`make install` from the repo root), the [Sentry CLI](https://cli.sentry.dev), an [OpenRouter](https://openrouter.ai) key and an empty Sentry project. A free account works.
+You'll need [uv](https://docs.astral.sh/uv/), eac ([install](https://eac.sentry.dev/introduction#install), or `make install` from the repo root and run `eac-dev`), the [Sentry CLI](https://cli.sentry.dev), an [OpenRouter](https://openrouter.ai) key and an empty Sentry project. A free account works.
 
 ```sh
 cp .env.example .env   # set SENTRY_ORG and SENTRY_PROJECT

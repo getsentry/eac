@@ -1,6 +1,7 @@
 from typing import Any
 
-from eac import AgentTrace, Case, OfflineRunner
+from atif.v2 import AtifTrajectoriesDocument
+from eac import Case, OfflineRunner
 
 from agent import DEFAULT_MODEL, triage
 from evals.triage.credentials.openrouter import OpenRouterKey
@@ -12,6 +13,6 @@ class OfflineTriageRunner(OfflineRunner):
 
     credentials = [OpenRouterKey(), SentryLogin()]
 
-    def run_case(self, case: Case) -> tuple[dict[str, Any], AgentTrace]:
+    def run_case(self, case: Case) -> tuple[dict[str, Any], AtifTrajectoriesDocument]:
         alert = case.input["alert"].format(release=case.seed_results["incident"]["release"])
         return triage(alert, model=self.args.get("model", DEFAULT_MODEL))

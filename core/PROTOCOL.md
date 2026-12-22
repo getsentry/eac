@@ -139,36 +139,39 @@ eac keeps cached seeds (`cache: true`) in `<artifacts>/seed-cache.json` and only
 
 Params: `{"dataset", "case", "seed_results": {name: seed_results}, "args"}`.
 
-Runs the system under test on one case and returns `{"run_results": {...}, "trace": AgentTrace}`. The case's `conversation_id` is the first `gen_ai.conversation.id` in the trace's spans.
+Runs the system under test on one case and returns `{"run_results": {...}, "trace": AgentTrace}`. The case's `conversation_id` is the trace's first `session_id`.
 
-**Agent traces.** Every case has the agent's trace, which `case.run` and `online.execute` return with its run results. It's the run's OpenTelemetry spans, with the attributes of the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai/tree/v0.1.0):
+**Agent traces.** Every case has the agent's trace, which `case.run` and `online.execute` return with its run results. It's an [ATIF v2.0](https://github.com/harbor-framework/atif/blob/main/spec/v2.0/SPEC.md) trajectories document, in the in-memory shape of the spec's [Appendix B](https://github.com/harbor-framework/atif/blob/main/spec/v2.0/SPEC.md#appendix-b-canonical-in-memory-sdk-model), which ATIF's SDKs load `.atif.jsonl` files into:
 
 ```jsonc
-{"spans": [
-  {"span_id": "a1", "name": "invoke_agent triage",
-   "attributes": {"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "triage"}},
-  {"span_id": "b2", "parent_span_id": "a1", "name": "chat gpt-6",
-   "start_time": "2026-12-01T10:00:00Z", "end_time": "2026-12-01T10:00:02Z",   // RFC 3339, optional
-   "attributes": {"gen_ai.operation.name": "chat",
-                  "gen_ai.input.messages": "[...]", "gen_ai.output.messages": "[...]",   // JSON strings, as OpenTelemetry records them
-                  "gen_ai.usage.input_tokens": 1200, "gen_ai.usage.output_tokens": 40}},
-  {"span_id": "c3", "parent_span_id": "a1", "name": "execute_tool search_issues",
-   "attributes": {"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": "search_issues"}}
-]}
+{"meta": {"schema_version": "ATIF-v2.0", "document_type": "trajectories"},
+ "trajectories": [
+   {"session_id": "abc", "trajectory_id": "abc",
+    "trajectory": {"agent": {"name": "triage", "model": {"name": "gpt-6"}}},
+    "steps": [
+      {"step_id": 1, "source": "user", "content": [{"type": "text", "text": "Checkout is failing"}]},
+      {"step_id": 2, "source": "agent",
+       "content": [{"type": "text", "text": "Searching."}, {"type": "action", "action_id": "c1"}],   // where it called c1
+       "actions": [{"action_id": "c1", "name": "search_issues", "arguments": {"query": "is:unresolved"},
+                    "output": [{"type": "text", "text": "SHOP-1: KeyError in checkout"}]}],
+       "stop_reason": "tools",
+       "metrics": {"input_tokens": 1200, "output_tokens": 40, "cost_usd": 0.002, "duration_ms": 1800}}]}]}
 ```
 
-A span whose operation failed has Otel's status, `"status": {"code": "error", "message": "timed out"}`.
+A step is a user or system message, or one LLM call of the agent's with the actions it took and what they returned. An action that failed has `"errored": true` and an `error`. Subagents, retries and forks are trajectories of their own, with a `parent_trajectory_id`.
 
-eac checks each span has a `span_id` and `name`, that times are RFC 3339, that a status has one of those codes, and that the GenAI attributes of agent, model call and tool call spans have the types the [registry](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/registry/README.md#attributes) gives them, and saves the trace with the case's output. A case whose trace isn't valid errors, saying where, and isn't judged. Token counts may be numbers or numeric strings. Other fields and attributes are kept.
+eac checks the trace against ATIF's own JSON Schemas, copied into [`src/schema/atif/`](src/schema/atif), which `protocol.schema.json` refers to for the trace's parts. So the trace is an `ATIF-v2.0` `trajectories` document, and data ATIF doesn't define goes in the `extensions` its objects have. eac also checks that each token count includes the counts it breaks down, as ATIF requires but its schemas can't say: `input_tokens` includes `cache_read_tokens` and `cache_write_tokens`, and `output_tokens` includes `reasoning_tokens`. A case whose trace isn't valid errors, saying where, and isn't judged. eac saves the trace with the case's output, as it got it. It doesn't consolidate event streams (`.atif-e.jsonl`): ATIF's SDKs do.
 
-The case's `llm_metrics` are the LLM usage its model call spans record, those whose `gen_ai.operation.name` is `chat`, `generate_content` or `text_completion`:
+SDKs should give runners and judges their language's ATIF types where a package has them, as the Python SDK does with the [`atif`](https://pypi.org/project/atif/) package's models, and send the trace as JSON.
 
-- `gen_ai.usage.input_tokens`, `output_tokens`, `cache_read.input_tokens`, `cache_write.input_tokens` and `reasoning.output_tokens`.
-- Cost from Sentry's `gen_ai.cost.total_tokens`, in USD, since OpenTelemetry records none.
-- `llm_calls` counts them, and `llm_duration_seconds` adds up their durations.
-- `tool_calls` counts `execute_tool` spans.
+The case's `llm_metrics` add up the `metrics` of every trajectory's steps, and of actions that called a model themselves:
 
-Other spans, like `invoke_agent`, often total their children's usage, so they aren't counted.
+- Their `input_tokens`, `output_tokens`, `cache_read_tokens`, `cache_write_tokens`, `reasoning_tokens` and `cost_usd`.
+- `llm_duration_seconds` adds up their `duration_ms`.
+- `llm_calls` counts what ATIF's `total_llm_calls` does: steps with metrics, agent steps that said something or stopped, and actions with metrics.
+- `tool_calls` counts actions whose `type` is `tool` or unset.
+
+A step copied from another trajectory, which has an `original_trajectory_id`, was counted there, and totals like `final_metrics` aren't counted again.
 
 ### `case.judge`
 

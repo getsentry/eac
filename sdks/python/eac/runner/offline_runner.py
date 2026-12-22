@@ -7,7 +7,7 @@ from eac.models import Case
 from eac.runner.runner import Runner
 
 if TYPE_CHECKING:
-    from eac.protocol import AgentTrace
+    from atif.v2 import AtifTrajectoriesDocument
 
 
 class OfflineRunner(Runner):
@@ -18,9 +18,10 @@ class OfflineRunner(Runner):
     """
 
     @abstractmethod
-    def run_case(self, case: Case) -> tuple[dict[str, Any], AgentTrace]:
+    def run_case(self, case: Case) -> tuple[dict[str, Any], AtifTrajectoriesDocument]:
         """Run the case, and return its results as a JSON-serializable dict
-        and the agent's trace, its OpenTelemetry spans, which every judge gets
-        as `agent_trace`. Record the spans as the agent runs, or fetch them,
-        e.g. from Sentry. Raise if there isn't one, which errors the case.
+        and the agent's trace, which every judge gets as `agent_trace`: the
+        atif package's model of an ATIF trajectories document, like
+        `atif.load_trajectories()` returns. Raise if there isn't one, which
+        errors the case.
         """

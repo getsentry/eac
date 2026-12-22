@@ -1,8 +1,10 @@
 CARGO ?= cargo
 PYTHON ?= python3
 PNPM ?= pnpm
-MYPY ?= uvx mypy==2.4.1
+# In the SDK's own environment, so mypy sees the packages it depends on.
+MYPY ?= uv run --locked --with mypy==2.4.1 mypy
 MANIFEST := core/Cargo.toml
+INSTALL_DIR ?= $(HOME)/.local/bin
 
 .DEFAULT_GOAL := help
 .PHONY: help build install test lint fmt typecheck generate generate-check version version-check docs
@@ -13,8 +15,9 @@ help: ## list the targets
 build: ## build the CLI -> core/target/release/eac
 	$(CARGO) build --release --manifest-path $(MANIFEST)
 
-install: ## install eac into ~/.cargo/bin
-	$(CARGO) install --path core
+install: build ## install this checkout's CLI as eac-dev in ~/.local/bin, next to the released eac
+	mkdir -p $(INSTALL_DIR)
+	install -m 755 core/target/release/eac $(INSTALL_DIR)/eac-dev
 
 test: ## run the CLI's tests
 	$(CARGO) test --manifest-path $(MANIFEST)

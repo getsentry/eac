@@ -1,4 +1,5 @@
-from eac import AgentTrace, Case, Judge, Score
+from atif.v2 import AtifTrajectoriesDocument
+from eac import Case, Judge, Score
 
 
 class FoundIssueJudge(Judge):
@@ -7,7 +8,7 @@ class FoundIssueJudge(Judge):
 
     name = "found_issue"
 
-    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
+    def judge(self, case: Case, agent_trace: AtifTrajectoriesDocument) -> Score | None:
         error = case.expected_output["error"]
         
         expected = case.seed_results["incident"]["issues"][error] if error else None

@@ -142,37 +142,29 @@ def seed_teardown(seed, seed_results):
 
 
 def trace(reply, conversation_id):
-    """The run as an agent trace, with a field of its own, which eac keeps."""
+    """The run as an agent trace, with a field of its own, which eac keeps:
+    one model call that called a tool, then replied."""
     if os.path.exists("no-trace"):
         raise LookupError(f"no trace of {conversation_id}")
     started = "yesterday" if os.path.exists("bad-trace") else "2026-12-01T10:00:00Z"
-    output = [{"role": "assistant", "parts": [{"type": "text", "content": reply}]}]
     return {
-        "spans": [
+        "meta": {"schema_version": "ATIF-v2.0", "document_type": "trajectories"},
+        "trajectories": [
             {
-                "span_id": "1",
-                "name": "invoke_agent echo",
-                "attributes": {"gen_ai.operation.name": "invoke_agent", "gen_ai.conversation.id": conversation_id},
-            },
-            {
-                "span_id": "2",
-                "parent_span_id": "1",
-                "name": "chat echo-1",
-                "start_time": started,
-                "end_time": "2026-12-01T10:00:02Z",
-                "attributes": {
-                    "gen_ai.operation.name": "chat",
-                    "gen_ai.output.messages": json.dumps(output),
-                    "gen_ai.usage.input_tokens": 60,
-                    "gen_ai.usage.output_tokens": 39,
-                    "gen_ai.cost.total_tokens": 0.5,
-                },
-            },
-            {
-                "span_id": "3",
-                "parent_span_id": "1",
-                "name": "execute_tool echo",
-                "attributes": {"gen_ai.operation.name": "execute_tool", "gen_ai.tool.name": "echo"},
+                "session_id": conversation_id,
+                "trajectory_id": conversation_id,
+                "trajectory": {"agent": {"name": "echo", "model": {"name": "echo-1"}}},
+                "steps": [
+                    {
+                        "step_id": 1,
+                        "source": "agent",
+                        "start_time": started,
+                        "content": [{"type": "action", "action_id": "c1"}, {"type": "text", "text": reply}],
+                        "actions": [{"action_id": "c1", "name": "echo", "arguments": {"text": reply}}],
+                        "stop_reason": "completed",
+                        "metrics": {"input_tokens": 60, "output_tokens": 39, "cost_usd": 0.5, "duration_ms": 2000},
+                    },
+                ],
             },
         ],
         "custom": "kept",

@@ -7,7 +7,7 @@ from eac.models import Case, Window
 from eac.runner.runner import Runner
 
 if TYPE_CHECKING:
-    from eac.protocol import AgentTrace
+    from atif.v2 import AtifTrajectoriesDocument
 
 
 class OnlineRunner(Runner):
@@ -19,7 +19,7 @@ class OnlineRunner(Runner):
     """
 
     @abstractmethod
-    def collect_cases(self, window: Window) -> Iterable[tuple[Case, AgentTrace]]:
+    def collect_cases(self, window: Window) -> Iterable[tuple[Case, AtifTrajectoriesDocument]]:
         """Return at most `window.limit` production runs from the window, each
         as a Case with its `run_results` and `conversation_id`, and the
-        agent's trace, its OpenTelemetry spans."""
+        agent's trace, as in `OfflineRunner.run_case()`."""

@@ -136,7 +136,7 @@ const SDKS: Record<
   }
 > = {
   python: {
-    install: `# needs Python 3.11+
+    install: `# needs Python 3.12+
 pip install eac-sdk`,
     file: 'dataset.py',
     offline: {
@@ -147,39 +147,46 @@ offline:
   cases: ./dataset.py:CASES`,
       code: `from typing import Any
 
-from eac import AgentTrace, Case, Judge, OfflineRunner, Score
+from atif.v2 import (
+    AgentMetadata,
+    AtifTrajectoriesDocument,
+    ContentPart,
+    DocumentMeta,
+    Step,
+    StepMetrics,
+    Trajectory,
+    TrajectoryWithSteps,
+)
+from eac import Case, Judge, OfflineRunner, Score
 from openai import OpenAI
 
 
 class ChatRunner(OfflineRunner):
 
-    def run_case(self, case: Case) -> tuple[dict[str, Any], AgentTrace]:
+    def run_case(self, case: Case) -> tuple[dict[str, Any], AtifTrajectoriesDocument]:
         response = OpenAI().responses.create(
             model="gpt-6-luna",
             instructions="You're a friendly assistant. Reply in one short sentence.",
             input=case.input["query"],
         )
-        # The agent's run as OpenTelemetry spans, with the model call's usage.
-        return {"response": response.output_text}, {
-            "spans": [
-                {
-                    "span_id": "1",
-                    "name": "chat gpt-6-luna",
-                    "attributes": {
-                        "gen_ai.operation.name": "chat",
-                        "gen_ai.request.model": "gpt-6-luna",
-                        "gen_ai.usage.input_tokens": response.usage.input_tokens,
-                        "gen_ai.usage.output_tokens": response.usage.output_tokens,
-                    },
-                },
-            ],
-        }
+        # The agent's run in ATIF, with the model call's usage.
+        step = Step(
+            step_id=1,
+            source="agent",
+            content=[ContentPart(type="text", text=response.output_text)],
+            metrics=StepMetrics(input_tokens=response.usage.input_tokens, output_tokens=response.usage.output_tokens),
+        )
+        trajectory = Trajectory(agent=AgentMetadata(name="chat"))
+        return {"response": response.output_text}, AtifTrajectoriesDocument(
+            meta=DocumentMeta(document_type="trajectories"),
+            trajectories=[TrajectoryWithSteps(trajectory_id=response.id, trajectory=trajectory, steps=[step])],
+        )
 
 
 class GreetsJudge(Judge):
     name = "greets_judge"
 
-    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
         response = case.run_results.get("response", "")
         if response.lower().startswith(("hello", "hi", "hey")):
             return Score(name=self.name, score=1.0)
@@ -207,11 +214,12 @@ online:
       code: `from datetime import datetime
 from typing import Any, Iterator
 
-from eac import AgentTrace, Case, Judge, OnlineRunner, Score, Window
+from atif.v2 import AgentMetadata, AtifTrajectoriesDocument, ContentPart, DocumentMeta, Step, Trajectory, TrajectoryWithSteps
+from eac import Case, Judge, OnlineRunner, Score, Window
 
 
 def recent_conversations(since: datetime, until: datetime) -> list[dict[str, Any]]:
-    return [  # query your production logs or traces here
+    return [  # query your production runs here
         {"id": "conv-1", "query": "hi", "response": "hello there"},
         {"id": "conv-2", "query": "hey", "response": "hello!"},
         {"id": "conv-3", "query": "bye", "response": "see you later"},
@@ -220,7 +228,7 @@ def recent_conversations(since: datetime, until: datetime) -> list[dict[str, Any
 
 class ChatRunner(OnlineRunner):
 
-    def collect_cases(self, window: Window) -> Iterator[tuple[Case, AgentTrace]]:
+    def collect_cases(self, window: Window) -> Iterator[tuple[Case, AtifTrajectoriesDocument]]:
         for c in recent_conversations(window.since, window.until)[: window.limit]:
             if not window.samples(c["id"]):
                 continue
@@ -230,17 +238,22 @@ class ChatRunner(OnlineRunner):
                 run_results={"response": c["response"]},
                 conversation_id=c["id"],
             )
-            # The agent's run as OpenTelemetry spans, e.g. fetched from Sentry
-            # by conversation_id. This one is a single model call.
-            yield case, {
-                "spans": [{"span_id": "1", "name": "chat", "attributes": {"gen_ai.operation.name": "chat"}}],
-            }
+            # The agent's run in ATIF, e.g. loaded with atif.load_trajectories()
+            # from where your agent saves its runs. This one is a single reply.
+            step = Step(step_id=1, source="agent", content=[ContentPart(type="text", text=c["response"])])
+            trajectory = Trajectory(agent=AgentMetadata(name="chat"))
+            yield case, AtifTrajectoriesDocument(
+                meta=DocumentMeta(document_type="trajectories"),
+                trajectories=[
+                    TrajectoryWithSteps(session_id=c["id"], trajectory_id=c["id"], trajectory=trajectory, steps=[step]),
+                ],
+            )
 
 
 class GreetsJudge(Judge):
     name = "greets_judge"
 
-    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
         response = case.run_results.get("response", "")
         if "hello" in response:
             return Score(name=self.name, score=1.0)

@@ -2,7 +2,7 @@
 
 # eac (evals-as-code)
 
-eac is a command line tool & SDKs to write evals for AI systems using agent traces as the primary input to judge. 
+eac is a command line tool & SDKs to write evals for AI systems using the agent's run, as [ATIF](https://github.com/harbor-framework/atif) trajectories, as the primary input to judge. 
 
 It handles fixtures, running and judging your AI system, all configurable through code.
 
@@ -17,7 +17,7 @@ It handles fixtures, running and judging your AI system, all configurable throug
 
 ```sh
 curl -fsSL https://eac.sentry.dev/install | bash   # the CLI, on macOS or Linux
-pip install eac-sdk                                # the SDK, needs Python 3.11+
+pip install eac-sdk                                # the SDK, needs Python 3.12+
 ```
 
 ### 2. Write an eval
@@ -37,7 +37,8 @@ offline:
 # evals/chat/dataset.py
 from typing import Any
 
-from eac import AgentTrace, Case, Judge, OfflineRunner, Score
+from atif.v2 import AgentMetadata, AtifTrajectoriesDocument, ContentPart, DocumentMeta, Step, Trajectory, TrajectoryWithSteps
+from eac import Case, Judge, OfflineRunner, Score
 
 
 def reply(query: str) -> str:
@@ -46,20 +47,23 @@ def reply(query: str) -> str:
 
 class ChatRunner(OfflineRunner):
 
-    def run_case(self, case: Case) -> tuple[dict[str, Any], AgentTrace]:
+    def run_case(self, case: Case) -> tuple[dict[str, Any], AtifTrajectoriesDocument]:
         response = reply(case.input["query"])
-        # The agent's run as OpenTelemetry spans, e.g. fetched from Sentry.
-        # This stand-in is one model call.
-        return {"response": response}, {
-            "spans": [{"span_id": "1", "name": "chat", "attributes": {"gen_ai.operation.name": "chat"}}],
-        }
+        # The agent's run in ATIF, e.g. loaded with atif.load_trajectories()
+        # from what your agent recorded. This stand-in is one reply.
+        step = Step(step_id=1, source="agent", content=[ContentPart(type="text", text=response)])
+        trajectory = Trajectory(agent=AgentMetadata(name="chat"))
+        return {"response": response}, AtifTrajectoriesDocument(
+            meta=DocumentMeta(document_type="trajectories"),
+            trajectories=[TrajectoryWithSteps(trajectory_id="1", trajectory=trajectory, steps=[step])],
+        )
 
 
 class Greets(Judge):
     name = "greets_judge"
 
-    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
-        # Judge using either the outputs from run_case or the agent trace of the entire run
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
+        # Judge using either the outputs from run_case or the ATIF trajectories of the entire run
         response = case.run_results.get("response", "")
         if "hello" in response:
             return Score(name=self.name, score=1.0)

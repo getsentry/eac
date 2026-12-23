@@ -6,7 +6,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::agent_trace::AgentTrace;
+use super::atif::AtifTrajectoriesDocument;
 use super::fields::{no_object, no_strings, nullable};
 use super::types::{Case, Credential, DatasetRef, Mode, Object, Phase, Score, Seed, Window};
 
@@ -115,8 +115,8 @@ pub struct CaseRunResult {
     #[serde(default)]
     pub run_results: Option<Object>,
     /// The agent's run. Judges read it, and the case's LLM usage comes from it.
-    #[schemars(with = "AgentTrace")]
-    pub trace: Value,
+    #[schemars(with = "AtifTrajectoriesDocument")]
+    pub atif: Value,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -132,8 +132,8 @@ pub struct CaseJudgeParams<'a> {
     /// --judge-args, by judge name.
     #[serde(skip_serializing_if = "no_object")]
     pub judge_args: &'a Object,
-    #[schemars(with = "AgentTrace")]
-    pub trace: &'a Value,
+    #[schemars(with = "AtifTrajectoriesDocument")]
+    pub atif: &'a Value,
 }
 
 /// What case.judge returns.
@@ -158,11 +158,11 @@ pub struct OnlineExecuteResult {
 }
 
 /// A production run: a case with its `run_results` and `conversation_id`,
-/// and the agent's trace.
+/// and its ATIF document.
 #[derive(Deserialize, JsonSchema)]
 pub struct CollectedCase {
     #[serde(flatten)]
     pub case: Case,
-    #[schemars(with = "AgentTrace")]
-    pub trace: Value,
+    #[schemars(with = "AtifTrajectoriesDocument")]
+    pub atif: Value,
 }

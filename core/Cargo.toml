@@ -12,6 +12,9 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
+# Checks ATIF documents against ATIF's schemas, which ship in the binary. The
+# jsonschema crate would more than double the binary's size.
+boon = "0.6"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }
 clap = { version = "4", features = ["derive"] }
 ctrlc = { version = "3", features = ["termination"] }
@@ -25,7 +28,6 @@ schemars = { version = "1", features = ["chrono04"] }
 semver = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
-serde_path_to_error = "0.1"
 serde_yaml = "0.9"
 tempfile = "3"
 # For the notice when a newer release is out.

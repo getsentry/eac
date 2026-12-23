@@ -9,12 +9,14 @@ use crate::eac::{
     aggregate, case_result, run_result, status_for, CaseResult, Dataset, Engine, Manifest, Output,
     Run, RunResult, Scored, Seeds, Status, Summary,
 };
-use crate::schema::{AgentTrace, Case, CaseJudgeParams, CaseJudgeResult, Metrics, Score};
+use crate::schema::{
+    AtifTrajectoriesDocument, Case, CaseJudgeParams, CaseJudgeResult, Metrics, Score,
+};
 use crate::worker::{each, Interrupted, Worker};
 
 impl Engine {
     /// Scores every recorded output, passing judges the case's seeds and its
-    /// agent trace. Judges up to the dataset's concurrency at a time.
+    /// ATIF document. Judges up to the dataset's concurrency at a time.
     pub fn judge(&mut self, run: &Run, m: &Manifest) -> Result<(Summary, RunResult)> {
         let seeds = if m.online { Seeds::default() } else { run.read_seeds()? };
         let mut summary =
@@ -50,7 +52,7 @@ struct Judging<'a> {
 }
 
 impl Judging<'_> {
-    /// Judges one case's recorded output and agent trace. A case whose
+    /// Judges one case's recorded output and ATIF document. A case whose
     /// runner failed has nothing to judge.
     fn case(&self, worker: &mut Worker, c: &Case) -> Result<(Scored, CaseResult)> {
         let (run, d) = (self.run, self.d);
@@ -82,15 +84,15 @@ impl Judging<'_> {
         Ok((scored, case))
     }
 
-    /// Scores the case with its trace, and returns the scores and the LLM
-    /// usage the trace records.
+    /// Scores the case with its ATIF document, and returns the scores and the
+    /// LLM usage it records.
     fn judged(&self, worker: &mut Worker, c: &Case, out: &Output) -> Result<(Vec<Score>, Metrics)> {
         let d = self.d;
-        let trace = out
-            .trace
+        let atif = out
+            .atif
             .as_ref()
-            .context("no agent trace recorded: run 'eac offline execute' again")?;
-        let metrics = AgentTrace::parse(trace)?.metrics();
+            .context("no ATIF document recorded: run 'eac offline execute' again")?;
+        let metrics = AtifTrajectoriesDocument::parse(atif)?.metrics();
         let case = Case {
             run_results: out.run_results.clone(),
             conversation_id: out.conversation_id.clone(),
@@ -102,7 +104,7 @@ impl Judging<'_> {
             judges: &d.judges,
             seed_results: seed_results_for(self.seeds, d, c, false)?,
             judge_args: &d.judge_args,
-            trace,
+            atif,
         };
         let res: CaseJudgeResult = worker.call("case.judge", params).context("judge failed")?;
         Ok((res.judge_results, metrics))

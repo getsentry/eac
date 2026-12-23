@@ -25,7 +25,7 @@ DATAMODEL_CODEGEN = ["uvx", "--from", "datamodel-code-generator==0.114.0", "data
 DATAMODEL_CODEGEN_OPTIONS = [
     "--input-file-type", "jsonschema",
     "--output-model-type", "typing.TypedDict",
-    "--target-python-version", "3.11",
+    "--target-python-version", "3.12",
     "--skip-root-model",
     "--keep-model-order",
     "--enum-field-as-literal", "all",
@@ -95,11 +95,15 @@ def python(schema: dict[str, Any]) -> str:
 
 
 def python_schema(schema: dict[str, Any]) -> dict[str, Any]:
+    """The protocol's schema with plain objects for the types Python leaves as
+    dicts: open objects, and ones made of other schemas', like the ATIF
+    document, which the SDK types with ATIF's own package."""
     defs = {name: d for name, d in schema["$defs"].items() if name != METHODS}
-    open_ = {
+    plain = {
         f"#/$defs/{name}": {"type": "object", **({"description": d["description"]} if "description" in d else {})}
         for name, d in defs.items()
-        if d.get("properties") is not None and d.get("additionalProperties") not in (None, False)
+        if (d.get("properties") is not None and d.get("additionalProperties") not in (None, False))
+        or refers_outside(d)
     }
 
     def inline(s: Any) -> Any:
@@ -107,12 +111,22 @@ def python_schema(schema: dict[str, Any]) -> dict[str, Any]:
             return [inline(v) for v in s]
         if not isinstance(s, dict):
             return s
-        if s.get("$ref") in open_:
-            return {**open_[s["$ref"]], **{k: v for k, v in s.items() if k != "$ref"}}
+        if s.get("$ref") in plain:
+            return {**plain[s["$ref"]], **{k: v for k, v in s.items() if k != "$ref"}}
         return {k: inline(v) for k, v in s.items()}
 
-    kept = {name: inline(d) for name, d in defs.items() if f"#/$defs/{name}" not in open_}
+    kept = {name: inline(d) for name, d in defs.items() if f"#/$defs/{name}" not in plain}
     return {"$schema": schema["$schema"], "$defs": kept}
+
+
+def refers_outside(s: Any) -> bool:
+    """Whether a schema has a `$ref` to another document."""
+    if isinstance(s, list):
+        return any(refers_outside(v) for v in s)
+    if not isinstance(s, dict):
+        return False
+    ref = s.get("$ref")
+    return (isinstance(ref, str) and not ref.startswith("#")) or any(refers_outside(v) for v in s.values())
 
 
 if __name__ == "__main__":

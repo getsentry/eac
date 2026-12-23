@@ -2,7 +2,7 @@
 Sentry issue behind it and works out the root cause, with tools to search
 Sentry and read the shop's code.
 
-Every run's trace is saved to .traces/ (see traces.py).
+Every run's ATIF document is saved to .runs/ (see runs.py).
 
     uv run --env-file .env python agent.py "Checkout is failing since shop@1.4.0"
 """
@@ -10,15 +10,30 @@ Every run's trace is saved to .traces/ (see traces.py).
 import json
 import os
 import sys
+import time
 import uuid
 from datetime import UTC, datetime
 from pathlib import Path
 
+from atif.v2 import (
+    Action,
+    AgentMetadata,
+    AtifTrajectoriesDocument,
+    ContentPart,
+    DocumentMeta,
+    ErrorInfo,
+    ModelMetadata,
+    Step,
+    StepMetrics,
+    ToolDefinition,
+    Trajectory,
+    TrajectoryWithSteps,
+)
 from openrouter import OpenRouter
 from openrouter.utils import BackoffStrategy, RetryConfig
 
 from sentry_cli import ORG, PROJECT, cli
-from traces import save_run
+from runs import save_run
 
 DEFAULT_MODEL = "openai/gpt-6-luna"
 
@@ -39,8 +54,8 @@ of the function your fix changes, or null>", "root_cause": "<a sentence or two>"
 
 
 def triage(alert, *, model=DEFAULT_MODEL):
-    """Investigate `alert` and return the agent's answer and the run's trace,
-    saving both."""
+    """Investigate `alert` and return the agent's answer and the run's ATIF
+    document, saving both."""
     conversation_id = str(uuid.uuid4())
     log(conversation_id, f"{model}: {alert}")
 
@@ -48,23 +63,16 @@ def triage(alert, *, model=DEFAULT_MODEL):
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": alert},
     ]
-    # The run's trace, as OpenTelemetry's GenAI instrumentation records it:
-    # the agent's span, with a span for each model call and tool call under it.
-    agent = span(
-        "invoke_agent triage",
-        {
-            "gen_ai.operation.name": "invoke_agent",
-            "gen_ai.agent.name": "triage",
-            "gen_ai.agent.version": "1.0",
-            "gen_ai.request.model": model,
-            "gen_ai.conversation.id": conversation_id,
-        },
-    )
-    spans = [agent]
+    # The run's ATIF trajectory: the alert, then a step for each model call
+    # with the tools it called and what they returned.
+    started_at = now()
+    steps = [Step(step_id=1, source="user", start_time=started_at, content=[ContentPart(type="text", text=alert)])]
 
     with client() as openrouter:
         for _ in range(MAX_TURNS):
-            started_at = now()
+            step = Step(step_id=len(steps) + 1, source="agent", start_time=now())
+            steps.append(step)
+            start = time.monotonic()
             result = openrouter.chat.send(
                 model=model,
                 messages=messages,
@@ -73,94 +81,92 @@ def triage(alert, *, model=DEFAULT_MODEL):
                 temperature=0,
             )
             message = result.choices[0].message
-            reply = message.model_dump(exclude_none=True)
-            chat = {
-                "gen_ai.operation.name": "chat",
-                "gen_ai.request.model": model,
-                "gen_ai.system_instructions": json.dumps([{"type": "text", "content": SYSTEM_PROMPT}]),
-                "gen_ai.input.messages": json.dumps([otel_message(m) for m in messages[1:]]),
-                "gen_ai.output.messages": json.dumps([otel_message(reply)]),
-                "gen_ai.tool.definitions": json.dumps([{"type": "function", **tool["function"]} for tool in TOOLS]),
-                "gen_ai.usage.input_tokens": result.usage.prompt_tokens,
-                "gen_ai.usage.output_tokens": result.usage.completion_tokens,
-                # Sentry's attribute for a call's cost in USD.
-                "gen_ai.cost.total_tokens": result.usage.cost or 0.0,
-            }
-            spans.append(span(f"chat {model}", chat, parent=agent, started_at=started_at))
-            messages.append(reply)
+            messages.append(message.model_dump(exclude_none=True))
+            if message.content:
+                step.content.append(ContentPart(type="text", text=message.content))
+            step.metrics = StepMetrics(
+                input_tokens=result.usage.prompt_tokens,
+                output_tokens=result.usage.completion_tokens,
+                cost_usd=result.usage.cost or 0.0,
+                duration_ms=(time.monotonic() - start) * 1000,
+            )
 
             # No tool calls means the model has given its answer.
             if not message.tool_calls:
+                step.stop_reason = "completed"
+                step.end_time = now()
                 break
 
+            step.stop_reason = "tools"
             for call in message.tool_calls:
-                started_at = now()
-                output, error = run_tool(call, conversation_id)
-                messages.append(output)
-                tool = {
-                    "gen_ai.operation.name": "execute_tool",
-                    "gen_ai.tool.type": "function",
-                    "gen_ai.tool.name": call.function.name,
-                    "gen_ai.tool.call.id": call.id,
-                    "gen_ai.tool.call.arguments": call.function.arguments,
-                    "gen_ai.tool.call.result": output["content"],
-                }
-                tool_span = span(f"execute_tool {call.function.name}", tool, parent=agent, started_at=started_at)
-                if error:
-                    tool_span["status"] = {"code": "error", "message": error}
-                spans.append(tool_span)
+                started = now()
+                arguments, output, error = run_tool(call, conversation_id)
+                messages.append({"role": "tool", "tool_call_id": call.id, "content": output})
+                # Where in the reply the model called it.
+                step.content.append(ContentPart(type="action", action_id=call.id))
+                step.actions.append(
+                    Action(
+                        action_id=call.id,
+                        name=call.function.name,
+                        arguments=arguments if isinstance(arguments, dict) else None,
+                        output=[ContentPart(type="text", text=output)],
+                        errored=True if error else None,
+                        error=ErrorInfo(message=error) if error else None,
+                        start_time=started,
+                        end_time=now(),
+                    )
+                )
+            step.end_time = now()
 
-    agent["end_time"] = now()
     if message.tool_calls:
         log(conversation_id, f"gave up after {MAX_TURNS} turns")
 
     answer = json.loads(message.content or "{}")
-    model_calls = [s for s in spans if s["attributes"]["gen_ai.operation.name"] == "chat"]
-    cost = sum(s["attributes"]["gen_ai.cost.total_tokens"] for s in model_calls)
+    model_calls = [s for s in steps if s.source == "agent"]
+    cost = sum(s.metrics.cost_usd for s in model_calls)
     log(
         conversation_id,
         f"answer: {answer.get('issue')} in {answer.get('function')} "
         f"({len(model_calls)} model calls, ${cost:.4f})",
     )
 
-    trace = {"spans": spans}
+    agent = AgentMetadata(
+        name="triage",
+        version="1.0",
+        model=ModelMetadata(name=model),
+        system_instructions=SYSTEM_PROMPT,
+        # The tools, as MCP describes them.
+        tools=[
+            ToolDefinition(
+                name=t["function"]["name"],
+                description=t["function"]["description"],
+                input_schema=t["function"]["parameters"],
+            )
+            for t in TOOLS
+        ],
+    )
+    trajectory = Trajectory(
+        agent=agent,
+        status="max_steps" if message.tool_calls else "completed",
+        start_time=started_at,
+        end_time=now(),
+    )
+    atif = AtifTrajectoriesDocument(
+        meta=DocumentMeta(document_type="trajectories"),
+        trajectories=[
+            TrajectoryWithSteps(session_id=conversation_id, trajectory_id=conversation_id, trajectory=trajectory, steps=steps),
+        ],
+    )
     save_run(
         {
             "conversation_id": conversation_id,
-            "started_at": agent["start_time"],
+            "started_at": started_at,
             "alert": alert,
             "answer": answer,
-            "trace": trace,
+            "atif": atif.model_dump(mode="json", exclude_none=True),
         }
     )
-    return answer, trace
-
-
-def span(name, attributes, *, parent=None, started_at=None):
-    """An OpenTelemetry span, ended now. The agent's own span is ended once
-    the run is done."""
-    recorded = {
-        "span_id": uuid.uuid4().hex[:16],
-        "name": name,
-        "start_time": started_at or now(),
-        "end_time": now(),
-        "attributes": attributes,
-    }
-    if parent:
-        recorded["parent_span_id"] = parent["span_id"]
-    return recorded
-
-
-def otel_message(message):
-    """A chat message, as OpenRouter takes it, in OpenTelemetry's format."""
-    if message["role"] == "tool":
-        response = {"type": "tool_call_response", "id": message["tool_call_id"], "response": message["content"]}
-        return {"role": "tool", "parts": [response]}
-    parts = [{"type": "text", "content": message["content"]}] if message.get("content") else []
-    for call in message.get("tool_calls") or []:
-        function = call["function"]
-        parts.append({"type": "tool_call", "id": call["id"], "name": function["name"], "arguments": function["arguments"]})
-    return {"role": message["role"], "parts": parts}
+    return answer, atif
 
 
 def now():
@@ -168,19 +174,19 @@ def now():
 
 
 def run_tool(call, conversation_id):
-    """Run a tool the model called, and return the message with its output, and
-    the error if it failed. An error goes back to the model as the output, so it
-    can try something else."""
+    """Run a tool the model called, and return its arguments, its output and
+    the error if it failed. An error goes back to the model as the output, so
+    it can try something else."""
     name = call.function.name
     log(conversation_id, f"{name} {call.function.arguments}")
-    error = None
+    arguments = error = None
     try:
         arguments = json.loads(call.function.arguments)
         output = FUNCTIONS[name](**arguments)
     except Exception as e:
         output = error = f"{type(e).__name__}: {e}"
         log(conversation_id, f"  failed: {output}")
-    return {"role": "tool", "tool_call_id": call.id, "content": json.dumps(output)}, error
+    return arguments, json.dumps(output), error
 
 
 # Tools

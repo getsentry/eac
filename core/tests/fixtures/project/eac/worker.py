@@ -62,10 +62,10 @@ def handle(method, p):
     if method == "case.run":
         return ds.run_case(p["case"], p.get("seed_results", {}), p.get("args", {}))
     if method == "case.judge" and p["dataset"]["mode"] == "online":
-        return ds.online_judge(p["case"], p["judges"], p.get("judge_args", {}), p["trace"])
+        return ds.online_judge(p["case"], p["judges"], p.get("judge_args", {}), p["atif"])
     if method == "case.judge":
         case = p["case"]
-        return ds.judge(case, case["run_results"], p.get("judges", []), p.get("seed_results", {}), p["trace"])
+        return ds.judge(case, case["run_results"], p.get("judges", []), p.get("seed_results", {}), p["atif"])
     if method == "online.execute":
         w = p["window"]
         return {"cases": ds.collect(w["since"], w["until"], w["limit"], w["sample_rate"], p.get("args", {}))}

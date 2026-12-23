@@ -46,10 +46,11 @@ npx @sentry/craft targets                             # check .craft.yml
 npx @sentry/craft prepare $(cat VERSION) --dry-run    # preview the release branch
 ```
 
-To try your changes, install from this checkout:
+To try your changes, install from this checkout. The CLI goes in `~/.local/bin` as
+`eac-dev`, so it doesn't replace the released `eac`:
 
 ```sh
-make install                                   # the CLI
+make install                                   # the CLI, as eac-dev
 uv add --editable path/to/eac/sdks/python      # the SDK, in your project
 ```
 

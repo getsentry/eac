@@ -127,7 +127,7 @@ class Window:
             raise ValueError(f"sample_rate must be more than 0 and at most 1, got {self.sample_rate}")
 
     def samples(self, key: Any) -> bool:
-        """Whether the run with this id, like its trace id, is in the sample.
+        """Whether the run with this id, like its conversation id, is in the sample.
         It hashes the id, so reruns pick the same runs."""
         digest = hashlib.sha256(str(key).encode()).digest()
         return int.from_bytes(digest[:8], "big") < self.sample_rate * 2**64

@@ -1,21 +1,5 @@
 {
   "$defs": {
-    "AgentTrace": {
-      "description": "An agent run's OpenTelemetry spans, with GenAI semantic conventions attributes.",
-      "properties": {
-        "spans": {
-          "description": "In any order. Parents link them into a tree.",
-          "items": {
-            "$ref": "#/$defs/Span"
-          },
-          "type": "array"
-        }
-      },
-      "required": [
-        "spans"
-      ],
-      "type": "object"
-    },
     "ArgsValidateParams": {
       "properties": {
         "args": {
@@ -43,6 +27,66 @@
         "dataset",
         "mode",
         "args"
+      ],
+      "type": "object"
+    },
+    "AtifTrajectoriesDocument": {
+      "description": "An agent's run, as an ATIF trajectories document.",
+      "properties": {
+        "extensions": {
+          "items": {
+            "$ref": "atif/atif-record.schema.json#/$defs/ExtensionRecord"
+          },
+          "type": "array"
+        },
+        "meta": {
+          "$ref": "atif/atif-record.schema.json#/$defs/DocumentMeta"
+        },
+        "sessions": {
+          "items": {
+            "$ref": "atif/atif-record.schema.json#/$defs/SessionRecord"
+          },
+          "type": "array"
+        },
+        "trajectories": {
+          "description": "The agent's own trajectory, and any of its subagents, retries and forks.",
+          "items": {
+            "description": "A trajectory record, with its steps.",
+            "properties": {
+              "session_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "steps": {
+                "items": {
+                  "$ref": "atif/atif-record.schema.json#/$defs/Step"
+                },
+                "type": "array"
+              },
+              "trajectory": {
+                "$ref": "atif/atif-record.schema.json#/$defs/Trajectory"
+              },
+              "trajectory_id": {
+                "minLength": 1,
+                "type": "string"
+              },
+              "type": {
+                "const": "trajectory"
+              }
+            },
+            "required": [
+              "trajectory_id",
+              "trajectory",
+              "steps"
+            ],
+            "type": "object"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "meta",
+        "trajectories"
       ],
       "type": "object"
     },
@@ -109,6 +153,9 @@
     },
     "CaseJudgeParams": {
       "properties": {
+        "atif": {
+          "$ref": "#/$defs/AtifTrajectoriesDocument"
+        },
         "case": {
           "$ref": "#/$defs/Case"
         },
@@ -131,15 +178,12 @@
             "type": "object"
           },
           "type": "object"
-        },
-        "trace": {
-          "$ref": "#/$defs/AgentTrace"
         }
       },
       "required": [
         "dataset",
         "case",
-        "trace"
+        "atif"
       ],
       "type": "object"
     },
@@ -182,26 +226,29 @@
     },
     "CaseRunResult": {
       "properties": {
+        "atif": {
+          "$ref": "#/$defs/AtifTrajectoriesDocument",
+          "description": "The agent's run. Judges read it, and the case's LLM usage comes from it."
+        },
         "run_results": {
           "description": "Saved for the judge phase, so it must be JSON.",
           "type": [
             "object",
             "null"
           ]
-        },
-        "trace": {
-          "$ref": "#/$defs/AgentTrace",
-          "description": "The agent's run. Judges read it, and the case's LLM usage comes from it."
         }
       },
       "required": [
-        "trace"
+        "atif"
       ],
       "type": "object"
     },
     "CollectedCase": {
-      "description": "A production run: a case with its `run_results` and `conversation_id`, and the agent's trace.",
+      "description": "A production run: a case with its `run_results` and `conversation_id`, and its ATIF document.",
       "properties": {
+        "atif": {
+          "$ref": "#/$defs/AtifTrajectoriesDocument"
+        },
         "conversation_id": {
           "description": "The ID the agent's run was tagged with.",
           "type": [
@@ -253,14 +300,11 @@
             "type": "string"
           },
           "type": "array"
-        },
-        "trace": {
-          "$ref": "#/$defs/AgentTrace"
         }
       },
       "required": [
         "name",
-        "trace"
+        "atif"
       ],
       "type": "object"
     },
@@ -730,230 +774,6 @@
       ],
       "type": "object"
     },
-    "Span": {
-      "description": "An Otel span, with GenAI attributes.\n\nhttps://opentelemetry.io/docs/specs/otel/trace/api/#span",
-      "properties": {
-        "attributes": {
-          "$ref": "#/$defs/SpanAttributes"
-        },
-        "end_time": {
-          "description": "RFC 3339.",
-          "format": "date-time",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "name": {
-          "description": "Like \"chat gpt-6\" or \"execute_tool search_issues\".",
-          "type": "string"
-        },
-        "parent_span_id": {
-          "description": "Absent for a root span.",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "span_id": {
-          "type": "string"
-        },
-        "start_time": {
-          "description": "RFC 3339.",
-          "format": "date-time",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "status": {
-          "anyOf": [
-            {
-              "$ref": "#/$defs/SpanStatus"
-            },
-            {
-              "type": "null"
-            }
-          ]
-        },
-        "trace_id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "span_id",
-        "name"
-      ],
-      "type": "object"
-    },
-    "SpanAttributes": {
-      "additionalProperties": true,
-      "description": "The GenAI attributes of agent, model call and tool call spans, and any others. Messages and tool calls are JSON strings.\n\nhttps://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/registry/README.md#attributes",
-      "properties": {
-        "gen_ai.agent.description": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "gen_ai.agent.id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "gen_ai.agent.name": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "gen_ai.agent.version": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "gen_ai.conversation.id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "gen_ai.input.messages": {},
-        "gen_ai.operation.name": {
-          "description": "Like \"chat\", \"execute_tool\" or \"invoke_agent\".",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "gen_ai.output.messages": {},
-        "gen_ai.provider.name": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "gen_ai.request.model": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "gen_ai.response.finish_reasons": {
-          "items": {
-            "type": "string"
-          },
-          "type": [
-            "array",
-            "null"
-          ]
-        },
-        "gen_ai.response.id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "gen_ai.response.model": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "gen_ai.system_instructions": {},
-        "gen_ai.tool.call.arguments": {},
-        "gen_ai.tool.call.id": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "gen_ai.tool.call.result": {},
-        "gen_ai.tool.definitions": {},
-        "gen_ai.tool.description": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "gen_ai.tool.name": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "gen_ai.tool.type": {
-          "description": "Like \"function\", \"extension\" or \"datastore\".",
-          "type": [
-            "string",
-            "null"
-          ]
-        },
-        "gen_ai.usage.cache_read.input_tokens": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "gen_ai.usage.cache_write.input_tokens": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "gen_ai.usage.input_tokens": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "gen_ai.usage.output_tokens": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        },
-        "gen_ai.usage.reasoning.output_tokens": {
-          "type": [
-            "integer",
-            "null"
-          ]
-        }
-      },
-      "type": "object"
-    },
-    "SpanStatus": {
-      "description": "Whether a span's operation failed.\n\nhttps://opentelemetry.io/docs/specs/otel/trace/api/#set-status",
-      "properties": {
-        "code": {
-          "$ref": "#/$defs/StatusCode"
-        },
-        "message": {
-          "type": [
-            "string",
-            "null"
-          ]
-        }
-      },
-      "required": [
-        "code"
-      ],
-      "type": "object"
-    },
-    "StatusCode": {
-      "description": "https://opentelemetry.io/docs/specs/otel/trace/api/#set-status",
-      "enum": [
-        "unset",
-        "ok",
-        "error"
-      ],
-      "type": "string"
-    },
     "Window": {
       "description": "Which production runs to collect.",
       "properties": {
@@ -1019,7 +839,7 @@
         },
         "case.run": {
           "additionalProperties": false,
-          "description": "Runs the system under test on a case and returns its run results and the agent's trace.",
+          "description": "Runs the system under test on a case and returns its run results and ATIF document.",
           "properties": {
             "params": {
               "$ref": "#/$defs/CaseRunParams"
@@ -1087,7 +907,7 @@
         },
         "online.execute": {
           "additionalProperties": false,
-          "description": "Returns up to `limit` production runs from the window, as cases with their run results and traces.",
+          "description": "Returns up to `limit` production runs from the window, as cases with their run results and ATIF documents.",
           "properties": {
             "params": {
               "$ref": "#/$defs/OnlineExecuteParams"

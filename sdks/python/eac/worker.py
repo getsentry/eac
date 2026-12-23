@@ -23,6 +23,8 @@ from pathlib import Path
 from types import ModuleType
 from typing import Any, BinaryIO, cast
 
+from atif.v2 import AtifTrajectoriesDocument
+
 from eac import protocol as wire
 from eac._version import __version__
 from eac.credential import Credential
@@ -267,8 +269,8 @@ class LoadedDataset:
         case = dataclasses.replace(self.case(params["case"]["name"]), seed_results=params.get("seed_results") or {})
         runner = self.with_args(self.runner, params.get("args") or {})
         what = f"{type(runner).__name__}.run_case()"
-        run_results, trace = _pair(_call(runner.run_case, case), what)
-        return {"run_results": _json_dict(run_results, what), "trace": _trace(trace, what)}
+        run_results, atif = _pair(_call(runner.run_case, case), what)
+        return {"run_results": _json_dict(run_results, what), "atif": _atif(atif, what)}
 
     def collect_cases(self, params: wire.OnlineExecuteParams) -> wire.OnlineExecuteResult:
         sent = params["window"]
@@ -284,14 +286,14 @@ class LoadedDataset:
         for run in _call(runner.collect_cases, window):
             if len(out) >= window.limit:
                 break
-            case, trace = _pair(run, what)
+            case, atif = _pair(run, what)
             if not isinstance(case, Case):
-                raise WorkerError(f"{what} must return (Case, trace) pairs, got a {type(case).__name__} first")
+                raise WorkerError(f"{what} must return (Case, AtifTrajectoriesDocument) pairs, got a {type(case).__name__} first")
             collected: wire.CollectedCase = {
                 "name": case.name,
                 "input": case.input,
                 "run_results": case.run_results,
-                "trace": _trace(trace, what),
+                "atif": _atif(atif, what),
             }
             if case.conversation_id is not None:
                 collected["conversation_id"] = case.conversation_id
@@ -301,7 +303,7 @@ class LoadedDataset:
 
     def judge(self, params: wire.CaseJudgeParams) -> wire.CaseJudgeResult:
         """Score the case with the judges named in params, or else its own,
-        each given the agent's trace."""
+        each given the run's ATIF document, which the CLI has checked."""
         sent = params["case"]
         own = self.case(sent["name"]) if self.offline else Case(name=sent["name"], input=sent.get("input") or {})
         case = dataclasses.replace(
@@ -315,15 +317,16 @@ class LoadedDataset:
         judges = self.judges_named(names) if names else [(judge.name, judge) for judge in case.judges]
         judges = [(name, self.with_args(judge, judge_args.get(name) or {})) for name, judge in judges]
 
-        judge_results = [_score(judge, case, params["trace"]) for _, judge in judges]
+        atif = AtifTrajectoriesDocument.model_validate(params["atif"])
+        judge_results = [_score(judge, case, atif) for _, judge in judges]
         return {"judge_results": [score for score in judge_results if score is not None]}
 
 
-def _score(judge: Judge, case: Case, agent_trace: wire.AgentTrace) -> wire.Score | None:
+def _score(judge: Judge, case: Case, atif: AtifTrajectoriesDocument) -> wire.Score | None:
     """The judge's score, or None if it doesn't apply. A judge that raises
     gets its error instead of a score, which errors the case."""
     try:
-        score = _call(judge.judge, case, agent_trace)
+        score = _call(judge.judge, case, atif)
         if score is None:
             return None
         if not isinstance(score, Score):
@@ -517,18 +520,20 @@ def _call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
 
 
 def _pair(value: Any, what: str) -> tuple[Any, Any]:
-    """A runner's run results, or collected case, and the agent's trace."""
+    """A runner's run results, or collected case, and its ATIF document."""
     if not isinstance(value, tuple) or len(value) != 2:
-        raise WorkerError(f"{what} must return a pair with the agent's trace second, got {type(value).__name__}")
+        raise WorkerError(f"{what} must return a pair with the ATIF document second, got {type(value).__name__}")
     return value[0], value[1]
 
 
-def _trace(value: Any, what: str) -> wire.AgentTrace:
-    """A runner's agent trace. The CLI checks its spans."""
-    if not isinstance(value, dict):
-        raise WorkerError(f"{what} must return the agent's trace as a dict, got {type(value).__name__}")
-    _require_serializable(value, what)
-    return cast("wire.AgentTrace", value)
+def _atif(value: Any, what: str) -> dict[str, Any]:
+    """A runner's ATIF document, as JSON for the CLI to check."""
+    if not isinstance(value, AtifTrajectoriesDocument):
+        hint = ", which AtifTrajectoriesDocument.model_validate() reads" if isinstance(value, dict) else ""
+        raise WorkerError(
+            f"{what} must return the run's ATIF document as an AtifTrajectoriesDocument, got a {type(value).__name__}{hint}"
+        )
+    return value.model_dump(mode="json", exclude_none=True)
 
 
 def _json_dict(value: Any, what: str) -> dict[str, Any]:

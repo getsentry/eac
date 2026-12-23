@@ -43,7 +43,7 @@ eac sends requests on the child's file descriptor 3 and reads responses on fd 4.
 
 Connections to outside services are methods on the user's own code, so workers run them too:
 - A seed's `load_cached`, `save_cached` and `delete_cached` share it between machines, e.g. in a bucket, so it's only set up once.
-- A runner returns the agent's trace, its OpenTelemetry GenAI spans, with each case's run results. Every judge reads it, and the case's LLM usage comes from it.
+- A runner returns the agent's run as an ATIF trajectories document with each case's run results. Every judge reads it, and the case's LLM usage comes from it.
 
 eac doesn't send results anywhere itself. Each run's results stay in its directory for your own scripts to store or upload.
 
@@ -75,11 +75,11 @@ Picks the cases, creates the run and sets up each case's seeds (fixtures like a 
 
 **Execute**
 
-Sends each case to a worker along with its seeds and a conversation id for tagging the agent's run. The worker calls the dataset's runner, and eac checks the agent trace it returns and saves it with the run results as the case's output.
+Sends each case to a worker along with its seeds and a conversation id for tagging the agent's run. The worker calls the dataset's runner, and eac checks the ATIF document it returns and saves it with the run results as the case's output.
 
 **Judge**
 
-Runs the case's judges on its output and agent trace, and saves the scores, results and a summary. The run id is printed to stdout so a script can pick up the results. Exits with `1` if any case failed or errored.
+Runs the case's judges on its output and ATIF document, and saves the scores, results and a summary. The run id is printed to stdout so a script can pick up the results. Exits with `1` if any case failed or errored.
 
 `eac offline run` runs all three phases in one go, then tears down any seeds that weren't cached.
 
@@ -94,7 +94,7 @@ eac online judge       score each case with the picked judges                   
 
 **Execute**
 
-Asks the dataset's online runner for the production runs in a time window (`--since`, `--window-end`, `--limit`), sampled at `--sample-rate`, as cases with their outputs and agent traces, and saves each output.
+Asks the dataset's online runner for the production runs in a time window (`--since`, `--window-end`, `--limit`), sampled at `--sample-rate`, as cases with their outputs and ATIF documents, and saves each output.
 
 **Judge**
 
@@ -118,7 +118,7 @@ Building needs Rust 1.87 or newer ([rustup](https://rustup.rs)) on macOS or Linu
 
 ```sh
 make build             # release build -> core/target/release/eac
-make install           # install eac into ~/.cargo/bin
+make install           # install this build as eac-dev in ~/.local/bin
 make test              # unit and end-to-end tests
 make lint              # rustfmt check and clippy, failing on any warning
 make fmt               # format the code
@@ -145,6 +145,7 @@ Unit tests sit next to the code they test. The end-to-end tests in `tests/cli.rs
 - **New config key** - add it to `EacYml` in `src/eac/config/mod.rs` or `DatasetConfig` in `dataset_yml.rs`, and check it where that file is loaded (`Config::load` or `DatasetConfig::load`), so mistakes fail before anything runs. Then document it below.
 - **New version** - change `VERSION` at the repo root and run `make version`, which updates `Cargo.toml`, `Cargo.lock` and each SDK's version. CI's `make version-check` fails if they drift. `eac --version` prints it.
 - **Protocol change** - edit the types in `src/schema/` and run `make generate` (needs Python 3.9+ and [uv](https://docs.astral.sh/uv/)), which rewrites `protocol.schema.json` and the Python SDK's `protocol.py` with [datamodel-code-generator](https://github.com/koxudaxi/datamodel-code-generator). Then update [PROTOCOL.md](PROTOCOL.md), the Python SDK and the stand-in worker in `tests/fixtures/project`.
+- **New ATIF version** - ATIF documents are checked against ATIF's own JSON Schemas, copied into [`src/schema/atif/`](src/schema/atif), whose README says how to update them.
 - **Results change** - edit the types in `src/eac/run/results.rs` and run `make generate`, which rewrites [`schemas/results.schema.json`](../schemas/results.schema.json). Bump `RESULTS_VERSION` for any change a reader could trip over, like a removed or renamed field or a new status. Seer's evals and the evals platform follow this schema, so keep them in step.
 
 ## Reference
@@ -168,7 +169,7 @@ runtimes:
 - `exclude` - folders and files not searched for `dataset.yml`, like another tool's datasets with the same file name. Each must exist.
 - `runtimes` - how each runtime's processes start. Python comes from the first of `$EAC_PYTHON`, `runtimes.python.command`, the active virtualenv, the nearest `.venv` up to the repo root, `uv run python` if there's a `uv.lock`, then `python3`. Every process eac starts also gets the variables in the `.env` in the project root that the environment doesn't already set.
 
-Seed caches shared between machines and where agent traces come from aren't config. They're methods on seeds and runners, covered in the [Python SDK's README](../sdks/python/README.md).
+Seed caches shared between machines and where ATIF documents come from aren't config. They're methods on seeds and runners, covered in the [Python SDK's README](../sdks/python/README.md).
 
 ### dataset.yml
 
@@ -212,7 +213,7 @@ online:
 .eac/runs/<id>/
   manifest.json                 what was selected, the args, the source (git or CI)
   seeds.json                    results of every seed the run used
-  outputs/<ds>/<case>.json      each case's run results and agent trace
+  outputs/<ds>/<case>.json      each case's run results and ATIF document
   results/<ds>.json             the dataset's results, see schemas/results.schema.json
 ```
 

@@ -47,7 +47,7 @@ It puts `eac` in `~/.local/bin`. To pick another directory or a specific release
 curl -fsSL https://eac.sentry.dev/install | EAC_INSTALL_DIR=/usr/local/bin EAC_VERSION=0.1.0 bash
 ```
 
-To build from source instead, run `make install` in the repo (needs Rust 1.87+).
+To build from source instead, run `make install` in the repo (needs Rust 1.87+). It installs the CLI as `eac-dev` in `~/.local/bin`, so it doesn't replace a released `eac`.
 
 Then install the SDK into the environment your evals run in:
 
@@ -56,7 +56,7 @@ Then install the SDK into the environment your evals run in:
 <ForLanguage lang="python">
 
 ```sh
-pip install eac-sdk   # needs Python 3.11+
+pip install eac-sdk   # needs Python 3.12+
 ```
 
 </ForLanguage>
@@ -108,7 +108,8 @@ Then write the runner, a judge and the cases:
 ```python
 from typing import Any
 
-from eac import AgentTrace, Case, Judge, OfflineRunner, Score
+from atif.v2 import AgentMetadata, AtifTrajectoriesDocument, ContentPart, DocumentMeta, Step, Trajectory, TrajectoryWithSteps
+from eac import Case, Judge, OfflineRunner, Score
 
 
 def reply(query: str) -> str:
@@ -117,19 +118,22 @@ def reply(query: str) -> str:
 
 class ChatRunner(OfflineRunner):
 
-    def run_case(self, case: Case) -> tuple[dict[str, Any], AgentTrace]:
+    def run_case(self, case: Case) -> tuple[dict[str, Any], AtifTrajectoriesDocument]:
         response = reply(case.input["query"])
-        # The agent's run as OpenTelemetry spans, e.g. fetched from Sentry.
-        # This one is a single model call.
-        return {"response": response}, {
-            "spans": [{"span_id": "1", "name": "chat", "attributes": {"gen_ai.operation.name": "chat"}}],
-        }
+        # The agent's run in ATIF, e.g. loaded with atif.load_trajectories()
+        # from what your agent recorded. This one is a single reply.
+        step = Step(step_id=1, source="agent", content=[ContentPart(type="text", text=response)])
+        trajectory = Trajectory(agent=AgentMetadata(name="chat"))
+        return {"response": response}, AtifTrajectoriesDocument(
+            meta=DocumentMeta(document_type="trajectories"),
+            trajectories=[TrajectoryWithSteps(trajectory_id="1", trajectory=trajectory, steps=[step])],
+        )
 
 
 class Greets(Judge):
     name = "greets"
 
-    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
         ok = "hello" in case.run_results.get("response", "")
         return Score(name=self.name, score=1.0 if ok else 0.0)
 

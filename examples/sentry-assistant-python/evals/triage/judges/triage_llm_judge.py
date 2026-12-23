@@ -1,6 +1,7 @@
 import json
 
-from eac import AgentTrace, Case, Judge, LLMMetrics, Score
+from atif.v2 import AtifTrajectoriesDocument
+from eac import Case, Judge, LLMMetrics, Score
 
 from agent import client, usage_of
 from evals.triage.credentials.openrouter import OpenRouterKey
@@ -9,7 +10,7 @@ JUDGE_MODEL = "openai/gpt-6-luna"
 
 
 class TriageLLMJudge(Judge):
-    """A separate model judges the triage. It reads the agent's conversation from its trace, with its tool calls and their results, so it works for offline and online evaluation."""
+    """A separate model judges the triage. It reads the agent's conversation from its ATIF document, with its tool calls and their results, so it works for offline and online evaluation."""
 
     name = "triage_llm_judge"
     credentials = [OpenRouterKey()]
@@ -27,13 +28,13 @@ there's nothing to fix, the right answer doesn't change any code.
 Reply with JSON: {"grounded": <true or false>, "fix_works": <true or false>, \
 "explanation": "<one sentence>"}"""
 
-    def judge(self, case: Case, agent_trace: AgentTrace) -> Score | None:
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
         with client() as openrouter:
             result = openrouter.chat.send(
                 model=self.args.get("model", JUDGE_MODEL),
                 messages=[
                     {"role": "system", "content": self.PROMPT},
-                    {"role": "user", "content": json.dumps(conversation(agent_trace))},
+                    {"role": "user", "content": json.dumps(conversation(atif))},
                 ],
                 response_format={"type": "json_object"},
                 temperature=0,
@@ -56,10 +57,16 @@ Reply with JSON: {"grounded": <true or false>, "fix_works": <true or false>, \
         )
 
 
-def conversation(agent_trace):
-    """The agent's whole conversation: its last model call's input and reply.
-    Each call's input repeats the earlier ones', so reading every span would
-    give the judge the conversation many times over."""
-    calls = [s for s in agent_trace["spans"] if s["attributes"].get("gen_ai.operation.name") == "chat"]
-    last = max(calls, key=lambda s: s["start_time"])["attributes"]
-    return json.loads(last["gen_ai.input.messages"]) + json.loads(last["gen_ai.output.messages"])
+def conversation(atif):
+    """The agent's conversation: the alert, then each of its replies with the
+    tools it called and what they returned. Each step holds its own messages
+    and tool calls, so the steps are the whole conversation."""
+    turns = []
+    for step in atif.trajectories[0].steps:
+        text = "".join(part.text for part in step.content if part.type == "text")
+        tool_calls = [
+            {"name": action.name, "arguments": action.arguments, "output": [part.text for part in action.output]}
+            for action in step.actions
+        ]
+        turns.append({"source": step.source, "text": text, "tool_calls": tool_calls})
+    return turns

@@ -1,4 +1,4 @@
-mod agent_trace;
+mod atif;
 mod document;
 mod fields;
 mod framing;
@@ -6,7 +6,7 @@ mod settings;
 mod types;
 mod worker_methods;
 
-pub use agent_trace::AgentTrace;
+pub use atif::AtifTrajectoriesDocument;
 pub use document::document;
 pub use fields::{is_empty, nullable};
 pub use framing::*;

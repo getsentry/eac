@@ -60,75 +60,81 @@ Prefer keeping cases in data files? `from_jsonl("cases/*.jsonl", judges=[...])` 
 <CodeFile filename="evals/triage/runners/offline.py" source="examples/sentry-assistant-python/evals/triage/runners/offline.py">
 
 ```python
-from eac import AgentTrace, Case, OfflineRunner
+from atif.v2 import AtifTrajectoriesDocument
+from eac import Case, OfflineRunner
 
 
 class OfflineTriageRunner(OfflineRunner):
     credentials = [OpenRouterKey(), SentryLogin()]
 
-    def run_case(self, case: Case) -> tuple[dict[str, Any], AgentTrace]:
+    def run_case(self, case: Case) -> tuple[dict[str, Any], AtifTrajectoriesDocument]:
         alert = case.input["alert"].format(release=case.seed_results["incident"]["release"])
-        model = self.args.get("model", DEFAULT_MODEL)
-        return triage(alert, model=model)
+        return triage(alert, model=self.args.get("model", DEFAULT_MODEL))
 ```
 
 </CodeFile>
 
 </LanguageCode>
 
-Return the run's results as plain JSON, with the [agent's trace](#agent-traces), and leave the scoring to your judges. Here `triage()` returns both. Here the seed made a new release, so the runner reads it from `case.seed_results` and puts it in the alert. `self.args` is whatever was passed with `--args`, as a plain dict. eac doesn't check it, so check anything you rely on.
+Return the run's results as plain JSON, with its [ATIF document](#atif-documents), and leave the scoring to your judges. Here `triage()` returns both, with an `AtifTrajectoriesDocument` the agent builds as it runs. Here the seed made a new release, so the runner reads it from `case.seed_results` and puts it in the alert. `self.args` is whatever was passed with `--args`, as a plain dict. eac doesn't check it, so check anything you rely on.
 
 `credentials` lists what the runner needs, which eac checks before running anything. See [Credentials](/credentials).
 
-## Agent traces
+## ATIF documents
 
-Every case has an agent trace: the agent's run, with its messages, tool calls, what they returned, and its LLM usage. The runner returns it with the case's results, and every judge reads it.
+Every case has an ATIF document: the agent's run, with its messages, tool calls, what they returned, and its LLM usage. The runner returns it with the case's results, and every judge reads it.
 
-It's the run's OpenTelemetry spans, with the attributes of the [GenAI semantic conventions](https://github.com/open-telemetry/semantic-conventions-genai/tree/v0.1.0): usually an `invoke_agent` span for the agent, and under it a `chat` span for each model call and an `execute_tool` span for each tool call.
+It's an [ATIF v2.0](https://github.com/harbor-framework/atif) trajectories document, the open format for agent runs: the agent's trajectory, with a step for the user's message and one for each model call, holding the tools it called and what they returned. The SDK uses the [`atif`](https://pypi.org/project/atif/) package's models for it: runners return an `AtifTrajectoriesDocument`, and judges get it as `atif`. This one is built by hand:
 
 ```python
-{
-    "spans": [
-        {
-            "span_id": "a1",
-            "name": "invoke_agent triage",
-            "attributes": {"gen_ai.operation.name": "invoke_agent", "gen_ai.agent.name": "triage"},
-        },
-        {
-            "span_id": "b2",
-            "parent_span_id": "a1",
-            "name": "chat gpt-6-luna",
-            "start_time": "2026-12-01T10:00:00Z",
-            "end_time": "2026-12-01T10:00:02Z",
-            "attributes": {
-                "gen_ai.operation.name": "chat",
-                "gen_ai.input.messages": '[{"role": "user", "parts": [{"type": "text", "content": "Checkout is failing"}]}]',
-                "gen_ai.output.messages": '[{"role": "assistant", "parts": [{"type": "tool_call", "id": "c1", "name": "search_issues", "arguments": "{}"}]}]',
-                "gen_ai.usage.input_tokens": 1200,
-                "gen_ai.usage.output_tokens": 40,
-            },
-        },
-        {
-            "span_id": "c3",
-            "parent_span_id": "a1",
-            "name": "execute_tool search_issues",
-            "attributes": {
-                "gen_ai.operation.name": "execute_tool",
-                "gen_ai.tool.name": "search_issues",
-                "gen_ai.tool.call.result": "SHOP-1: KeyError in checkout",
-            },
-        },
+from atif.v2 import (
+    Action,
+    AgentMetadata,
+    AtifTrajectoriesDocument,
+    ContentPart,
+    DocumentMeta,
+    Step,
+    StepMetrics,
+    Trajectory,
+    TrajectoryWithSteps,
+)
+
+search = Action(
+    action_id="c1",
+    name="search_issues",
+    arguments={"query": "release:shop@1.4.2"},
+    output=[ContentPart(type="text", text="SHOP-1: KeyError in checkout")],
+)
+atif = AtifTrajectoriesDocument(
+    meta=DocumentMeta(document_type="trajectories"),
+    trajectories=[
+        TrajectoryWithSteps(
+            session_id="abc",
+            trajectory_id="abc",
+            trajectory=Trajectory(agent=AgentMetadata(name="triage")),
+            steps=[
+                Step(step_id=1, source="user", content=[ContentPart(type="text", text="Checkout is failing")]),
+                Step(
+                    step_id=2,
+                    source="agent",
+                    content=[ContentPart(type="action", action_id="c1")],  # where it called search_issues
+                    actions=[search],
+                    stop_reason="tools",
+                    metrics=StepMetrics(input_tokens=1200, output_tokens=40, cost_usd=0.002, duration_ms=1800),
+                ),
+            ],
+        ),
     ],
-}
+)
 ```
 
-Each span has a `span_id`, a `name` and its `attributes`, and optionally a `parent_span_id`, a `trace_id`, a `start_time` and `end_time`, and a `status`. A span whose operation failed has Otel's status, like `{"code": "error", "message": "timed out"}`; the code is `unset`, `ok` or `error`. Messages and tool arguments are JSON strings, as OpenTelemetry records them. eac checks that GenAI attributes like `gen_ai.tool.name` and `gen_ai.usage.input_tokens` have the types the [registry](https://github.com/open-telemetry/semantic-conventions-genai/blob/main/docs/gen-ai/registry/README.md#attributes) gives them; token counts may be numeric strings. eac keeps any other fields and attributes.
+Each step has a `source`, `user`, `system` or `agent`, and its `content`: text, reasoning and media, with an `action` part where the model called each of its `actions`. An action has the tool's `name`, its `arguments` and its `output`, and `errored` and an `error` if it failed. Subagents, retries and forks are trajectories of their own, with a `parent_trajectory_id`. Token counts follow ATIF: `input_tokens` includes `cache_read_tokens` and `cache_write_tokens`, and `output_tokens` includes `reasoning_tokens`. Data of your own goes in the `extensions` every ATIF object has.
 
-- **From your traces.** If your agent is instrumented with OpenTelemetry or Sentry, fetch the run's spans by the conversation ID your agent tagged them with. Spans can take a moment to arrive, so retry until they do.
-- **Recorded as the agent runs.** The example's agent records a span for each model call and tool call.
+- **Built as the agent runs.** The example's agent adds a step for each model call, with the tools it called.
+- **Loaded with the `atif` package.** `atif.load_trajectories(path)` reads `.atif.jsonl` files and event streams, `atif.adapters.load(path)` converts Claude Code, Codex and Cursor sessions and OpenTelemetry traces, and `AtifTrajectoriesDocument.model_validate()` reads one you stored as JSON.
 
-If the runner raises, or returns a trace eac can't read, the case errors without being judged, and eac says where the trace is wrong. The trace is saved with the case's output, so re-judging reads it from there.
+eac checks every `ATIF-v2.0` document against ATIF's own JSON Schemas. A document of a later v2 minor version, like `ATIF-v2.1`, is read too, and only the parts eac reads are checked. If the runner raises, or returns a document that isn't valid ATIF, the case errors without being judged, and eac says where the document is wrong. The document is saved with the case's output, so re-judging reads it from there.
 
-The case's LLM usage in the results comes from the trace's model calls, the spans whose `gen_ai.operation.name` is `chat`, `generate_content` or `text_completion`: their `gen_ai.usage.*` tokens, how long they took, and their cost from Sentry's `gen_ai.cost.total_tokens`, in USD, since OpenTelemetry records none. Tool calls are the `execute_tool` spans. Usage an `invoke_agent` span totals isn't counted again.
+The case's LLM usage in the results adds up the `metrics` of the document's steps, in every trajectory, and of tools that called a model themselves: their tokens, `cost_usd`, and `duration_ms` as `llm_duration_seconds`. `llm_calls` counts the calls, and `tool_calls` the actions whose `type` is `tool` or unset. A step copied from another trajectory isn't counted again, and neither are totals like `final_metrics`.
 
 To run the same cases against two models or agents, see [Comparing variants](/comparing-variants).

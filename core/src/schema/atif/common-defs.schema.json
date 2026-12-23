@@ -2,23 +2,21 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://atif.dev/schema/v2.0/common-defs.schema.json",
   "title": "ATIF v2.0 Common Schema Definitions",
-  "description": "Shared JSON Schema 2020-12 definitions for Agent Trajectory Interchange Format (ATIF) v2.0.",
-  "$comment": "Canonical ATIF JSON emitters serialize integer fields as JSON integers. Standard Proto3 protojson encoders quote int64 fields as decimal strings; ATIF JSON parsers SHOULD leniently accept decimal strings for int64 fields before strict schema validation.",
   "$defs": {
     "Timestamp": {
       "type": "string",
       "format": "date-time",
-      "description": "RFC 3339 timestamp string with explicit timezone offset (writers SHOULD emit UTC 'Z', e.g. '2026-10-30T18:00:00Z'; readers MUST accept any valid RFC 3339 offset)."
+      "description": "RFC 3339 timestamp string with explicit timezone offset."
     },
     "Sha256Urn": {
       "type": "string",
       "pattern": "^urn:sha256:[0-9a-f]{64}$",
-      "description": "Content-addressed SHA-256 digest URN ('urn:sha256:<64-lowercase-hex>')."
+      "description": "Content-addressed SHA-256 digest URN."
     },
     "ArdUrn": {
       "type": "string",
       "minLength": 1,
-      "description": "Recommended Agentic Resource Discovery (ARD) URN ('urn:air:<publisher>:<namespace>:<name>') or resource identifier string."
+      "description": "Agentic Resource Discovery URN or resource identifier."
     },
     "Modality": {
       "type": "string",
@@ -32,7 +30,7 @@
     },
     "Extensions": {
       "type": "object",
-      "description": "Reverse-DNS domain or RFC 3986 URI-keyed map of extension object payloads.",
+      "description": "Extension payloads, keyed by reverse-DNS domain or URI.",
       "propertyNames": {
         "minLength": 1
       },
@@ -49,7 +47,7 @@
     "AtifRecordType": {
       "type": "string",
       "enum": ["meta", "event", "session", "trajectory", "step", "extension"],
-      "description": "Universal AtifRecord line discriminator."
+      "description": "AtifRecord line discriminator."
     },
     "TrajectoryLineageReason": {
       "type": "string",
@@ -115,7 +113,7 @@
     "ActionExecutor": {
       "type": "string",
       "enum": ["client", "environment", "provider", "external"],
-      "description": "Closed 4-value execution plane distinguishing where tool execution occurred."
+      "description": "Where tool execution occurred."
     },
     "ActionType": {
       "type": "string",
@@ -398,7 +396,7 @@
       ]
     },
     "OutputContentPart": {
-      "description": "Consolidated Action.output ContentPart (excludes 'action' parts; type discriminator required).",
+      "description": "Consolidated Action.output ContentPart.",
       "type": "object",
       "allOf": [
         { "$ref": "#/$defs/OutputContentPartBase" },
@@ -406,11 +404,10 @@
       ]
     },
     "OutputContentPartEvent": {
-      "description": "Streaming Action.output ContentPart in events documents (excludes 'action' parts; type discriminator optional).",
+      "description": "Streaming Action.output ContentPart in events documents.",
       "$ref": "#/$defs/OutputContentPartBase"
     },
     "ContentPart": {
-      "description": "Consolidated ContentPart (type discriminator required in trajectories documents).",
       "type": "object",
       "allOf": [
         { "$ref": "#/$defs/ContentPartBase" },
@@ -418,7 +415,7 @@
       ]
     },
     "ContentPartEvent": {
-      "description": "Streaming ContentPart in events documents (type discriminator optional; inferred during consolidation).",
+      "description": "Streaming ContentPart in events documents.",
       "$ref": "#/$defs/ContentPartBase"
     },
     "Citation": {

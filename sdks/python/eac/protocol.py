@@ -53,7 +53,7 @@ class Case(TypedDict):
 class CaseJudgeParams(TypedDict):
     atif: dict[str, Any]
     """
-    An agent's run, as an ATIF v2.0 trajectories document. ATIF's schemas define its parts.
+    An agent's run, as an ATIF trajectories document.
     """
     case: Case
     dataset: DatasetRef
@@ -104,7 +104,7 @@ class CollectedCase(TypedDict):
 
     atif: dict[str, Any]
     """
-    An agent's run, as an ATIF v2.0 trajectories document. ATIF's schemas define its parts.
+    An agent's run, as an ATIF trajectories document.
     """
     conversation_id: NotRequired[str | None]
     """

@@ -2,8 +2,6 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://atif.dev/schema/v2.0/canonical-actions.schema.json",
   "title": "ATIF v2.0 Canonical Actions Schema",
-  "description": "JSON Schema 2020-12 for Action.canonical (CanonicalAction), covering all 28 canonical action types and orthogonal MCP provenance.",
-  "$comment": "The root schema validates any CanonicalAction (strict variant required fields, optional type discriminator). Use #/$defs/CanonicalActionStrict for consolidated trajectories documents (requires type) and #/$defs/CanonicalActionPartial for streaming events output updates (allows partial member patches such as { shell_command: { exit_code: 0 } }).",
   "$ref": "#/$defs/CanonicalAction",
   "$defs": {
     "CanonicalActionType": {

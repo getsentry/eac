@@ -2,8 +2,6 @@
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "$id": "https://atif.dev/schema/v2.0/atif-record.schema.json",
   "title": "ATIF v2.0 Universal NDJSON Record (AtifRecord)",
-  "description": "JSON Schema 2020-12 for a single NDJSON line (AtifRecord) in an ATIF v2.0 events (.atif-e.jsonl) or trajectories (.atif.jsonl) document.",
-  "$comment": "Validates individual AtifRecord lines cleanly on type ('meta', 'event', 'session', 'trajectory', 'step', 'extension'). Document-level invariants (line 1 meta, document_type vs allowed row types, contiguous step_id ordering, parent_steps_excluded references) are enforced across the NDJSON stream by validators.",
   "type": "object",
   "required": ["type"],
   "properties": {
@@ -155,7 +153,7 @@
       }
     },
     "Trajectory": {
-      "description": "Full consolidated Trajectory payload (agent required on body rows).",
+      "description": "Full Trajectory payload.",
       "type": "object",
       "allOf": [
         { "$ref": "#/$defs/TrajectoryProperties" },
@@ -163,7 +161,7 @@
       ]
     },
     "ManifestTrajectory": {
-      "description": "Lightweight Trajectory preview inside meta.manifest (all inner fields optional).",
+      "description": "Lightweight Trajectory preview.",
       "type": "object",
       "additionalProperties": false,
       "properties": {
@@ -258,7 +256,7 @@
       }
     },
     "Action": {
-      "description": "Consolidated Action inside a StepRecord (name required, strict ContentPart and CanonicalAction).",
+      "description": "Consolidated Action inside a StepRecord.",
       "type": "object",
       "additionalProperties": false,
       "required": ["action_id", "name"],
@@ -294,7 +292,7 @@
       }
     },
     "ActionEvent": {
-      "description": "Streaming Action declaration or output/enrichment update inside an EventRecord.",
+      "description": "Streaming Action update inside an EventRecord.",
       "type": "object",
       "additionalProperties": false,
       "required": ["action_id"],
@@ -330,7 +328,7 @@
       }
     },
     "Step": {
-      "description": "Consolidated Step inside a StepRecord (step_id and source required).",
+      "description": "Consolidated Step inside a StepRecord.",
       "type": "object",
       "additionalProperties": false,
       "required": ["step_id", "source"],
@@ -368,7 +366,7 @@
       }
     },
     "StepEvent": {
-      "description": "Raw Step slice inside an EventRecord (step_id omitted/optional; ContentPart.type optional).",
+      "description": "Raw Step slice inside an EventRecord.",
       "type": "object",
       "additionalProperties": false,
       "required": ["source"],
@@ -434,7 +432,7 @@
       },
       "oneOf": [
         {
-          "description": "Session patch event (must not carry branch or other payloads).",
+          "description": "Session patch event.",
           "required": ["session"],
           "not": {
             "anyOf": [
@@ -446,7 +444,7 @@
           }
         },
         {
-          "description": "Trajectory patch event (must not carry branch or other payloads).",
+          "description": "Trajectory patch event.",
           "required": ["trajectory"],
           "not": {
             "anyOf": [
@@ -458,7 +456,7 @@
           }
         },
         {
-          "description": "Step slice event (may optionally pair with branch).",
+          "description": "Step slice event.",
           "required": ["step"],
           "not": {
             "anyOf": [
@@ -469,7 +467,7 @@
           }
         },
         {
-          "description": "Action declaration/update event (must not carry branch or other payloads).",
+          "description": "Action declaration/update event.",
           "required": ["action"],
           "not": {
             "anyOf": [
@@ -481,7 +479,7 @@
           }
         },
         {
-          "description": "Standalone branch rollback/jump event (no payload).",
+          "description": "Standalone branch rollback/jump event.",
           "required": ["branch"],
           "not": {
             "anyOf": [

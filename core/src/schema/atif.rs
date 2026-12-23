@@ -42,7 +42,7 @@ const ATIF_SCHEMAS: [(&str, &str); 3] = [
 fn document_schema(atif: &str) -> Value {
     let record = |def: &str| json!({"$ref": format!("{atif}atif-record.schema.json#/$defs/{def}")});
     json!({
-        "description": "An agent's run, as an ATIF v2.0 trajectories document. ATIF's schemas define its parts.",
+        "description": "An agent's run, as an ATIF trajectories document.",
         "type": "object",
         "required": ["meta", "trajectories"],
         "properties": {

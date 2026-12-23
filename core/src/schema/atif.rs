@@ -4,8 +4,10 @@
 //! `.atif.jsonl` files into.
 //!
 //! ATIF's own JSON Schemas, copied into `atif/`, define every part of it, and
-//! eac checks traces against them. eac saves a trace as the JSON it got, and
-//! reads only the conversation's ID and the LLM usage its steps record.
+//! eac checks v2.0 traces against them. A later v2 minor version adds to
+//! v2.0, as ATIF's readers expect, so eac reads those too, and checks only
+//! what it reads. eac saves a trace as the JSON it got, and reads only the
+//! conversation's ID and the LLM usage its steps record.
 
 use std::borrow::Cow;
 use std::fmt::Write as _;
@@ -19,7 +21,7 @@ use serde_json::{json, Value};
 
 use super::types::{Metrics, Object};
 
-/// The ATIF version eac reads, whose schemas are in `atif/`.
+/// The ATIF version whose schemas are in `atif/`.
 const ATIF_VERSION: &str = "ATIF-v2.0";
 
 /// Where ATIF's schemas say they are, and so where their references to each
@@ -81,7 +83,7 @@ static SCHEMAS: LazyLock<(Schemas, SchemaIndex)> = LazyLock::new(|| {
     (schemas, trace)
 });
 
-/// The parts of a trace eac reads. ATIF's schemas check the rest.
+/// The parts of a trace eac reads. ATIF's schemas check the rest of a v2.0 trace.
 #[derive(Debug, Deserialize)]
 pub struct AgentTrace {
     #[serde(default)]
@@ -161,21 +163,27 @@ impl AgentTrace {
         // An ATIF v1 trajectory has its version at the top, and a v2 document
         // in its meta.
         let version = trace.get("schema_version").or_else(|| trace.pointer("/meta/schema_version"));
-        if let Some(version) = version.and_then(Value::as_str).filter(|v| *v != ATIF_VERSION) {
+        let version = version.and_then(Value::as_str);
+        let later = version.is_some_and(is_later_v2);
+        if let Some(version) = version.filter(|v| *v != ATIF_VERSION && !later) {
             let hint = if version.starts_with("ATIF-v1.") {
                 ": upgrade it, e.g. with upgrade_v1() from the atif package"
             } else {
                 ""
             };
-            bail!("the agent trace is {version}, but eac reads {ATIF_VERSION}{hint}");
+            bail!("the agent trace is {version}, but eac reads ATIF v2{hint}");
         }
         let kind = trace.pointer("/meta/document_type").and_then(Value::as_str);
         if let Some(kind) = kind.filter(|k| *k != "trajectories") {
             bail!("the agent trace is an ATIF {kind} document, but eac reads trajectories: consolidate it first, e.g. with consolidate() from the atif package");
         }
-        let (schemas, schema) = &*SCHEMAS;
-        if let Err(e) = schemas.validate(trace, *schema) {
-            bail!("the agent trace isn't valid: {}", describe(&e));
+        // ATIF's schemas allow no fields or values but their own, so they'd
+        // reject what a later minor version adds.
+        if !later {
+            let (schemas, schema) = &*SCHEMAS;
+            if let Err(e) = schemas.validate(trace, *schema) {
+                bail!("the agent trace isn't valid: {}", describe(&e));
+            }
         }
         let t = AgentTrace::deserialize(trace)
             .map_err(|e| anyhow!("the agent trace isn't valid: {e}"))?;
@@ -243,6 +251,13 @@ impl Step {
         let replied = self.source == "agent" && (said || self.stop_reason.is_some());
         u64::from(self.metrics.is_some() || replied)
     }
+}
+
+/// Whether a version is a v2 minor version after the one eac has the schemas
+/// of, like `ATIF-v2.1`.
+fn is_later_v2(version: &str) -> bool {
+    let minor = version.strip_prefix("ATIF-v2.").unwrap_or_default();
+    !minor.is_empty() && !minor.starts_with('0') && minor.bytes().all(|b| b.is_ascii_digit())
 }
 
 fn check_usage(usage: &Option<StepMetrics>, at: &str) -> Result<()> {
@@ -496,13 +511,47 @@ mod tests {
         assert!(error(events).contains(
             "is an ATIF events document, but eac reads trajectories: consolidate it first"
         ));
-        let mut newer = trace(json!([]));
-        newer["meta"]["schema_version"] = json!("ATIF-v2.1");
-        assert_eq!(error(newer), "the agent trace is ATIF-v2.1, but eac reads ATIF-v2.0");
+        let mut v3 = trace(json!([]));
+        v3["meta"]["schema_version"] = json!("ATIF-v3.0");
+        assert_eq!(error(v3), "the agent trace is ATIF-v3.0, but eac reads ATIF v2");
         let v1 = json!({"schema_version": "ATIF-v1.8", "agent": {"name": "a", "version": "1"}, "steps": []});
         assert!(error(v1)
-            .starts_with("the agent trace is ATIF-v1.8, but eac reads ATIF-v2.0: upgrade it"));
+            .starts_with("the agent trace is ATIF-v1.8, but eac reads ATIF v2: upgrade it"));
         assert_eq!(error(Value::Null), "the runner returned no agent trace");
+    }
+
+    #[test]
+    fn a_later_v2_minor_version_is_read_with_what_it_adds() {
+        let step = json!({
+            "step_id": 1,
+            "source": "agent",
+            "content": [{"type": "text", "text": "hi"}, {"type": "hologram", "id": "h1"}],
+            "metrics": {"input_tokens": 10, "output_tokens": 2, "carbon_grams": 0.1},
+            "mood": "curious",
+        });
+        let mut later = with_steps(json!([step]));
+        later["meta"]["schema_version"] = json!("ATIF-v2.12");
+        let m = AgentTrace::parse(&later).unwrap().metrics();
+        assert_eq!((m.input_tokens, m.llm_calls), (10.0, 1));
+        // What eac reads is still checked.
+        later["trajectories"][0]["steps"][0]["metrics"]["cache_read_tokens"] = json!(50);
+        let e = AgentTrace::parse(&later).unwrap_err().to_string();
+        assert!(
+            e.ends_with(
+                "input_tokens (10) must include cache_read_tokens and cache_write_tokens (50)"
+            ),
+            "{e}"
+        );
+        later["trajectories"][0]["steps"][0]["metrics"]["cache_read_tokens"] = json!(0);
+        let mut error = |version: &str| {
+            later["meta"]["schema_version"] = json!(version);
+            AgentTrace::parse(&later).unwrap_err().to_string()
+        };
+        // ATIF v2.0's schemas still check a v2.0 trace.
+        assert!(error("ATIF-v2.0").contains("not allowed"));
+        for version in ["ATIF-v2.01", "ATIF-v2.", "ATIF-v2.x", "ATIF-v3.0"] {
+            assert!(error(version).ends_with("but eac reads ATIF v2"), "{version}");
+        }
     }
 
     #[test]

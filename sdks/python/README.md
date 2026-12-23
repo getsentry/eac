@@ -213,8 +213,9 @@ def tools_called(agent_trace: AtifTrajectoriesDocument) -> list[str]:
 - Token counts follow ATIF: `input_tokens` includes `cache_read_tokens` and
   `cache_write_tokens`, and `output_tokens` includes `reasoning_tokens`.
   Anthropic's `input_tokens` leaves cached tokens out, so add them in.
-- eac checks the trace against ATIF's own JSON Schemas, and its token counts,
-  and says where it's wrong, which errors the case. Data of your own goes in
+- eac checks an `ATIF-v2.0` trace against ATIF's own JSON Schemas, and its
+  token counts, and says where it's wrong, which errors the case. It reads a
+  later v2 minor version too, like `ATIF-v2.1`, checking only what it reads. Data of your own goes in
   the `extensions` every ATIF object has. Raise if there's no trace, which
   errors the case too.
 - It's saved with the run's output, so judging again reads it from there.

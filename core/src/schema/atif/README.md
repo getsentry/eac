@@ -6,7 +6,7 @@ v2.0. They're copies of `spec/v2.0/schema/` at the
 tag, the release of the `atif` package the Python SDK depends on, under ATIF's
 Apache 2.0 license. Leave them as they are.
 
-eac checks every agent trace against them, and `protocol.schema.json` refers to
+eac checks every `ATIF-v2.0` agent trace against them, and `protocol.schema.json` refers to
 them for the trace's parts. They're copied rather than fetched because their
 `$id`s, under `https://atif.dev/schema/v2.0/`, aren't served, and they refer to
 each other by them.

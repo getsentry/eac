@@ -133,7 +133,7 @@ Each step has a `source`, `user`, `system` or `agent`, and its `content`: text, 
 - **Built as the agent runs.** The example's agent adds a step for each model call, with the tools it called.
 - **Loaded with the `atif` package.** `atif.load_trajectories(path)` reads `.atif.jsonl` files and event streams, `atif.adapters.load(path)` converts Claude Code, Codex and Cursor sessions and OpenTelemetry traces, and `AtifTrajectoriesDocument.model_validate()` reads one you stored as JSON.
 
-eac checks every trace against ATIF's own JSON Schemas. If the runner raises, or returns a trace that isn't valid ATIF, the case errors without being judged, and eac says where the trace is wrong. The trace is saved with the case's output, so re-judging reads it from there.
+eac checks every `ATIF-v2.0` trace against ATIF's own JSON Schemas. A trace of a later v2 minor version, like `ATIF-v2.1`, is read too, and only the parts eac reads are checked. If the runner raises, or returns a trace that isn't valid ATIF, the case errors without being judged, and eac says where the trace is wrong. The trace is saved with the case's output, so re-judging reads it from there.
 
 The case's LLM usage in the results adds up the `metrics` of the trace's steps, in every trajectory, and of tools that called a model themselves: their tokens, `cost_usd`, and `duration_ms` as `llm_duration_seconds`. `llm_calls` counts the calls, and `tool_calls` the actions whose `type` is `tool` or unset. A step copied from another trajectory isn't counted again, and neither are totals like `final_metrics`.
 

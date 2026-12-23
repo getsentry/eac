@@ -3,7 +3,7 @@
 //!
 //!     manifest.json             what was discovered and selected
 //!     seeds.json                seed id -> seed results, for every seed the run used
-//!     outputs/<ds>/<case>.json  raw output and agent trace, no scores
+//!     outputs/<ds>/<case>.json  raw output and ATIF document, no scores
 //!     results/<ds>.json         each dataset's scores, for scripts to upload
 //!
 //! Cached seeds outlive runs, in <artifacts>/seed-cache.json.

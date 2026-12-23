@@ -46,7 +46,7 @@ impl Engine {
                 conversation_id: c.conversation_id.clone(),
                 ..Default::default()
             };
-            record_trace(&mut out, collected.trace);
+            record_atif(&mut out, collected.atif);
             outputs.push(out);
             // Outputs are saved on their own, so the manifest's cases leave them out.
             d.cases.push(Case { run_results: None, conversation_id: None, ..c });
@@ -80,7 +80,7 @@ fn run_case(
     match res {
         Ok(res) => {
             out.run_results = res.run_results;
-            record_trace(&mut out, res.trace);
+            record_atif(&mut out, res.atif);
             if out.error.is_empty() {
                 detail!("{}/{} ran in {:.2}s", d.name, c.name, out.duration_seconds);
             }
@@ -94,15 +94,16 @@ fn run_case(
     Ok(out)
 }
 
-/// Keeps the agent's trace if it's valid, and its conversation ID if the case
-/// has none. Otherwise the case errors, and keeps its run results to look at.
-fn record_trace(out: &mut Output, trace: Value) {
-    match AtifTrajectoriesDocument::parse(&trace) {
+/// Keeps the run's ATIF document if it's valid, and its conversation ID if the
+/// case has none. Otherwise the case errors, and keeps its run results to look
+/// at.
+fn record_atif(out: &mut Output, atif: Value) {
+    match AtifTrajectoriesDocument::parse(&atif) {
         Ok(t) => {
             if out.conversation_id.is_none() {
                 out.conversation_id = t.conversation_id().map(str::to_string);
             }
-            out.trace = Some(trace);
+            out.atif = Some(atif);
         }
         Err(e) => {
             out.error = format!("{e:#}");

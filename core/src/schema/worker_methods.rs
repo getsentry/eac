@@ -116,7 +116,7 @@ pub struct CaseRunResult {
     pub run_results: Option<Object>,
     /// The agent's run. Judges read it, and the case's LLM usage comes from it.
     #[schemars(with = "AtifTrajectoriesDocument")]
-    pub trace: Value,
+    pub atif: Value,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -133,7 +133,7 @@ pub struct CaseJudgeParams<'a> {
     #[serde(skip_serializing_if = "no_object")]
     pub judge_args: &'a Object,
     #[schemars(with = "AtifTrajectoriesDocument")]
-    pub trace: &'a Value,
+    pub atif: &'a Value,
 }
 
 /// What case.judge returns.
@@ -158,11 +158,11 @@ pub struct OnlineExecuteResult {
 }
 
 /// A production run: a case with its `run_results` and `conversation_id`,
-/// and the agent's trace.
+/// and its ATIF document.
 #[derive(Deserialize, JsonSchema)]
 pub struct CollectedCase {
     #[serde(flatten)]
     pub case: Case,
     #[schemars(with = "AtifTrajectoriesDocument")]
-    pub trace: Value,
+    pub atif: Value,
 }

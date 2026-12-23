@@ -6,7 +6,7 @@ The protocol is defined by the Rust types in [`src/schema/`](src/schema). `make 
 
 ## How it works
 
-Workers (`python -m eac.worker`) import the user's datasets and do the real work: setting up seeds, running cases and judging outputs. Connections to outside services, like a seed cache shared between machines or where agent traces are fetched from, live in the user's seeds and runners, so the worker calls them too.
+Workers (`python -m eac.worker`) import the user's datasets and do the real work: setting up seeds, running cases and judging outputs. Connections to outside services, like a seed cache shared between machines or where ATIF documents are fetched from, live in the user's seeds and runners, so the worker calls them too.
 
 eac starts each worker the first time it's needed, in the project root, and reuses it for the rest of the command.
 
@@ -139,9 +139,9 @@ eac keeps cached seeds (`cache: true`) in `<artifacts>/seed-cache.json` and only
 
 Params: `{"dataset", "case", "seed_results": {name: seed_results}, "args"}`.
 
-Runs the system under test on one case and returns `{"run_results": {...}, "trace": AtifTrajectoriesDocument}`. The case's `conversation_id` is the trace's first `session_id`.
+Runs the system under test on one case and returns `{"run_results": {...}, "atif": AtifTrajectoriesDocument}`. The case's `conversation_id` is the ATIF document's first `session_id`.
 
-**Agent traces.** Every case has the agent's trace, which `case.run` and `online.execute` return with its run results. It's an [ATIF v2.0](https://github.com/harbor-framework/atif/blob/main/spec/v2.0/SPEC.md) trajectories document, in the in-memory shape of the spec's [Appendix B](https://github.com/harbor-framework/atif/blob/main/spec/v2.0/SPEC.md#appendix-b-canonical-in-memory-sdk-model), which ATIF's SDKs load `.atif.jsonl` files into:
+**ATIF documents.** Every case has the agent's run as an ATIF document, which `case.run` and `online.execute` return with its run results as `atif`. It's an [ATIF v2.0](https://github.com/harbor-framework/atif/blob/main/spec/v2.0/SPEC.md) trajectories document, in the in-memory shape of the spec's [Appendix B](https://github.com/harbor-framework/atif/blob/main/spec/v2.0/SPEC.md#appendix-b-canonical-in-memory-sdk-model), which ATIF's SDKs load `.atif.jsonl` files into:
 
 ```jsonc
 {"meta": {"schema_version": "ATIF-v2.0", "document_type": "trajectories"},
@@ -160,9 +160,9 @@ Runs the system under test on one case and returns `{"run_results": {...}, "trac
 
 A step is a user or system message, or one LLM call of the agent's with the actions it took and what they returned. An action that failed has `"errored": true` and an `error`. Subagents, retries and forks are trajectories of their own, with a `parent_trajectory_id`.
 
-eac checks the trace against ATIF's own JSON Schemas, copied into [`src/schema/atif/`](src/schema/atif), which `protocol.schema.json` refers to for the trace's parts. So the trace is an `ATIF-v2.0` `trajectories` document, and data ATIF doesn't define goes in the `extensions` its objects have. A later v2 minor version, like `ATIF-v2.1`, adds fields and values those schemas don't have, so eac reads it without them, checking only the parts it reads. eac also checks that each token count includes the counts it breaks down, as ATIF requires but its schemas can't say: `input_tokens` includes `cache_read_tokens` and `cache_write_tokens`, and `output_tokens` includes `reasoning_tokens`. A case whose trace isn't valid errors, saying where, and isn't judged. eac saves the trace with the case's output, as it got it. It doesn't consolidate event streams (`.atif-e.jsonl`): ATIF's SDKs do.
+eac checks the document against ATIF's own JSON Schemas, copied into [`src/schema/atif/`](src/schema/atif), which `protocol.schema.json` refers to for the document's parts. So it's an `ATIF-v2.0` `trajectories` document, and data ATIF doesn't define goes in the `extensions` its objects have. A later v2 minor version, like `ATIF-v2.1`, adds fields and values those schemas don't have, so eac reads it without them, checking only the parts it reads. eac also checks that each token count includes the counts it breaks down, as ATIF requires but its schemas can't say: `input_tokens` includes `cache_read_tokens` and `cache_write_tokens`, and `output_tokens` includes `reasoning_tokens`. A case whose ATIF document isn't valid errors, saying where, and isn't judged. eac saves the document with the case's output, as it got it. It doesn't consolidate event streams (`.atif-e.jsonl`): ATIF's SDKs do.
 
-SDKs should give runners and judges their language's ATIF types where a package has them, as the Python SDK does with the [`atif`](https://pypi.org/project/atif/) package's models, and send the trace as JSON.
+SDKs should give runners and judges their language's ATIF types where a package has them, as the Python SDK does with the [`atif`](https://pypi.org/project/atif/) package's models, and send the document as JSON.
 
 The case's `llm_metrics` add up the `metrics` of every trajectory's steps, and of actions that called a model themselves:
 
@@ -175,7 +175,7 @@ A step copied from another trajectory, which has an `original_trajectory_id`, wa
 
 ### `case.judge`
 
-Params: `{"dataset", "case", "judges"?, "seed_results": {name: seed_results}, "judge_args"?, "trace"}`.
+Params: `{"dataset", "case", "judges"?, "seed_results": {name: seed_results}, "judge_args"?, "atif"}`.
 
 Scores one case's run results and returns `{"judge_results": [Score]}`.
 
@@ -183,13 +183,13 @@ Scores one case's run results and returns `{"judge_results": [Score]}`.
 - `case` carries its `run_results` and `conversation_id`. A case whose runner failed isn't judged.
 - `judges`, when given, names judges to score with instead of the case's own. Online, they're the run's picked judges, named in the DatasetRef. In a comparison, build each one from the class of the case's judge with that name.
 - `judge_args` is `--judge-args`, keyed by judge name.
-- `trace` is the case's agent trace, from `case.run`. Give it to every judge.
+- `atif` is the case's ATIF document, from `case.run`. Give it to every judge.
 
 ### `online.execute`
 
 Params: `{"dataset", "window", "args"}`.
 
-Returns `{"cases": [Case]}`, at most `limit` of the window's runs. Each case has its `run_results`, its `trace`, and its `conversation_id` if it has one.
+Returns `{"cases": [Case]}`, at most `limit` of the window's runs. Each case has its `run_results`, its `atif`, and its `conversation_id` if it has one.
 
 Return only sampled runs: those whose id's SHA-256 has its first 8 bytes, as a big-endian integer, below `sample_rate × 2^64`. SDKs should give runners a helper for this, so every SDK picks the same runs.
 

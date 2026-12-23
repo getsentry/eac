@@ -1,2 +1,2 @@
-# Conversations agent.py logged, standing in for production traces
-.traces/
+# Conversations agent.py logged, standing in for production runs
+.runs/

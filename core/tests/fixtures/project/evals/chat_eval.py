@@ -8,8 +8,8 @@ credentials that the seeds, runner and judges need, e.g. {"seed": ["TOKEN_A"]}.
 Those whose names end in MANUAL can only be set up by hand.
 
 A shared-seeds.json maps seed keys to the results the seeds' own cache has.
-Every run returns an agent trace, unless a `no-trace` file makes the runner
-raise or a `bad-trace` file makes it invalid. A `broken-judge` file adds a judge
+Every run returns an ATIF document, unless a `no-atif` file makes the runner
+raise or a `bad-atif` file makes it invalid. A `broken-judge` file adds a judge
 named flaky that raises on every case.
 """
 
@@ -141,12 +141,12 @@ def seed_teardown(seed, seed_results):
     log("seed_teardown", name=seed["name"], key=seed["key"], cache=seed.get("cache", True), seed_results=seed_results)
 
 
-def trace(reply, conversation_id):
-    """The run as an agent trace, with a field of its own, which eac keeps:
+def atif_document(reply, conversation_id):
+    """The run as an ATIF document, with a field of its own, which eac keeps:
     one model call that called a tool, then replied."""
-    if os.path.exists("no-trace"):
-        raise LookupError(f"no trace of {conversation_id}")
-    started = "yesterday" if os.path.exists("bad-trace") else "2026-12-01T10:00:00Z"
+    if os.path.exists("no-atif"):
+        raise LookupError(f"no ATIF of {conversation_id}")
+    started = "yesterday" if os.path.exists("bad-atif") else "2026-12-01T10:00:00Z"
     return {
         "meta": {"schema_version": "ATIF-v2.0", "document_type": "trajectories"},
         "trajectories": [
@@ -180,16 +180,16 @@ def run_case(case, seed_results, args):
         together=together("run", case["name"]),
     )
     run_results = {"reply": case["input"]["reply"], "model": args.get("model"), "attributes": {"turns": 1}}
-    return {"run_results": run_results, "trace": trace(run_results["reply"], f"conv-{case['name']}")}
+    return {"run_results": run_results, "atif": atif_document(run_results["reply"], f"conv-{case['name']}")}
 
 
-def judge(case, run_results, judges, seed_results, trace):
+def judge(case, run_results, judges, seed_results, atif):
     log(
         "judge",
         case=case["name"],
         judges=judges,
         seed_results=sorted(seed_results),
-        trace=trace,
+        atif=atif,
         together=together("judge", case["name"]),
     )
     ok = run_results["reply"] == case["expected_output"]["reply"]
@@ -210,19 +210,19 @@ def judge(case, run_results, judges, seed_results, trace):
 def collect(since, until, limit, sample_rate, args):
     log("collect", since=since, until=until, limit=limit, sample_rate=sample_rate, args=args)
     cases = [
-        {"name": "trace_0", "conversation_id": "conv-0", "input": {"q": "hi"}, "run_results": {"reply": "thanks!"}},
-        {"name": "trace_1", "conversation_id": "conv-1", "input": {"q": "hey"}, "run_results": {"reply": ""}},
+        {"name": "run_0", "conversation_id": "conv-0", "input": {"q": "hi"}, "run_results": {"reply": "thanks!"}},
+        {"name": "run_1", "conversation_id": "conv-1", "input": {"q": "hey"}, "run_results": {"reply": ""}},
     ]
-    return [{**c, "trace": trace(c["run_results"]["reply"], c["conversation_id"])} for c in cases[:limit]]
+    return [{**c, "atif": atif_document(c["run_results"]["reply"], c["conversation_id"])} for c in cases[:limit]]
 
 
-def online_judge(case, judges, judge_args, trace):
+def online_judge(case, judges, judge_args, atif):
     log(
         "online_judge",
         case=case["name"],
         judges=judges,
         judge_args=judge_args,
-        trace=trace,
+        atif=atif,
         together=together("online_judge", case["name"]),
     )
     reply = (case.get("run_results") or {}).get("reply", "")

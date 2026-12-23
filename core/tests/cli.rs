@@ -238,11 +238,11 @@ fn run_writes_results_and_fails_on_a_wrong_case() {
     let greets = &results["cases"][0];
     assert_eq!(greets["status"], "passed");
     assert_eq!(results["cases"][1]["status"], "failed");
-    // From the agent trace.
+    // From the ATIF document.
     assert_eq!(greets["llm_metrics"]["total_tokens"], 99.0);
     assert_eq!(greets["expected_output"], json!({"reply": "hello"}));
     assert_eq!(greets["attributes"], json!({"turns": 1, "splits": ["smoke"]}));
-    // From the agent trace too.
+    // From the ATIF document too.
     assert_eq!(greets["conversation_id"], "conv-greets");
     assert_eq!(results["run_id"], id);
     assert_eq!(
@@ -414,13 +414,13 @@ fn online_cases_are_judged_at_once_with_concurrency() {
     let p = Project::new(&base());
     p.write("rendezvous", "2");
     let args = ["online", "run", "chat", "--judge", "nonempty", "--concurrency", "2"];
-    p.eac(&args).code(0).says("chat/trace_0 judged").says("chat/trace_1 judged");
+    p.eac(&args).code(0).says("chat/run_0 judged").says("chat/run_1 judged");
     let calls = p.events("online_judge");
     assert_eq!(calls.len(), 2);
     assert!(calls.iter().all(|c| c["together"] == true), "{calls:?}");
     assert_ne!(calls[0]["pid"], calls[1]["pid"]);
     let results = p.json(&p.latest().join("results/chat.json"));
-    assert_eq!(case_names(&results), ["trace_0", "trace_1"]);
+    assert_eq!(case_names(&results), ["run_0", "run_1"]);
 }
 
 #[test]
@@ -528,7 +528,7 @@ fn a_pull_request_run_records_its_source_from_github_actions() {
 }
 
 #[test]
-fn the_runners_trace_is_saved_for_judging_again() {
+fn the_runners_atif_is_saved_for_judging_again() {
     let p = Project::new(&base());
     p.eac(&["offline", "run", "chat", "--case", "greets"]).code(0);
 
@@ -536,10 +536,10 @@ fn the_runners_trace_is_saved_for_judging_again() {
     // judges got it.
     let run = p.latest();
     let output = p.json(&run.join("outputs/chat/greets.json"));
-    let trace = output["trace"].clone();
-    assert_eq!(trace["custom"], "kept");
-    assert_eq!(trace["trajectories"][0]["session_id"], output["conversation_id"]);
-    assert_eq!(p.events("judge")[0]["trace"], trace);
+    let atif = output["atif"].clone();
+    assert_eq!(atif["custom"], "kept");
+    assert_eq!(atif["trajectories"][0]["session_id"], output["conversation_id"]);
+    assert_eq!(p.events("judge")[0]["atif"], atif);
     // The LLM usage it records is the case's.
     let metrics = |p: &Project| {
         let results = p.json(&run.join("results/chat.json"));
@@ -558,29 +558,29 @@ fn the_runners_trace_is_saved_for_judging_again() {
     // Judging again reads the saved one, without running the case.
     p.eac(&["offline", "judge"]).code(0);
     assert_eq!(p.events("run").len(), 1);
-    assert_eq!(p.events("judge")[1]["trace"], trace);
+    assert_eq!(p.events("judge")[1]["atif"], atif);
     assert_eq!(metrics(&p), expected);
 }
 
 #[test]
-fn a_case_without_a_valid_trace_errors_without_being_judged() {
+fn a_case_without_a_valid_atif_errors_without_being_judged() {
     let p = Project::new(&base());
-    p.write("no-trace", "");
+    p.write("no-atif", "");
     p.eac(&["offline", "run", "chat", "--case", "greets"])
         .code(1)
-        .says("LookupError: no trace of conv-greets");
+        .says("LookupError: no ATIF of conv-greets");
     assert!(p.events("judge").is_empty());
 
-    fs::remove_file(p.path("no-trace")).unwrap();
-    p.write("bad-trace", "");
+    fs::remove_file(p.path("no-atif")).unwrap();
+    p.write("bad-atif", "");
     p.eac(&["offline", "run", "chat", "--case", "greets"]).code(1).says(
-        "the agent trace isn't valid: trajectories[0].steps[0].start_time: 'yesterday' is not valid date-time",
+        "the ATIF document isn't valid: trajectories[0].steps[0].start_time: 'yesterday' is not valid date-time",
     );
     assert!(p.events("judge").is_empty());
     // The run results are kept to look at.
     let output = p.json(&p.latest().join("outputs/chat/greets.json"));
     assert_eq!(output["run_results"]["reply"], "hello");
-    assert!(output.get("trace").is_none());
+    assert!(output.get("atif").is_none());
 }
 
 #[test]
@@ -698,7 +698,7 @@ fn online_run_fetches_the_window_with_judge_args() {
         .all(|e| e["judge_args"] == json!({"polite": {"strict": true}})));
 
     let results = p.json(&p.latest().join("results/chat.json"));
-    assert_eq!(case_names(&results), ["trace_0", "trace_1"]);
+    assert_eq!(case_names(&results), ["run_0", "run_1"]);
     assert_eq!(
         results["args"],
         json!({
@@ -714,10 +714,10 @@ fn online_run_fetches_the_window_with_judge_args() {
             },
         })
     );
-    // Each collected run's trace reached the judges and gave its usage.
+    // Each collected run's ATIF document reached the judges and gave its usage.
     let judged = p.events("online_judge");
     let conversations: Vec<_> =
-        judged.iter().map(|e| e["trace"]["trajectories"][0]["session_id"].clone()).collect();
+        judged.iter().map(|e| e["atif"]["trajectories"][0]["session_id"].clone()).collect();
     assert_eq!(conversations, [json!("conv-0"), json!("conv-1")]);
     assert_eq!(results["cases"][1]["llm_metrics"]["total_tokens"], 99.0);
 

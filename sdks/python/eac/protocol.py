@@ -51,6 +51,10 @@ class Case(TypedDict):
 
 
 class CaseJudgeParams(TypedDict):
+    atif: dict[str, Any]
+    """
+    An agent's run, as an ATIF v2.0 trajectories document. ATIF's schemas define its parts.
+    """
     case: Case
     dataset: DatasetRef
     judge_args: NotRequired[dict[str, Any]]
@@ -62,10 +66,6 @@ class CaseJudgeParams(TypedDict):
     Judges to use instead of the case's own, from --judge online or a comparison. Empty uses the case's judges.
     """
     seed_results: NotRequired[dict[str, dict[str, Any]]]
-    trace: dict[str, Any]
-    """
-    An agent's run, as an ATIF v2.0 trajectories document. ATIF's schemas define its parts.
-    """
 
 
 class CaseJudgeResult(TypedDict):
@@ -87,21 +87,25 @@ class CaseRunParams(TypedDict):
 
 
 class CaseRunResult(TypedDict):
+    atif: dict[str, Any]
+    """
+    The agent's run. Judges read it, and the case's LLM usage comes from it.
+    """
     run_results: NotRequired[dict[str, Any] | None]
     """
     Saved for the judge phase, so it must be JSON.
-    """
-    trace: dict[str, Any]
-    """
-    The agent's run. Judges read it, and the case's LLM usage comes from it.
     """
 
 
 class CollectedCase(TypedDict):
     """
-    A production run: a case with its `run_results` and `conversation_id`, and the agent's trace.
+    A production run: a case with its `run_results` and `conversation_id`, and its ATIF document.
     """
 
+    atif: dict[str, Any]
+    """
+    An agent's run, as an ATIF v2.0 trajectories document. ATIF's schemas define its parts.
+    """
     conversation_id: NotRequired[str | None]
     """
     The ID the agent's run was tagged with.
@@ -123,10 +127,6 @@ class CollectedCase(TypedDict):
     """
     seeds: NotRequired[list[Seed]]
     splits: NotRequired[list[str]]
-    trace: dict[str, Any]
-    """
-    An agent's run, as an ATIF v2.0 trajectories document. ATIF's schemas define its parts.
-    """
 
 
 class Credential(TypedDict):

@@ -7,7 +7,7 @@ class FoundCauseJudge(Judge):
 
     name = "found_cause"
 
-    def judge(self, case: Case, agent_trace: AtifTrajectoriesDocument) -> Score | None:
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
         expected = case.expected_output["function"]
         actual = case.run_results.get("function")
         

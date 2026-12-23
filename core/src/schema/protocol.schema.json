@@ -153,6 +153,9 @@
     },
     "CaseJudgeParams": {
       "properties": {
+        "atif": {
+          "$ref": "#/$defs/AtifTrajectoriesDocument"
+        },
         "case": {
           "$ref": "#/$defs/Case"
         },
@@ -175,15 +178,12 @@
             "type": "object"
           },
           "type": "object"
-        },
-        "trace": {
-          "$ref": "#/$defs/AtifTrajectoriesDocument"
         }
       },
       "required": [
         "dataset",
         "case",
-        "trace"
+        "atif"
       ],
       "type": "object"
     },
@@ -226,26 +226,29 @@
     },
     "CaseRunResult": {
       "properties": {
+        "atif": {
+          "$ref": "#/$defs/AtifTrajectoriesDocument",
+          "description": "The agent's run. Judges read it, and the case's LLM usage comes from it."
+        },
         "run_results": {
           "description": "Saved for the judge phase, so it must be JSON.",
           "type": [
             "object",
             "null"
           ]
-        },
-        "trace": {
-          "$ref": "#/$defs/AtifTrajectoriesDocument",
-          "description": "The agent's run. Judges read it, and the case's LLM usage comes from it."
         }
       },
       "required": [
-        "trace"
+        "atif"
       ],
       "type": "object"
     },
     "CollectedCase": {
-      "description": "A production run: a case with its `run_results` and `conversation_id`, and the agent's trace.",
+      "description": "A production run: a case with its `run_results` and `conversation_id`, and its ATIF document.",
       "properties": {
+        "atif": {
+          "$ref": "#/$defs/AtifTrajectoriesDocument"
+        },
         "conversation_id": {
           "description": "The ID the agent's run was tagged with.",
           "type": [
@@ -297,14 +300,11 @@
             "type": "string"
           },
           "type": "array"
-        },
-        "trace": {
-          "$ref": "#/$defs/AtifTrajectoriesDocument"
         }
       },
       "required": [
         "name",
-        "trace"
+        "atif"
       ],
       "type": "object"
     },
@@ -839,7 +839,7 @@
         },
         "case.run": {
           "additionalProperties": false,
-          "description": "Runs the system under test on a case and returns its run results and the agent's trace.",
+          "description": "Runs the system under test on a case and returns its run results and ATIF document.",
           "properties": {
             "params": {
               "$ref": "#/$defs/CaseRunParams"
@@ -907,7 +907,7 @@
         },
         "online.execute": {
           "additionalProperties": false,
-          "description": "Returns up to `limit` production runs from the window, as cases with their run results and traces.",
+          "description": "Returns up to `limit` production runs from the window, as cases with their run results and ATIF documents.",
           "properties": {
             "params": {
               "$ref": "#/$defs/OnlineExecuteParams"

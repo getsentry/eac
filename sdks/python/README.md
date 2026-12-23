@@ -18,8 +18,8 @@ uv add eac-sdk
 ```
 
 It installs as `eac-sdk` and imports as `eac`. It brings the
-[`atif`](https://pypi.org/project/atif/) package, whose models agent traces
-use.
+[`atif`](https://pypi.org/project/atif/) package, whose models runners
+return and judges read.
 
 eac runs your code with the first Python it finds, in this order:
 `$EAC_PYTHON`, `runtimes.python.command` in `eac.yml`, the active virtualenv,
@@ -102,7 +102,7 @@ CASES = [
 - `input` and `expected_output` are dicts that your runner and judges read.
 - `run_results` and `conversation_id` are what the system produced. Before
   judging, eac sets `run_results` to what the runner returned and
-  `conversation_id` to its trace's `session_id`. An online runner sets them on
+  `conversation_id` to its ATIF document's `session_id`. An online runner sets them on
   the cases it collects.
 - `seed_results` maps each of the case's seed names to what its `setup()`
   returned. eac sets it before running and judging. It's empty online.
@@ -118,7 +118,7 @@ files relative to the calling file.
 ## Offline runner
 
 The runner calls your system on one case, and returns its results and the
-agent's trace. Scoring is left to the judges.
+agent's run as an ATIF document. Scoring is left to the judges.
 
 ```python
 import uuid
@@ -133,8 +133,8 @@ class ChatRunner(OfflineRunner):
         model = self.args.get("model", "small")
         conversation_id = str(uuid.uuid4())
         reply = my_chatbot(case.input["query"], model=model, tag=conversation_id)
-        trace = atif.load_trajectories(f"traces/{conversation_id}.atif.jsonl")   # what the chatbot recorded
-        return {"response": reply}, trace
+        document = atif.load_trajectories(f"runs/{conversation_id}.atif.jsonl")   # what the chatbot recorded
+        return {"response": reply}, document
 ```
 
 - Read what the case's seeds set up from `case.seed_results`.
@@ -142,14 +142,14 @@ class ChatRunner(OfflineRunner):
   so check any you rely on yourself. Each distinct set of args gets its own
   copy of the runner, as in a comparison's arms.
 
-Return plain JSON data. eac writes the run results and trace to disk and the
+Return plain JSON data. eac writes the run results and ATIF document to disk and the
 judge phase reads them back, maybe in another process.
 
-## Agent traces
+## ATIF documents
 
-Every case has an agent trace: the agent's run, with its messages, tool calls,
-what they returned, and its LLM usage. The runner returns it with the case's
-results, and every judge gets it as `agent_trace`.
+Every case has an ATIF document: the agent's run, with its messages, tool
+calls, what they returned, and its LLM usage. The runner returns it with the
+case's results, and every judge gets it as `atif`.
 
 It's an [ATIF v2.0](https://github.com/harbor-framework/atif) trajectories
 document, as the `atif` package's `AtifTrajectoriesDocument`: the agent's
@@ -176,7 +176,7 @@ search = Action(
     arguments={"query": "is:unresolved"},
     output=[ContentPart(type="text", text="SHOP-1: KeyError in checkout")],
 )
-trace = AtifTrajectoriesDocument(
+atif = AtifTrajectoriesDocument(
     meta=DocumentMeta(document_type="trajectories"),
     trajectories=[
         TrajectoryWithSteps(
@@ -198,8 +198,8 @@ trace = AtifTrajectoriesDocument(
     ],
 )
 
-def tools_called(agent_trace: AtifTrajectoriesDocument) -> list[str]:
-    return [action.name for step in agent_trace.trajectories[0].steps for action in step.actions]
+def tools_called(atif: AtifTrajectoriesDocument) -> list[str]:
+    return [action.name for step in atif.trajectories[0].steps for action in step.actions]
 ```
 
 - Build it as the agent runs, as the [example](../../examples/sentry-assistant-python)
@@ -213,11 +213,11 @@ def tools_called(agent_trace: AtifTrajectoriesDocument) -> list[str]:
 - Token counts follow ATIF: `input_tokens` includes `cache_read_tokens` and
   `cache_write_tokens`, and `output_tokens` includes `reasoning_tokens`.
   Anthropic's `input_tokens` leaves cached tokens out, so add them in.
-- eac checks an `ATIF-v2.0` trace against ATIF's own JSON Schemas, and its
+- eac checks an `ATIF-v2.0` document against ATIF's own JSON Schemas, and its
   token counts, and says where it's wrong, which errors the case. It reads a
-  later v2 minor version too, like `ATIF-v2.1`, checking only what it reads. Data of your own goes in
-  the `extensions` every ATIF object has. Raise if there's no trace, which
-  errors the case too.
+  later v2 minor version too, like `ATIF-v2.1`, checking only what it reads.
+  Data of your own goes in the `extensions` every ATIF object has. Raise if
+  there's no ATIF document, which errors the case too.
 - It's saved with the run's output, so judging again reads it from there.
 - The case's `llm_metrics` add up the `metrics` of the steps in every
   trajectory, and of tools that called a model themselves: their tokens,
@@ -238,7 +238,7 @@ from eac import Case, Judge, Score
 class Matches(Judge):
     name = "matches"                       # what its scores are called
 
-    def judge(self, case: Case, agent_trace: AtifTrajectoriesDocument) -> Score | None:
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
         expected = case.expected_output.get("response")
         if expected is None:
             return None                    # doesn't apply, e.g. online
@@ -252,17 +252,17 @@ class CalledTool(Judge):
     def __init__(self, tool: str):
         self.tool = tool
 
-    def judge(self, case: Case, agent_trace: AtifTrajectoriesDocument) -> Score | None:
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
         called = [
             action.name
-            for trajectory in agent_trace.trajectories
+            for trajectory in atif.trajectories
             for step in trajectory.steps
             for action in step.actions
         ]
         return Score(name=self.name, score=1.0 if self.tool in called else 0.0)
 ```
 
-- `agent_trace` is the case's [agent trace](#agent-traces), from the runner.
+- `atif` is the case's [ATIF document](#atif-documents), from the runner.
 - Return `None` when the judge doesn't apply to the case.
 - A score of `None` is recorded but doesn't count toward pass or fail.
 
@@ -352,26 +352,26 @@ from eac import Case, OnlineRunner, Window
 class ProdChats(OnlineRunner):
 
     def collect_cases(self, window: Window) -> Iterator[tuple[Case, AtifTrajectoriesDocument]]:
-        for row in query_traces(window.since, window.until, window.limit):
+        for row in query_runs(window.since, window.until, window.limit):
             case = Case(
                 name=row.id,
                 input={"query": row.query},
                 run_results={"response": row.reply},
-                conversation_id=row.trace_id,
+                conversation_id=row.conversation_id,
             )
-            yield case, AtifTrajectoriesDocument.model_validate(row.trace)
+            yield case, AtifTrajectoriesDocument.model_validate(row.atif)
 ```
 
 `collect_cases` returns at most `window.limit` runs from
 `[window.since, window.until)`, each a case and its
-[agent trace](#agent-traces). As offline, `self.args` is the run's
+[ATIF document](#atif-documents). As offline, `self.args` is the run's
 `--args`.
 
 With `--sample-rate 0.1`, keep the tenth of runs `window.samples()` picks
 by a stable id:
 
 ```python
-rows = [row for row in query_traces(window.since, window.until) if window.samples(row.trace_id)]
+rows = [row for row in query_runs(window.since, window.until) if window.samples(row.conversation_id)]
 ```
 
 Online judges are named in each `dataset.yml` and picked with
@@ -424,7 +424,7 @@ Declare credentials on whatever needs them:
   `__init__`. eac checks them before seeding and pruning. Include
   what its shared cache needs.
 - A runner's `credentials`. eac checks them before executing. Include what
-  fetching traces needs.
+  fetching ATIF documents needs.
 - A judge's `credentials`, checked before judging.
 
 Build clients when they're first used, not in `__init__`, since eac checks

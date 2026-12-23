@@ -26,11 +26,11 @@ class Judge(ABC):
     credentials: Sequence[Credential] = ()
 
     @abstractmethod
-    def judge(self, case: Case, agent_trace: AtifTrajectoriesDocument, /) -> Score | None:
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument, /) -> Score | None:
         """Score `case.run_results`, or return None if this judge doesn't apply to
         the case, e.g. one without the expected output it compares against.
 
-        Cases whose runner raised are never judged. `agent_trace` is the
-        agent's run, from the runner, as the atif package's model of an ATIF
+        Cases whose runner raised are never judged. `atif` is the agent's
+        run, from the runner, as the atif package's model of an ATIF
         trajectories document.
         """

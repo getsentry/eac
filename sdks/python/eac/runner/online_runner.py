@@ -21,5 +21,5 @@ class OnlineRunner(Runner):
     @abstractmethod
     def collect_cases(self, window: Window) -> Iterable[tuple[Case, AtifTrajectoriesDocument]]:
         """Return at most `window.limit` production runs from the window, each
-        as a Case with its `run_results` and `conversation_id`, and the
-        agent's trace, as in `OfflineRunner.run_case()`."""
+        as a Case with its `run_results` and `conversation_id`, and its ATIF
+        document, as in `OfflineRunner.run_case()`."""

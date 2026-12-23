@@ -26,7 +26,7 @@ eac offers to log in to Sentry and OpenRouter the first time. The first run take
 
 ### 3. Judge production traffic
 
-The agent saves each run, with its trace, to `.traces/`, standing in for production traces.
+The agent saves each run, with its ATIF document, to `.runs/`, standing in for production runs.
 
 ```sh
 eac online run triage --judge triage_llm_judge
@@ -34,7 +34,7 @@ eac online run triage --judge triage_llm_judge
 
 ## How it works
 
-`agent.py`, `traces.py`, `sentry_cli.py` and `app/` are the product being evaluated. The evals are in [`evals/triage/`](evals/triage/):
+`agent.py`, `runs.py`, `sentry_cli.py` and `app/` are the product being evaluated. The evals are in [`evals/triage/`](evals/triage/):
 
 - [`dataset.yml`](evals/triage/dataset.yml) points at everything else
 - [`cases.py`](evals/triage/cases.py) has four alerts and what the agent should find for each

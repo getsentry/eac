@@ -3,7 +3,7 @@ from typing import Iterator
 from atif.v2 import AtifTrajectoriesDocument
 from eac import Case, OnlineRunner, Window
 
-from traces import recent_runs
+from runs import recent_runs
 
 
 class OnlineTriageRunner(OnlineRunner):
@@ -20,4 +20,4 @@ class OnlineTriageRunner(OnlineRunner):
                 run_results=r["answer"],
                 conversation_id=r["conversation_id"],
             )
-            yield case, AtifTrajectoriesDocument.model_validate(r["trace"])
+            yield case, AtifTrajectoriesDocument.model_validate(r["atif"])

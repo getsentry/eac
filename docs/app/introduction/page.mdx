@@ -133,7 +133,7 @@ class ChatRunner(OfflineRunner):
 class Greets(Judge):
     name = "greets"
 
-    def judge(self, case: Case, agent_trace: AtifTrajectoriesDocument) -> Score | None:
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
         ok = "hello" in case.run_results.get("response", "")
         return Score(name=self.name, score=1.0 if ok else 0.0)
 

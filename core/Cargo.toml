@@ -12,7 +12,7 @@ path = "src/main.rs"
 
 [dependencies]
 anyhow = "1"
-# Checks agent traces against ATIF's schemas, which ship in the binary. The
+# Checks ATIF documents against ATIF's schemas, which ship in the binary. The
 # jsonschema crate would more than double the binary's size.
 boon = "0.6"
 chrono = { version = "0.4", default-features = false, features = ["clock", "serde", "std"] }

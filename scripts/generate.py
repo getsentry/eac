@@ -96,8 +96,8 @@ def python(schema: dict[str, Any]) -> str:
 
 def python_schema(schema: dict[str, Any]) -> dict[str, Any]:
     """The protocol's schema with plain objects for the types Python leaves as
-    dicts: open objects, and ones made of other schemas', like the agent trace
-    of ATIF's, which the SDK types with ATIF's own package."""
+    dicts: open objects, and ones made of other schemas', like the ATIF
+    document, which the SDK types with ATIF's own package."""
     defs = {name: d for name, d in schema["$defs"].items() if name != METHODS}
     plain = {
         f"#/$defs/{name}": {"type": "object", **({"description": d["description"]} if "description" in d else {})}

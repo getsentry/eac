@@ -20,8 +20,8 @@ class OfflineRunner(Runner):
     @abstractmethod
     def run_case(self, case: Case) -> tuple[dict[str, Any], AtifTrajectoriesDocument]:
         """Run the case, and return its results as a JSON-serializable dict
-        and the agent's trace, which every judge gets as `agent_trace`: the
-        atif package's model of an ATIF trajectories document, like
+        and the agent's run as an ATIF trajectories document, which every
+        judge gets as `atif`: the atif package's model of one, like
         `atif.load_trajectories()` returns. Raise if there isn't one, which
         errors the case.
         """

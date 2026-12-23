@@ -19,7 +19,7 @@ class FoundIssueJudge(Judge):
 
     name = "found_issue"
 
-    def judge(self, case: Case, agent_trace: AtifTrajectoriesDocument) -> Score | None:
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
         error = case.expected_output["error"]
         expected = case.seed_results["incident"]["issues"][error] if error else None
         actual = case.run_results.get("issue")
@@ -37,22 +37,22 @@ class FoundIssueJudge(Judge):
 
 If the judge doesn't apply to a case, return `None`. A score of `None` is saved but doesn't count toward pass or fail. If a judge throws, its score records the error instead, and the case errors.
 
-## Reading agent traces
+## Reading ATIF documents
 
-Some judges need more than the final output, like the tools the agent called or what they returned. Every judge gets the case's agent trace as `agent_trace`, an `AtifTrajectoriesDocument` from the [`atif`](https://pypi.org/project/atif/) package. See [Agent traces](/cases-and-runners#agent-traces).
+Some judges need more than the final output, like the tools the agent called or what they returned. Every judge gets the case's ATIF document as `atif`, an `AtifTrajectoriesDocument` from the [`atif`](https://pypi.org/project/atif/) package. See [ATIF documents](/cases-and-runners#atif-documents).
 
 Each trajectory's `steps` are the user's messages and the agent's model calls, in order. A step's `content` holds what it said, and its `actions` the tools it called, each with its `name`, `arguments` and `output`:
 
 ```python
 called = [
     action.name
-    for trajectory in agent_trace.trajectories
+    for trajectory in atif.trajectories
     for step in trajectory.steps
     for action in step.actions
 ]
 ```
 
-Since the trace doesn't depend on the case's expected output, a judge that reads it works on [online evals](/online-evals) too.
+Since the ATIF document doesn't depend on the case's expected output, a judge that reads it works on [online evals](/online-evals) too.
 
 ## LLM judges
 
@@ -63,13 +63,13 @@ An LLM judge asks a model to grade the agent's run. This one gives the model the
 <CodeFile filename="evals/triage/judges/triage_llm_judge.py" source="examples/sentry-assistant-python/evals/triage/judges/triage_llm_judge.py">
 
 ```python
-    def judge(self, case: Case, agent_trace: AtifTrajectoriesDocument) -> Score | None:
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
         with client() as openrouter:
             result = openrouter.chat.send(
                 model=self.args.get("model", JUDGE_MODEL),
                 messages=[
                     {"role": "system", "content": self.PROMPT},
-                    {"role": "user", "content": json.dumps(conversation(agent_trace))},
+                    {"role": "user", "content": json.dumps(conversation(atif))},
                 ],
                 response_format={"type": "json_object"},
                 temperature=0,
@@ -88,9 +88,9 @@ An LLM judge asks a model to grade the agent's run. This one gives the model the
         )
 
 
-def conversation(agent_trace):
+def conversation(atif):
     turns = []
-    for step in agent_trace.trajectories[0].steps:
+    for step in atif.trajectories[0].steps:
         text = "".join(part.text for part in step.content if part.type == "text")
         tool_calls = [
             {"name": action.name, "arguments": action.arguments, "output": [part.text for part in action.output]}

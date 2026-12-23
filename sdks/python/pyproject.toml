@@ -5,7 +5,7 @@ description = "Evals as code"
 readme = "README.md"
 requires-python = ">=3.12"
 license = "Apache-2.0"
-# Agent traces are ATIF documents, and judges get them as its models.
+# Runners return ATIF documents, and judges get them as its models.
 dependencies = ["atif[pydantic]>=2,<3"]
 
 [project.urls]

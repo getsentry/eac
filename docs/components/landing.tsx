@@ -186,7 +186,7 @@ class ChatRunner(OfflineRunner):
 class GreetsJudge(Judge):
     name = "greets_judge"
 
-    def judge(self, case: Case, agent_trace: AtifTrajectoriesDocument) -> Score | None:
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
         response = case.run_results.get("response", "")
         if response.lower().startswith(("hello", "hi", "hey")):
             return Score(name=self.name, score=1.0)
@@ -219,7 +219,7 @@ from eac import Case, Judge, OnlineRunner, Score, Window
 
 
 def recent_conversations(since: datetime, until: datetime) -> list[dict[str, Any]]:
-    return [  # query your production logs or traces here
+    return [  # query your production runs here
         {"id": "conv-1", "query": "hi", "response": "hello there"},
         {"id": "conv-2", "query": "hey", "response": "hello!"},
         {"id": "conv-3", "query": "bye", "response": "see you later"},
@@ -239,7 +239,7 @@ class ChatRunner(OnlineRunner):
                 conversation_id=c["id"],
             )
             # The agent's run in ATIF, e.g. loaded with atif.load_trajectories()
-            # from where your agent saves its traces. This one is a single reply.
+            # from where your agent saves its runs. This one is a single reply.
             step = Step(step_id=1, source="agent", content=[ContentPart(type="text", text=c["response"])])
             trajectory = Trajectory(agent=AgentMetadata(name="chat"))
             yield case, AtifTrajectoriesDocument(
@@ -253,7 +253,7 @@ class ChatRunner(OnlineRunner):
 class GreetsJudge(Judge):
     name = "greets_judge"
 
-    def judge(self, case: Case, agent_trace: AtifTrajectoriesDocument) -> Score | None:
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
         response = case.run_results.get("response", "")
         if "hello" in response:
             return Score(name=self.name, score=1.0)

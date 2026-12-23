@@ -1,12 +1,12 @@
-//! An ATIF v2.0 trajectories document
-//! (https://github.com/harbor-framework/atif/blob/main/spec/v2.0/SPEC.md), the
-//! agent trace of an agent's run, in the in-memory shape of the spec's Appendix B, which ATIF's SDKs load
+//! An agent's run as an ATIF v2.0 trajectories document
+//! (https://github.com/harbor-framework/atif/blob/main/spec/v2.0/SPEC.md), in
+//! the in-memory shape of the spec's Appendix B, which ATIF's SDKs load
 //! `.atif.jsonl` files into.
 //!
 //! ATIF's own JSON Schemas, copied into `atif/`, define every part of it, and
-//! eac checks v2.0 traces against them. A later v2 minor version adds to
+//! eac checks v2.0 documents against them. A later v2 minor version adds to
 //! v2.0, as ATIF's readers expect, so eac reads those too, and checks only
-//! what it reads. eac saves a trace as the JSON it got, and reads only the
+//! what it reads. eac saves a document as the JSON it got, and reads only the
 //! conversation's ID and the LLM usage its steps record.
 
 use std::borrow::Cow;
@@ -81,9 +81,9 @@ static SCHEMAS: LazyLock<(Schemas, SchemaIndex)> = LazyLock::new(|| {
         .add_resource(DOCUMENT_SCHEMA, document_schema(ATIF_ID))
         .expect("the document's schema loads");
     let mut schemas = Schemas::new();
-    let trace =
+    let document =
         compiler.compile(DOCUMENT_SCHEMA, &mut schemas).expect("the document's schema compiles");
-    (schemas, trace)
+    (schemas, document)
 });
 
 /// The parts of the document eac reads. ATIF's schemas check the rest of a
@@ -159,14 +159,14 @@ struct StepMetrics {
 }
 
 impl AtifTrajectoriesDocument {
-    /// Reads a trace, saying where it isn't one.
-    pub fn parse(trace: &Value) -> Result<AtifTrajectoriesDocument> {
-        if trace.is_null() {
-            bail!("the runner returned no agent trace");
+    /// Reads a document, saying where it isn't one.
+    pub fn parse(atif: &Value) -> Result<AtifTrajectoriesDocument> {
+        if atif.is_null() {
+            bail!("the runner returned no ATIF document");
         }
         // An ATIF v1 trajectory has its version at the top, and a v2 document
         // in its meta.
-        let version = trace.get("schema_version").or_else(|| trace.pointer("/meta/schema_version"));
+        let version = atif.get("schema_version").or_else(|| atif.pointer("/meta/schema_version"));
         let version = version.and_then(Value::as_str);
         let later = version.is_some_and(is_later_v2);
         if let Some(version) = version.filter(|v| *v != ATIF_VERSION && !later) {
@@ -175,23 +175,23 @@ impl AtifTrajectoriesDocument {
             } else {
                 ""
             };
-            bail!("the agent trace is {version}, but eac reads ATIF v2{hint}");
+            bail!("the ATIF document is {version}, but eac reads ATIF v2{hint}");
         }
-        let kind = trace.pointer("/meta/document_type").and_then(Value::as_str);
+        let kind = atif.pointer("/meta/document_type").and_then(Value::as_str);
         if let Some(kind) = kind.filter(|k| *k != "trajectories") {
-            bail!("the agent trace is an ATIF {kind} document, but eac reads trajectories: consolidate it first, e.g. with consolidate() from the atif package");
+            bail!("the ATIF document is an {kind} document, but eac reads trajectories: consolidate it first, e.g. with consolidate() from the atif package");
         }
         // ATIF's schemas allow no fields or values but their own, so they'd
         // reject what a later minor version adds.
         if !later {
             let (schemas, schema) = &*SCHEMAS;
-            if let Err(e) = schemas.validate(trace, *schema) {
-                bail!("the agent trace isn't valid: {}", describe(&e));
+            if let Err(e) = schemas.validate(atif, *schema) {
+                bail!("the ATIF document isn't valid: {}", describe(&e));
             }
         }
-        let t = AtifTrajectoriesDocument::deserialize(trace)
-            .map_err(|e| anyhow!("the agent trace isn't valid: {e}"))?;
-        t.check_usage().map_err(|e| anyhow!("the agent trace isn't valid: {e:#}"))?;
+        let t = AtifTrajectoriesDocument::deserialize(atif)
+            .map_err(|e| anyhow!("the ATIF document isn't valid: {e}"))?;
+        t.check_usage().map_err(|e| anyhow!("the ATIF document isn't valid: {e:#}"))?;
         Ok(t)
     }
 
@@ -335,7 +335,7 @@ fn errors(e: &ValidationError) -> usize {
 mod tests {
     use super::*;
 
-    fn trace(trajectories: Value) -> Value {
+    fn document(trajectories: Value) -> Value {
         json!({
             "meta": {"schema_version": "ATIF-v2.0", "document_type": "trajectories"},
             "trajectories": trajectories,
@@ -343,14 +343,14 @@ mod tests {
     }
 
     fn with_steps(steps: Value) -> Value {
-        trace(
+        document(
             json!([{"trajectory_id": "t", "trajectory": {"agent": {"name": "a"}}, "steps": steps}]),
         )
     }
 
     #[test]
     fn metrics_add_up_steps_and_actions_across_trajectories() {
-        let mut trace = trace(json!([
+        let mut document = document(json!([
             {
                 "session_id": "conv-1",
                 "trajectory_id": "root",
@@ -406,9 +406,9 @@ mod tests {
             },
         ]));
         // The document's own fields aren't ATIF's, so others are kept.
-        trace["custom"] = json!("kept");
+        document["custom"] = json!("kept");
 
-        let t = AtifTrajectoriesDocument::parse(&trace).unwrap();
+        let t = AtifTrajectoriesDocument::parse(&document).unwrap();
         assert_eq!(t.conversation_id(), Some("conv-1"));
         let m = t.metrics();
         assert_eq!((m.input_tokens, m.output_tokens, m.total_tokens), (155.0, 27.0, 182.0));
@@ -444,8 +444,8 @@ mod tests {
     fn the_specs_example_adds_up_to_its_session_totals() {
         // spec/v2.0/examples/session.atif.jsonl, as the atif package loads it:
         // a run with a cancelled retry.
-        let trace = serde_json::from_str(include_str!("../../tests/fixtures/atif-session.json"));
-        let t = AtifTrajectoriesDocument::parse(&trace.unwrap()).unwrap();
+        let document = serde_json::from_str(include_str!("../../tests/fixtures/atif-session.json"));
+        let t = AtifTrajectoriesDocument::parse(&document.unwrap()).unwrap();
         assert_eq!(t.conversation_id(), Some("sess-1"));
         // The session's final_metrics count the retry too.
         let m = t.metrics();
@@ -455,8 +455,9 @@ mod tests {
     }
 
     #[test]
-    fn a_trace_that_isnt_valid_says_where() {
-        let error = |trace: Value| AtifTrajectoriesDocument::parse(&trace).unwrap_err().to_string();
+    fn a_document_that_isnt_valid_says_where() {
+        let error =
+            |document: Value| AtifTrajectoriesDocument::parse(&document).unwrap_err().to_string();
         for (step, says) in [
             (
                 json!({"step_id": 1, "source": "agent", "start_time": "yesterday"}),
@@ -483,7 +484,7 @@ mod tests {
                 json!({"step_id": 1, "source": "agent", "actions": [{"action_id": "c1", "name": "f", "arguments": "{}"}]}),
                 "trajectories[0].steps[0].actions[0].arguments: want object, but got string",
             ),
-            // Data of a trace's own goes in extensions.
+            // Data of a document's own goes in extensions.
             (
                 json!({"step_id": 1, "source": "agent", "custom": 1}),
                 "trajectories[0].steps[0]: additionalProperties 'custom' not allowed",
@@ -498,32 +499,32 @@ mod tests {
             ),
         ] {
             let e = error(with_steps(json!([step])));
-            assert_eq!(e, format!("the agent trace isn't valid: {says}"));
+            assert_eq!(e, format!("the ATIF document isn't valid: {says}"));
         }
 
-        let e = error(trace(json!([{"trajectory_id": "t", "trajectory": {}, "steps": []}])));
+        let e = error(document(json!([{"trajectory_id": "t", "trajectory": {}, "steps": []}])));
         assert!(e.ends_with("trajectories[0].trajectory: missing properties 'agent'"), "{e}");
         let e = error(
             json!({"meta": {"schema_version": "ATIF-v2.0", "document_type": "trajectories"}}),
         );
-        assert_eq!(e, "the agent trace isn't valid: missing properties 'trajectories'");
+        assert_eq!(e, "the ATIF document isn't valid: missing properties 'trajectories'");
         // A long value is cut.
         let long = json!({"step_id": 1, "source": "user", "start_time": "x".repeat(500)});
         let e = error(with_steps(json!([long])));
         assert!(e.contains("xxx…' is not valid date-time") && e.len() < 300, "{e}");
 
-        let mut events = trace(json!([]));
+        let mut events = document(json!([]));
         events["meta"]["document_type"] = json!("events");
         assert!(error(events).contains(
-            "is an ATIF events document, but eac reads trajectories: consolidate it first"
+            "the ATIF document is an events document, but eac reads trajectories: consolidate it first"
         ));
-        let mut v3 = trace(json!([]));
+        let mut v3 = document(json!([]));
         v3["meta"]["schema_version"] = json!("ATIF-v3.0");
-        assert_eq!(error(v3), "the agent trace is ATIF-v3.0, but eac reads ATIF v2");
+        assert_eq!(error(v3), "the ATIF document is ATIF-v3.0, but eac reads ATIF v2");
         let v1 = json!({"schema_version": "ATIF-v1.8", "agent": {"name": "a", "version": "1"}, "steps": []});
         assert!(error(v1)
-            .starts_with("the agent trace is ATIF-v1.8, but eac reads ATIF v2: upgrade it"));
-        assert_eq!(error(Value::Null), "the runner returned no agent trace");
+            .starts_with("the ATIF document is ATIF-v1.8, but eac reads ATIF v2: upgrade it"));
+        assert_eq!(error(Value::Null), "the runner returned no ATIF document");
     }
 
     #[test]
@@ -553,7 +554,7 @@ mod tests {
             later["meta"]["schema_version"] = json!(version);
             AtifTrajectoriesDocument::parse(&later).unwrap_err().to_string()
         };
-        // ATIF v2.0's schemas still check a v2.0 trace.
+        // ATIF v2.0's schemas still check a v2.0 document.
         assert!(error("ATIF-v2.0").contains("not allowed"));
         for version in ["ATIF-v2.01", "ATIF-v2.", "ATIF-v2.x", "ATIF-v3.0"] {
             assert!(error(version).ends_with("but eac reads ATIF v2"), "{version}");

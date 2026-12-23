@@ -2,7 +2,7 @@
 
 # eac (evals-as-code)
 
-eac is a command line tool & SDKs to write evals for AI systems using agent traces, in [ATIF](https://github.com/harbor-framework/atif), as the primary input to judge. 
+eac is a command line tool & SDKs to write evals for AI systems using the agent's run, as [ATIF](https://github.com/harbor-framework/atif) trajectories, as the primary input to judge. 
 
 It handles fixtures, running and judging your AI system, all configurable through code.
 
@@ -62,8 +62,8 @@ class ChatRunner(OfflineRunner):
 class Greets(Judge):
     name = "greets_judge"
 
-    def judge(self, case: Case, agent_trace: AtifTrajectoriesDocument) -> Score | None:
-        # Judge using either the outputs from run_case or the agent trace of the entire run
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
+        # Judge using either the outputs from run_case or the ATIF trajectories of the entire run
         response = case.run_results.get("response", "")
         if "hello" in response:
             return Score(name=self.name, score=1.0)

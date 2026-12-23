@@ -2,7 +2,7 @@
 Sentry issue behind it and works out the root cause, with tools to search
 Sentry and read the shop's code.
 
-Every run's trace is saved to .traces/ (see traces.py).
+Every run's ATIF document is saved to .runs/ (see runs.py).
 
     uv run --env-file .env python agent.py "Checkout is failing since shop@1.4.0"
 """
@@ -33,7 +33,7 @@ from openrouter import OpenRouter
 from openrouter.utils import BackoffStrategy, RetryConfig
 
 from sentry_cli import ORG, PROJECT, cli
-from traces import save_run
+from runs import save_run
 
 DEFAULT_MODEL = "openai/gpt-6-luna"
 
@@ -54,8 +54,8 @@ of the function your fix changes, or null>", "root_cause": "<a sentence or two>"
 
 
 def triage(alert, *, model=DEFAULT_MODEL):
-    """Investigate `alert` and return the agent's answer and the run's trace,
-    saving both."""
+    """Investigate `alert` and return the agent's answer and the run's ATIF
+    document, saving both."""
     conversation_id = str(uuid.uuid4())
     log(conversation_id, f"{model}: {alert}")
 
@@ -63,7 +63,7 @@ def triage(alert, *, model=DEFAULT_MODEL):
         {"role": "system", "content": SYSTEM_PROMPT},
         {"role": "user", "content": alert},
     ]
-    # The run's trace, in ATIF: the alert, then a step for each model call
+    # The run's ATIF trajectory: the alert, then a step for each model call
     # with the tools it called and what they returned.
     started_at = now()
     steps = [Step(step_id=1, source="user", start_time=started_at, content=[ContentPart(type="text", text=alert)])]
@@ -151,7 +151,7 @@ def triage(alert, *, model=DEFAULT_MODEL):
         start_time=started_at,
         end_time=now(),
     )
-    trace = AtifTrajectoriesDocument(
+    atif = AtifTrajectoriesDocument(
         meta=DocumentMeta(document_type="trajectories"),
         trajectories=[
             TrajectoryWithSteps(session_id=conversation_id, trajectory_id=conversation_id, trajectory=trajectory, steps=steps),
@@ -163,10 +163,10 @@ def triage(alert, *, model=DEFAULT_MODEL):
             "started_at": started_at,
             "alert": alert,
             "answer": answer,
-            "trace": trace.model_dump(mode="json", exclude_none=True),
+            "atif": atif.model_dump(mode="json", exclude_none=True),
         }
     )
-    return answer, trace
+    return answer, atif
 
 
 def now():

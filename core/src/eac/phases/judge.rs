@@ -9,7 +9,9 @@ use crate::eac::{
     aggregate, case_result, run_result, status_for, CaseResult, Dataset, Engine, Manifest, Output,
     Run, RunResult, Scored, Seeds, Status, Summary,
 };
-use crate::schema::{AgentTrace, Case, CaseJudgeParams, CaseJudgeResult, Metrics, Score};
+use crate::schema::{
+    AtifTrajectoriesDocument, Case, CaseJudgeParams, CaseJudgeResult, Metrics, Score,
+};
 use crate::worker::{each, Interrupted, Worker};
 
 impl Engine {
@@ -90,7 +92,7 @@ impl Judging<'_> {
             .trace
             .as_ref()
             .context("no agent trace recorded: run 'eac offline execute' again")?;
-        let metrics = AgentTrace::parse(trace)?.metrics();
+        let metrics = AtifTrajectoriesDocument::parse(trace)?.metrics();
         let case = Case {
             run_results: out.run_results.clone(),
             conversation_id: out.conversation_id.clone(),

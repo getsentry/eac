@@ -139,7 +139,7 @@ eac keeps cached seeds (`cache: true`) in `<artifacts>/seed-cache.json` and only
 
 Params: `{"dataset", "case", "seed_results": {name: seed_results}, "args"}`.
 
-Runs the system under test on one case and returns `{"run_results": {...}, "trace": AgentTrace}`. The case's `conversation_id` is the trace's first `session_id`.
+Runs the system under test on one case and returns `{"run_results": {...}, "trace": AtifTrajectoriesDocument}`. The case's `conversation_id` is the trace's first `session_id`.
 
 **Agent traces.** Every case has the agent's trace, which `case.run` and `online.execute` return with its run results. It's an [ATIF v2.0](https://github.com/harbor-framework/atif/blob/main/spec/v2.0/SPEC.md) trajectories document, in the in-memory shape of the spec's [Appendix B](https://github.com/harbor-framework/atif/blob/main/spec/v2.0/SPEC.md#appendix-b-canonical-in-memory-sdk-model), which ATIF's SDKs load `.atif.jsonl` files into:
 

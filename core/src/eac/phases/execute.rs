@@ -9,7 +9,7 @@ use super::seed::seed_results_for;
 use crate::eac::{Dataset, Engine, Manifest, Output, Run, Seeds};
 use crate::report::first_line;
 use crate::schema::{
-    AgentTrace, Case, CaseRunParams, CaseRunResult, Object, OnlineExecuteParams,
+    AtifTrajectoriesDocument, Case, CaseRunParams, CaseRunResult, Object, OnlineExecuteParams,
     OnlineExecuteResult, Window,
 };
 use crate::worker::{each, Interrupted, Worker};
@@ -97,7 +97,7 @@ fn run_case(
 /// Keeps the agent's trace if it's valid, and its conversation ID if the case
 /// has none. Otherwise the case errors, and keeps its run results to look at.
 fn record_trace(out: &mut Output, trace: Value) {
-    match AgentTrace::parse(&trace) {
+    match AtifTrajectoriesDocument::parse(&trace) {
         Ok(t) => {
             if out.conversation_id.is_none() {
                 out.conversation_id = t.conversation_id().map(str::to_string);

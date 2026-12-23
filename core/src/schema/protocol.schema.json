@@ -1,6 +1,36 @@
 {
   "$defs": {
-    "AgentTrace": {
+    "ArgsValidateParams": {
+      "properties": {
+        "args": {
+          "type": "object"
+        },
+        "dataset": {
+          "$ref": "#/$defs/DatasetRef"
+        },
+        "judge_args": {
+          "description": "--judge-args, by judge name.",
+          "type": "object"
+        },
+        "judges": {
+          "description": "Online: the judges picked with --judge. Offline: judges that replace every case's. Empty keeps each case's judges.",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/Mode"
+        }
+      },
+      "required": [
+        "dataset",
+        "mode",
+        "args"
+      ],
+      "type": "object"
+    },
+    "AtifTrajectoriesDocument": {
       "description": "An agent's run, as an ATIF v2.0 trajectories document. ATIF's schemas define its parts.",
       "properties": {
         "extensions": {
@@ -57,36 +87,6 @@
       "required": [
         "meta",
         "trajectories"
-      ],
-      "type": "object"
-    },
-    "ArgsValidateParams": {
-      "properties": {
-        "args": {
-          "type": "object"
-        },
-        "dataset": {
-          "$ref": "#/$defs/DatasetRef"
-        },
-        "judge_args": {
-          "description": "--judge-args, by judge name.",
-          "type": "object"
-        },
-        "judges": {
-          "description": "Online: the judges picked with --judge. Offline: judges that replace every case's. Empty keeps each case's judges.",
-          "items": {
-            "type": "string"
-          },
-          "type": "array"
-        },
-        "mode": {
-          "$ref": "#/$defs/Mode"
-        }
-      },
-      "required": [
-        "dataset",
-        "mode",
-        "args"
       ],
       "type": "object"
     },
@@ -177,7 +177,7 @@
           "type": "object"
         },
         "trace": {
-          "$ref": "#/$defs/AgentTrace"
+          "$ref": "#/$defs/AtifTrajectoriesDocument"
         }
       },
       "required": [
@@ -234,7 +234,7 @@
           ]
         },
         "trace": {
-          "$ref": "#/$defs/AgentTrace",
+          "$ref": "#/$defs/AtifTrajectoriesDocument",
           "description": "The agent's run. Judges read it, and the case's LLM usage comes from it."
         }
       },
@@ -299,7 +299,7 @@
           "type": "array"
         },
         "trace": {
-          "$ref": "#/$defs/AgentTrace"
+          "$ref": "#/$defs/AtifTrajectoriesDocument"
         }
       },
       "required": [

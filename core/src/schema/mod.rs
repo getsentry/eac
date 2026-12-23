@@ -6,7 +6,7 @@ mod settings;
 mod types;
 mod worker_methods;
 
-pub use atif::AgentTrace;
+pub use atif::AtifTrajectoriesDocument;
 pub use document::document;
 pub use fields::{is_empty, nullable};
 pub use framing::*;

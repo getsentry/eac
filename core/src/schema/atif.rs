@@ -1,6 +1,6 @@
-//! The agent trace: an agent's run as an ATIF v2.0 trajectories document
-//! (https://github.com/harbor-framework/atif/blob/main/spec/v2.0/SPEC.md), in
-//! the in-memory shape of the spec's Appendix B, which ATIF's SDKs load
+//! An ATIF v2.0 trajectories document
+//! (https://github.com/harbor-framework/atif/blob/main/spec/v2.0/SPEC.md), the
+//! agent trace of an agent's run, in the in-memory shape of the spec's Appendix B, which ATIF's SDKs load
 //! `.atif.jsonl` files into.
 //!
 //! ATIF's own JSON Schemas, copied into `atif/`, define every part of it, and
@@ -28,8 +28,8 @@ const ATIF_VERSION: &str = "ATIF-v2.0";
 /// other point. Nothing is served there, so eac loads its copies under it.
 const ATIF_ID: &str = "https://atif.dev/schema/v2.0/";
 
-/// What the trace's own schema is called while it's compiled. Nothing is there.
-const TRACE_SCHEMA: &str = "https://eac.invalid/agent-trace.schema.json";
+/// What the document's own schema is called while it's compiled. Nothing is there.
+const DOCUMENT_SCHEMA: &str = "https://eac.invalid/atif-trajectories-document.schema.json";
 
 const ATIF_SCHEMAS: [(&str, &str); 3] = [
     ("atif-record.schema.json", include_str!("atif/atif-record.schema.json")),
@@ -37,9 +37,9 @@ const ATIF_SCHEMAS: [(&str, &str); 3] = [
     ("canonical-actions.schema.json", include_str!("atif/canonical-actions.schema.json")),
 ];
 
-/// A trace's schema: the in-memory document's own few fields, with ATIF's
+/// The document's schema: its own few fields, with ATIF's
 /// records for everything else. `atif` is where ATIF's schemas are.
-fn trace_schema(atif: &str) -> Value {
+fn document_schema(atif: &str) -> Value {
     let record = |def: &str| json!({"$ref": format!("{atif}atif-record.schema.json#/$defs/{def}")});
     json!({
         "description": "An agent's run, as an ATIF v2.0 trajectories document. ATIF's schemas define its parts.",
@@ -69,7 +69,7 @@ fn trace_schema(atif: &str) -> Value {
     })
 }
 
-/// The trace's schema, compiled with ATIF's.
+/// The document's schema, compiled with ATIF's.
 static SCHEMAS: LazyLock<(Schemas, SchemaIndex)> = LazyLock::new(|| {
     let mut compiler = Compiler::new();
     compiler.enable_format_assertions();
@@ -77,28 +77,32 @@ static SCHEMAS: LazyLock<(Schemas, SchemaIndex)> = LazyLock::new(|| {
         let schema = serde_json::from_str(text).expect("ATIF's schemas are JSON");
         compiler.add_resource(&format!("{ATIF_ID}{file}"), schema).expect("ATIF's schemas load");
     }
-    compiler.add_resource(TRACE_SCHEMA, trace_schema(ATIF_ID)).expect("the trace's schema loads");
+    compiler
+        .add_resource(DOCUMENT_SCHEMA, document_schema(ATIF_ID))
+        .expect("the document's schema loads");
     let mut schemas = Schemas::new();
-    let trace = compiler.compile(TRACE_SCHEMA, &mut schemas).expect("the trace's schema compiles");
+    let trace =
+        compiler.compile(DOCUMENT_SCHEMA, &mut schemas).expect("the document's schema compiles");
     (schemas, trace)
 });
 
-/// The parts of a trace eac reads. ATIF's schemas check the rest of a v2.0 trace.
+/// The parts of the document eac reads. ATIF's schemas check the rest of a
+/// v2.0 one.
 #[derive(Debug, Deserialize)]
-pub struct AgentTrace {
+pub struct AtifTrajectoriesDocument {
     #[serde(default)]
     sessions: Vec<SessionRecord>,
     trajectories: Vec<TrajectoryWithSteps>,
 }
 
-impl JsonSchema for AgentTrace {
+impl JsonSchema for AtifTrajectoriesDocument {
     fn schema_name() -> Cow<'static, str> {
-        "AgentTrace".into()
+        "AtifTrajectoriesDocument".into()
     }
 
     fn json_schema(_: &mut SchemaGenerator) -> Schema {
         // Next to protocol.schema.json, like ATIF's schemas.
-        Schema::try_from(trace_schema("atif/")).expect("the trace's schema is an object")
+        Schema::try_from(document_schema("atif/")).expect("the document's schema is an object")
     }
 }
 
@@ -154,9 +158,9 @@ struct StepMetrics {
     duration_ms: Option<f64>,
 }
 
-impl AgentTrace {
+impl AtifTrajectoriesDocument {
     /// Reads a trace, saying where it isn't one.
-    pub fn parse(trace: &Value) -> Result<AgentTrace> {
+    pub fn parse(trace: &Value) -> Result<AtifTrajectoriesDocument> {
         if trace.is_null() {
             bail!("the runner returned no agent trace");
         }
@@ -185,7 +189,7 @@ impl AgentTrace {
                 bail!("the agent trace isn't valid: {}", describe(&e));
             }
         }
-        let t = AgentTrace::deserialize(trace)
+        let t = AtifTrajectoriesDocument::deserialize(trace)
             .map_err(|e| anyhow!("the agent trace isn't valid: {e}"))?;
         t.check_usage().map_err(|e| anyhow!("the agent trace isn't valid: {e:#}"))?;
         Ok(t)
@@ -404,7 +408,7 @@ mod tests {
         // The document's own fields aren't ATIF's, so others are kept.
         trace["custom"] = json!("kept");
 
-        let t = AgentTrace::parse(&trace).unwrap();
+        let t = AtifTrajectoriesDocument::parse(&trace).unwrap();
         assert_eq!(t.conversation_id(), Some("conv-1"));
         let m = t.metrics();
         assert_eq!((m.input_tokens, m.output_tokens, m.total_tokens), (155.0, 27.0, 182.0));
@@ -420,7 +424,9 @@ mod tests {
 
     #[test]
     fn llm_calls_are_counted_as_atif_counts_them() {
-        let calls = |step: Value| AgentTrace::parse(&with_steps(json!([step]))).unwrap().metrics();
+        let calls = |step: Value| {
+            AtifTrajectoriesDocument::parse(&with_steps(json!([step]))).unwrap().metrics()
+        };
         // An agent step that only called tools, like a harness's dispatch.
         let dispatch = json!({"step_id": 1, "source": "agent", "content": [{"type": "action", "action_id": "c1"}], "actions": [{"action_id": "c1", "name": "f"}]});
         assert_eq!(calls(dispatch).llm_calls, 0);
@@ -439,7 +445,7 @@ mod tests {
         // spec/v2.0/examples/session.atif.jsonl, as the atif package loads it:
         // a run with a cancelled retry.
         let trace = serde_json::from_str(include_str!("../../tests/fixtures/atif-session.json"));
-        let t = AgentTrace::parse(&trace.unwrap()).unwrap();
+        let t = AtifTrajectoriesDocument::parse(&trace.unwrap()).unwrap();
         assert_eq!(t.conversation_id(), Some("sess-1"));
         // The session's final_metrics count the retry too.
         let m = t.metrics();
@@ -450,7 +456,7 @@ mod tests {
 
     #[test]
     fn a_trace_that_isnt_valid_says_where() {
-        let error = |trace: Value| AgentTrace::parse(&trace).unwrap_err().to_string();
+        let error = |trace: Value| AtifTrajectoriesDocument::parse(&trace).unwrap_err().to_string();
         for (step, says) in [
             (
                 json!({"step_id": 1, "source": "agent", "start_time": "yesterday"}),
@@ -531,11 +537,11 @@ mod tests {
         });
         let mut later = with_steps(json!([step]));
         later["meta"]["schema_version"] = json!("ATIF-v2.12");
-        let m = AgentTrace::parse(&later).unwrap().metrics();
+        let m = AtifTrajectoriesDocument::parse(&later).unwrap().metrics();
         assert_eq!((m.input_tokens, m.llm_calls), (10.0, 1));
         // What eac reads is still checked.
         later["trajectories"][0]["steps"][0]["metrics"]["cache_read_tokens"] = json!(50);
-        let e = AgentTrace::parse(&later).unwrap_err().to_string();
+        let e = AtifTrajectoriesDocument::parse(&later).unwrap_err().to_string();
         assert!(
             e.ends_with(
                 "input_tokens (10) must include cache_read_tokens and cache_write_tokens (50)"
@@ -545,7 +551,7 @@ mod tests {
         later["trajectories"][0]["steps"][0]["metrics"]["cache_read_tokens"] = json!(0);
         let mut error = |version: &str| {
             later["meta"]["schema_version"] = json!(version);
-            AgentTrace::parse(&later).unwrap_err().to_string()
+            AtifTrajectoriesDocument::parse(&later).unwrap_err().to_string()
         };
         // ATIF v2.0's schemas still check a v2.0 trace.
         assert!(error("ATIF-v2.0").contains("not allowed"));
@@ -556,7 +562,8 @@ mod tests {
 
     #[test]
     fn the_protocols_schema_refers_to_atifs() {
-        let schema = AgentTrace::json_schema(&mut SchemaGenerator::default()).to_value();
+        let schema =
+            AtifTrajectoriesDocument::json_schema(&mut SchemaGenerator::default()).to_value();
         let step = &schema["properties"]["trajectories"]["items"]["properties"]["steps"]["items"];
         assert_eq!(step["$ref"], "atif/atif-record.schema.json#/$defs/Step");
     }

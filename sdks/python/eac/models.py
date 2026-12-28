@@ -4,11 +4,12 @@ import glob
 import hashlib
 import inspect
 import json
+import math
 import os
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from eac.judge import Judge
@@ -38,9 +39,23 @@ class Score:
     metadata: dict[str, Any] = field(default_factory=dict)
     #: What an LLM judge spent producing this score.
     llm_judge_metrics: LLMMetrics | None = None
+    #: "metric" for a count per item instead of a score. See `Score.metric()`.
+    type: Literal["standard", "metric"] = "standard"
+    #: A metric's count for each item, in order.
+    items: Mapping[str, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:
-        if self.score is not None and not (0.0 <= self.score <= 1.0):
+        if self.type == "metric":
+            if self.score is not None:
+                raise ValueError("a metric has items instead of a score")
+            if not self.items:
+                raise ValueError("a metric needs at least one item")
+            for item, count in self.items.items():
+                if not isinstance(count, (int, float)) or not 0 <= count < math.inf:
+                    raise ValueError(f"metric item {item!r} needs a count of 0 or more, got {count!r}")
+        elif self.items:
+            raise ValueError("only a metric has items")
+        elif self.score is not None and not (0.0 <= self.score <= 1.0):
             raise ValueError(f"score must be between 0 and 1, got {self.score}")
 
     @classmethod
@@ -72,6 +87,27 @@ class Score:
         return cls(
             name=name,
             score=0.0,
+            explanation=explanation,
+            metadata=metadata or {},
+            llm_judge_metrics=llm_judge_metrics,
+        )
+
+    @classmethod
+    def metric(
+        cls,
+        name: str,
+        items: Mapping[str, float],
+        explanation: str | None = None,
+        *,
+        metadata: dict[str, Any] | None = None,
+        llm_judge_metrics: LLMMetrics | None = None,
+    ) -> Score:
+        """A count per item, like each tool the agent called, which never
+        counts toward pass or fail. True and False count as 1 and 0."""
+        return cls(
+            name=name,
+            type="metric",
+            items=items,
             explanation=explanation,
             metadata=metadata or {},
             llm_judge_metrics=llm_judge_metrics,

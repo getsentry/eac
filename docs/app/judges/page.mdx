@@ -2,7 +2,7 @@ export const metadata = {title: 'Judges'};
 
 # Judges
 
-A judge looks at one case's output and gives it a score between 0 and 1. Judges are your own code: subclass `Judge`, read `case.run_results`, and return a `Score`.
+A judge looks at one case's output and gives it a score between 0 and 1, or counts what it did as a [metric](#metrics). Judges are your own code: subclass `Judge`, read `case.run_results`, and return a `Score`.
 
 <LanguageCode>
 
@@ -105,6 +105,39 @@ def conversation(atif):
 </LanguageCode>
 
 `metadata` is saved with the score, so you can see which question failed. `llm_judge_metrics` records what judging cost, kept apart from what the agent cost.
+
+## Metrics
+
+Some results aren't better or worse, like which tools the agent called. Return `Score.metric()` with a count for each item instead of fitting them into 0 to 1. A metric is saved and shown with the case's scores, but it never passes or fails the case.
+
+<LanguageCode>
+
+<CodeFile filename="evals/triage/judges/tools_judge.py" source="examples/sentry-assistant-python/evals/triage/judges/tools_judge.py">
+
+```python
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
+        called = [
+            action.name
+            for trajectory in atif.trajectories
+            for step in trajectory.steps
+            for action in step.actions
+        ]
+        # Every tool, even ones it didn't call, so each case lists the same items.
+        return Score.metric(self.name, {tool: called.count(tool) for tool in FUNCTIONS})
+```
+
+</CodeFile>
+
+</LanguageCode>
+
+Counts are 0 or more, usually 0 or 1, and `True` and `False` count as 1 and 0. When the items are a fixed set, like an answer's possible outcomes, list them all, with 0 for the ones that didn't happen:
+
+```python
+OUTCOMES = ["fixed", "hid the error", "not fixed"]
+return Score.metric(self.name, {o: o == outcome for o in OUTCOMES})
+```
+
+The results table shows what each case counted. [Online runs](/online-evals) report each item's average over the cases that list it, or the share of cases it happened in when every count is 0 or 1.
 
 ## Settings per run
 

@@ -29,7 +29,7 @@ eac offers to log in to Sentry and OpenRouter the first time. The first run take
 The agent saves each run, with its ATIF document, to `.runs/`, standing in for production runs.
 
 ```sh
-eac online run triage --judge triage_llm_judge
+eac online run triage --judge triage_llm_judge --judge tools
 ```
 
 ## How it works
@@ -40,7 +40,7 @@ eac online run triage --judge triage_llm_judge
 - [`cases.py`](evals/triage/cases.py) has four alerts and what the agent should find for each
 - [`seed.py`](evals/triage/seed.py) releases the shop and sends it requests that fail, so three checkout bugs and an unrelated error show up in Sentry
 - [`runners/`](evals/triage/runners/) runs the agent offline, and collects saved conversations online
-- [`judges/`](evals/triage/judges/) checks the answer against the case and the seed, and has a model check the root cause and fix
+- [`judges/`](evals/triage/judges/) checks the answer against the case and the seed, has a model check the root cause and fix, and counts the agent's tool calls
 - [`credentials/`](evals/triage/credentials/) logs in to Sentry and OpenRouter
 
 ## CI

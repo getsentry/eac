@@ -20,6 +20,8 @@ online:
   judges:
     - name: triage_llm_judge
       path: ./judges/triage_llm_judge.py:TriageLLMJudge
+    - name: tools
+      path: ./judges/tools_judge.py:ToolsJudge
 ```
 
 </CodeFile>
@@ -57,16 +59,16 @@ class OnlineTriageRunner(OnlineRunner):
 
 </LanguageCode>
 
-Each collected run comes with its [ATIF document](/cases-and-runners#atif-documents). The judge is the same one the offline cases use. It reads the ATIF document rather than an expected output, so it works on production runs too. See [Judges](/judges#reading-atif-documents).
+Each collected run comes with its [ATIF document](/cases-and-runners#atif-documents). The judges are the same ones the offline cases use. They read the ATIF document rather than an expected output, so they work on production runs too. See [Judges](/judges#reading-atif-documents).
 
 ## Run it
 
 ```sh
-eac online run triage --judge triage_llm_judge --since 24h
+eac online run triage --judge triage_llm_judge --judge tools --since 24h
 ```
 
 <Callout type="note">
-  Production runs don't have an expected output, so judges that compare against one should return `None`. Online runs report average scores and never fail.
+  Production runs don't have an expected output, so judges that compare against one should return `None`. Online runs report each judge's average score and each [metric](/judges#metrics) item's average, and never fail.
 </Callout>
 
 `--args` reach the runner as `self.args`, like offline. To use a judge in several datasets, point each `dataset.yml` at the same code.

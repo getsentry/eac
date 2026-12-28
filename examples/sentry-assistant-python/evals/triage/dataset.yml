@@ -17,3 +17,5 @@ online:
   judges:
     - name: triage_llm_judge
       path: ./judges/triage_llm_judge.py:TriageLLMJudge
+    - name: tools
+      path: ./judges/tools_judge.py:ToolsJudge

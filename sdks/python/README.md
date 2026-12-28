@@ -265,6 +265,10 @@ class CalledTool(Judge):
 - `atif` is the case's [ATIF document](#atif-documents), from the runner.
 - Return `None` when the judge doesn't apply to the case.
 - A score of `None` is recorded but doesn't count toward pass or fail.
+- For results that aren't better or worse, return a metric: a count per
+  item, like `Score.metric(self.name, {"search_issues": 3, "read_file": 0})`.
+  Counts are 0 or more, and `True` and `False` count as 1 and 0. A metric
+  never counts toward pass or fail.
 
 A case passes when every score is 1 and fails when any is lower. It's skipped
 when it has no scores, which counts as neither, and errors when the runner or a

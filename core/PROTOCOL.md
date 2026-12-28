@@ -87,9 +87,15 @@ These types show up in the params and results of many methods:
  "judges": [{"name": "polite", "path": "evals.chat.judges:Polite"}]}   // online: named judges
 
 // Score: 0..1; null is a diagnostic that doesn't gate pass/fail
-{"name": "regex", "score": 1.0, "explanation": null, "metadata": {},
+{"name": "regex", "type": "standard",        // type: optional, defaults to standard
+ "score": 1.0, "explanation": null, "metadata": {},
  "llm_judge_metrics": Metrics,               // optional: what an LLM judge spent on this score
  "error": "TimeoutError: ..."}               // optional: why the judge raised instead of scoring, which errors the case
+
+// A metric Score counts per item instead, and never gates pass/fail. score is null,
+// and items has at least one item, with unique names and counts of 0 or more, in order.
+{"name": "tools", "type": "metric", "score": null,
+ "items": [{"name": "search_issues", "count": 3}, {"name": "read_file", "count": 0}]}
 
 // Metrics: every field optional, default 0
 {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0, "cache_read_tokens": 0,

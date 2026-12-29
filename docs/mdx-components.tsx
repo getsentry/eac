@@ -3,6 +3,7 @@ import type {MDXComponents} from 'mdx/types';
 import {
   Anchor,
   Callout,
+  Code,
   CodeFile,
   ForLanguage,
   H1,
@@ -28,6 +29,7 @@ const components: MDXComponents = {
   ol: OrderedList,
   // Available in every .mdx page without an import.
   Callout,
+  Code,
   CodeFile,
   ForLanguage,
   LanguageCode,

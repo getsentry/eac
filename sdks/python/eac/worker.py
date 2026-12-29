@@ -331,6 +331,9 @@ def _score(judge: Judge, case: Case, atif: AtifTrajectoriesDocument) -> wire.Sco
             return None
         if not isinstance(score, Score):
             raise WorkerError(f"returned {type(score).__name__}, not a Score or None")
+        threshold = judge.threshold
+        if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not 0 < threshold <= 1:
+            raise WorkerError(f"threshold must be above 0 and up to 1, got {threshold!r}")
     except Exception as exc:
         name = getattr(judge, "name", type(judge).__name__)
         return {"name": name, "error": f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"}
@@ -341,6 +344,8 @@ def _score(judge: Judge, case: Case, atif: AtifTrajectoriesDocument) -> wire.Sco
         "explanation": score.explanation,
         "metadata": score.metadata,
     }
+    if score.type == "standard":
+        result["threshold"] = float(threshold)
     if score.items:
         result["items"] = [{"name": item, "count": float(count)} for item, count in score.items.items()]
     if score.llm_judge_metrics is not None:

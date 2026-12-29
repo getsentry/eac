@@ -76,7 +76,7 @@ ${B}RESULTS${X}
   |   └ greets_judge | 0              |          |
   +------------------+----------------+----------+
 
-  ${B}Below 1${X}
+  ${B}Below threshold${X}
     ${D}chat/goodbye › greets_judge: no greeting in 'Goodbye! Take care.'${X}
 
   ${B}2 cases${X}  ${G}1 passed${X}  ${R}1 failed${X}  ${Y}0 errored${X}`,
@@ -120,7 +120,7 @@ ${B}RESULTS${X}
   | greets_judge | 0.667      | 3     |
   +--------------+------------+-------+
 
-  ${B}3 cases${X}  ${D}1 below 1 or errored${X}`,
+  ${B}3 cases${X}  ${D}1 below threshold or errored${X}`,
   },
 };
 

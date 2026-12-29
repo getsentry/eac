@@ -659,7 +659,7 @@
       "type": "object"
     },
     "Score": {
-      "description": "A judge's score from 0 to 1, or a metric's count per item. Neither a null score nor a metric counts toward pass or fail.",
+      "description": "A judge's score from 0 to 1, or a metric's count per item. A score passes at its threshold or above. Neither a null score nor a metric counts toward pass or fail.",
       "properties": {
         "error": {
           "type": [
@@ -702,6 +702,13 @@
         },
         "score": {
           "description": "Null for metrics.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "threshold": {
+          "description": "The lowest score that passes, from the judge. Absent counts as 1.",
           "type": [
             "number",
             "null"

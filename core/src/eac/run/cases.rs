@@ -7,7 +7,8 @@ use serde_json::Value;
 
 use crate::schema::{is_empty, nullable, Object, Score};
 
-/// `passed` when every score is 1, `failed` when any is lower, `error` when
+/// `passed` when every score reaches its threshold, 1 unless the judge sets
+/// one, `failed` when any is lower, `error` when
 /// the runner or a judge failed, and `skipped` when there are no scores. Null
 /// scores and metrics don't count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
@@ -66,15 +67,16 @@ pub struct Scored {
 }
 
 /// An error, the runner's or a judge's, always wins. A case with no non-null
-/// score is skipped, otherwise every non-null score must be 1.0 to pass.
+/// score is skipped, otherwise every non-null score must reach its threshold
+/// to pass.
 pub fn status_for(judge_results: &[Score], exec_err: &str) -> Status {
     let errored = judge_results.iter().any(|s| s.error.is_some());
-    let scores: Vec<f64> = judge_results.iter().filter_map(|s| s.score).collect();
+    let passed: Vec<bool> = judge_results.iter().filter_map(Score::passed).collect();
     if !exec_err.is_empty() || errored {
         Status::Error
-    } else if scores.is_empty() {
+    } else if passed.is_empty() {
         Status::Skipped
-    } else if scores.iter().all(|&s| s == 1.0) {
+    } else if passed.iter().all(|&p| p) {
         Status::Passed
     } else {
         Status::Failed
@@ -108,5 +110,15 @@ mod tests {
         assert_eq!(status_for(&[score(Some(1.0)), raised], ""), Status::Error);
         assert_eq!(status_for(&[score(Some(1.0)), metric(0.0)], ""), Status::Passed);
         assert_eq!(status_for(&[metric(3.0)], ""), Status::Skipped);
+    }
+
+    #[test]
+    fn status_with_threshold() {
+        let at =
+            |value: f64, threshold: f64| Score { threshold: Some(threshold), ..score(Some(value)) };
+        assert_eq!(status_for(&[at(0.75, 0.75)], ""), Status::Passed);
+        assert_eq!(status_for(&[at(0.9, 0.75), score(Some(1.0))], ""), Status::Passed);
+        assert_eq!(status_for(&[at(0.5, 0.75)], ""), Status::Failed);
+        assert_eq!(status_for(&[at(0.9, 0.75), score(Some(0.9))], ""), Status::Failed);
     }
 }

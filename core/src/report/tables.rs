@@ -4,7 +4,7 @@ use crate::eac::{MetricStat, Status, Summary};
 use crate::schema::{Score, ScoreType};
 
 /// Prints the results table, then any errors and the explanations for
-/// scores below 1.
+/// scores below their threshold.
 pub fn print_summary(s: &Summary) {
     eprintln!("{}", summary(s).join("\n"));
 }
@@ -41,7 +41,7 @@ fn offline(s: &Summary, out: &mut Vec<String>) {
                 errors.push(format!("{name} › {}: {}", sc.name, first_line(error)));
             }
             let explanation = sc.explanation.as_deref().unwrap_or_default();
-            if sc.score.is_some_and(|v| v < 1.0) && !explanation.is_empty() {
+            if sc.passed() == Some(false) && !explanation.is_empty() {
                 misses.push(format!("{name} › {}: {}", sc.name, first_line(explanation)));
             }
         }
@@ -51,7 +51,7 @@ fn offline(s: &Summary, out: &mut Vec<String>) {
     }
     out.push(table(&["Case", "Status / score", "Duration"], &rows));
     list("Errors", RED, &errors, out);
-    list("Below 1", DIM, &misses, out);
+    list("Below threshold", DIM, &misses, out);
 
     let mut totals = vec![
         paint(BOLD, &format!("{} {}", s.total, plural(s.total, "case", "cases"))),
@@ -71,9 +71,7 @@ fn offline(s: &Summary, out: &mut Vec<String>) {
 fn score_rows(sc: &Score, rows: &mut Vec<Vec<String>>) {
     let name = format!("  └ {}", sc.name);
     let value = match sc.kind {
-        ScoreType::Standard if sc.score.is_some_and(|v| v < 1.0) => {
-            paint(RED, &format_score(sc.score))
-        }
+        ScoreType::Standard if sc.passed() == Some(false) => paint(RED, &format_score(sc.score)),
         ScoreType::Metric if !sc.items.is_empty() => String::new(),
         _ => format_score(sc.score),
     };
@@ -109,7 +107,8 @@ fn online(s: &Summary, out: &mut Vec<String>) {
     }
 
     let cases = paint(BOLD, &format!("{} {}", s.total, plural(s.total, "case", "cases")));
-    let below = paint(DIM, &format!("{} below 1 or errored; see results/", s.failed + s.errors));
+    let below =
+        paint(DIM, &format!("{} below threshold or errored; see results/", s.failed + s.errors));
     out.push(format!("\n  {cases}  {below}"));
     out.push(dim_line(&format!("judged in {}", format_duration(s.duration_seconds))));
 }
@@ -260,11 +259,18 @@ mod tests {
             ("save-query", 0.0),
             ("sampled-data", 1.0),
         ];
+        // Reaches its threshold, so it isn't listed below the table.
+        let rubric = Score {
+            threshold: Some(0.75),
+            explanation: Some("missed the sampling caveat".into()),
+            ..score("rubric", 0.75)
+        };
         let passed = case(
             "explain_trace_explorer",
             Status::Passed,
             vec![
                 score("no_sentry_tools", 1.0),
+                rubric,
                 metric("read_linked_page", &[("read", 1.0)]),
                 metric("facts", &facts),
                 metric("tools", &[("search_docs", 3.0), ("fetch_page", 0.0)]),

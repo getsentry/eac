@@ -16,6 +16,9 @@ class Judge(ABC):
     #: What its scores are called, and what --judge-args are keyed by.
     name: ClassVar[str]
 
+    #: The lowest score that passes, above 0 and up to 1.
+    threshold: float = 1.0
+
     #: The --judge-args given under this judge's name, as given. eac sets them
     #: on a copy of the judge, one per distinct args, before judging. Checking
     #: them is up to you.

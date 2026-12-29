@@ -414,6 +414,9 @@ def _build(reference: str, base: type) -> Any:
     referenced instance."""
     target = import_ref(reference)
     if isinstance(target, type) and issubclass(target, base):
+        if abstract := sorted(getattr(target, "__abstractmethods__", ())):
+            missing = ", ".join(f"{name}()" for name in abstract)
+            raise WorkerError(f"{reference} doesn't implement {missing}")
         try:
             return target()
         except TypeError as exc:

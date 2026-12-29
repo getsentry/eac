@@ -98,7 +98,7 @@ pub struct Score {
     /// Null for metrics.
     #[serde(default)]
     pub score: Option<f64>,
-    /// A metric's counts, in order.
+    /// A metric's counts, in display order.
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<MetricItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]

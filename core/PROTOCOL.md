@@ -93,7 +93,7 @@ These types show up in the params and results of many methods:
  "error": "TimeoutError: ..."}               // optional: why the judge raised instead of scoring, which errors the case
 
 // A metric Score counts per item instead, and never gates pass/fail. score is null,
-// and items has at least one item, with unique names and counts of 0 or more, in order.
+// and items has at least one item, with unique names and counts of 0 or more, in display order.
 {"name": "tools", "type": "metric", "score": null,
  "items": [{"name": "search_issues", "count": 3}, {"name": "read_file", "count": 0}]}
 

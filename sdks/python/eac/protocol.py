@@ -323,7 +323,7 @@ class Score(TypedDict):
     explanation: NotRequired[str | None]
     items: NotRequired[list[MetricItem]]
     """
-    A metric's counts, in order.
+    A metric's counts, in display order.
     """
     llm_judge_metrics: NotRequired[Metrics | None]
     """

@@ -675,7 +675,7 @@
           ]
         },
         "items": {
-          "description": "A metric's counts, in order.",
+          "description": "A metric's counts, in display order.",
           "items": {
             "$ref": "#/$defs/MetricItem"
           },

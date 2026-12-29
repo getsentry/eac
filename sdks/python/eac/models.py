@@ -41,7 +41,7 @@ class Score:
     llm_judge_metrics: LLMMetrics | None = None
     #: "metric" for a count per item instead of a score. See `Score.metric()`.
     type: Literal["standard", "metric"] = "standard"
-    #: A metric's count for each item, in order.
+    #: A metric's count for each item, in display order.
     items: Mapping[str, float] = field(default_factory=dict)
 
     def __post_init__(self) -> None:

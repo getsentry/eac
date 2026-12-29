@@ -1,4 +1,16 @@
 # Changelog
+## 0.2.1
+
+### Internal Changes 🔧
+
+- Pin setup-uv to uv 0.14.0 by @joshuarli with @sentry-junior in [#39](https://github.com/getsentry/eac/pull/39)
+
+### Other
+
+- Prep for 0.2.1 release by @rbro112 in [#42](https://github.com/getsentry/eac/pull/42)
+- Add non_applicable python score helper by @rbro112 in [#41](https://github.com/getsentry/eac/pull/41)
+- Add error for when a required abstract method isn't implemented by @rbro112 in [#38](https://github.com/getsentry/eac/pull/38)
+
 ## 0.2.0
 
 - Prep for release 0.2.0 by @rbro112 in [#37](https://github.com/getsentry/eac/pull/37)

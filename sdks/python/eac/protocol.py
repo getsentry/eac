@@ -313,7 +313,7 @@ class Response(TypedDict):
 
 class Score(TypedDict):
     """
-    A judge's score from 0 to 1, or a metric's count per item. Neither a null score nor a metric counts toward pass or fail.
+    A judge's score from 0 to 1, or a metric's count per item. A score passes at its threshold or above. Neither a null score nor a metric counts toward pass or fail.
     """
 
     error: NotRequired[str | None]
@@ -331,6 +331,10 @@ class Score(TypedDict):
     score: NotRequired[float | None]
     """
     Null for metrics.
+    """
+    threshold: NotRequired[float | None]
+    """
+    The lowest score that passes, from the judge. Absent counts as 1.
     """
     type: NotRequired[ScoreType]
 

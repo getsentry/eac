@@ -252,7 +252,7 @@
       "type": "object"
     },
     "Score": {
-      "description": "A judge's score from 0 to 1, or a metric's count per item. Neither a null score nor a metric counts toward pass or fail.",
+      "description": "A judge's score from 0 to 1, or a metric's count per item. A score passes at its threshold or above. Neither a null score nor a metric counts toward pass or fail.",
       "properties": {
         "error": {
           "type": [
@@ -295,6 +295,13 @@
         },
         "score": {
           "description": "Null for metrics.",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "threshold": {
+          "description": "The lowest score that passes, from the judge. Absent counts as 1.",
           "type": [
             "number",
             "null"
@@ -390,7 +397,7 @@
       "type": "object"
     },
     "Status": {
-      "description": "`passed` when every score is 1, `failed` when any is lower, `error` when the runner or a judge failed, and `skipped` when there are no scores. Null scores and metrics don't count.",
+      "description": "`passed` when every score reaches its threshold, 1 unless the judge sets one, `failed` when any is lower, `error` when the runner or a judge failed, and `skipped` when there are no scores. Null scores and metrics don't count.",
       "enum": [
         "passed",
         "failed",

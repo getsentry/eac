@@ -272,7 +272,9 @@ class CalledTool(Judge):
   Counts are 0 or more, and `True` and `False` count as 1 and 0. A metric
   never counts toward pass or fail.
 
-A case passes when every score is 1 and fails when any is lower. It's skipped
+A case passes when every score reaches its judge's `threshold`, 1 unless the
+judge sets one, and fails when any is lower. Set `threshold = 0.75` on a judge
+to pass its scores of 0.75 and up. It's skipped
 when it has no scores, which counts as neither, and errors when the runner or a
 judge raised. A case whose runner raised isn't judged. A judge that raises
 gets its error in place of a score.

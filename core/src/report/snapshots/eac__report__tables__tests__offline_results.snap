@@ -9,6 +9,7 @@ RESULTS
   +=========================================================+================+==========+
   | product_questions/explain_trace_explorer                | PASSED         | 28.81s   |
   |   └ no_sentry_tools                                     | 1              |          |
+  |   └ rubric                                              | 0.75           |          |
   |   └ read_linked_page                                    |                |          |
   |       read                                              | 1              |          |
   |   └ facts                                               |                |          |
@@ -34,7 +35,7 @@ RESULTS
     product_questions/explain_trace_explorer_connected_data › facts: TimeoutError: the LLM timed out
     product_questions/explain_trace_explorer_connected_data: RuntimeError: the agent crashed
 
-  Below 1
+  Below threshold
     product_questions/explain_trace_explorer_sampling › no_sentry_tools: called sentry_search
 
   4 cases  1 passed  1 failed  1 errored  1 skipped

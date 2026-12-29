@@ -5,45 +5,66 @@ PNPM ?= pnpm
 MYPY ?= uv run --locked --with mypy==2.4.1 mypy
 MANIFEST := core/Cargo.toml
 INSTALL_DIR ?= $(HOME)/.local/bin
+# The snapshot tests of what the CLI prints, like its results tables: the unit
+# tests in src/report/tables.rs and the results_table tests in tests/cli.rs.
+CLI_FORMAT_TESTS := report::tables:: results_table
 
 .DEFAULT_GOAL := help
-.PHONY: help build install test lint fmt typecheck generate generate-check version version-check docs
+.PHONY: help \
+	cli-build cli-install cli-test cli-format-update cli-lint cli-fmt \
+	sdk-typecheck \
+	schema-generate schema-check \
+	version-sync version-check \
+	docs-dev
 
 help: ## list the targets
-	@awk -F ':.*## ' '/^[a-z-]+:.*## / {printf "  %-15s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
+	@awk -F ':.*## ' '/^##@ / {printf "\n%s\n", substr($$0, 5)} /^[a-z-]+:.*## / {printf "  %-22s %s\n", $$1, $$2}' $(MAKEFILE_LIST)
 
-build: ## build the CLI -> core/target/release/eac
+##@ CLI
+
+cli-build: ## build the CLI -> core/target/release/eac
 	$(CARGO) build --release --manifest-path $(MANIFEST)
 
-install: build ## install this checkout's CLI as eac-dev in ~/.local/bin, next to the released eac
+cli-install: cli-build ## install this checkout's CLI as eac-dev in ~/.local/bin, next to the released eac
 	mkdir -p $(INSTALL_DIR)
 	install -m 755 core/target/release/eac $(INSTALL_DIR)/eac-dev
 
-test: ## run the CLI's tests
+cli-test: ## run the CLI's tests, snapshots included
 	$(CARGO) test --manifest-path $(MANIFEST)
 
-lint: ## check formatting and run clippy on the CLI and its tests, failing on any warning
+cli-format-update: ## rewrite the snapshots after changing the CLI's printed output; review and commit them
+	INSTA_UPDATE=always $(CARGO) test --manifest-path $(MANIFEST) -- $(CLI_FORMAT_TESTS)
+
+cli-lint: ## check formatting and run clippy on the CLI and its tests, failing on any warning
 	$(CARGO) fmt --manifest-path $(MANIFEST) --check
 	$(CARGO) clippy --manifest-path $(MANIFEST) --all-targets -- -D warnings
 
-fmt: ## format the CLI's code
+cli-fmt: ## format the CLI's code
 	$(CARGO) fmt --manifest-path $(MANIFEST)
 
-typecheck: ## type-check the Python SDK with mypy --strict
+##@ SDKs
+
+sdk-typecheck: ## type-check the SDKs
 	cd sdks/python && $(MYPY)
 
-generate: ## regenerate the protocol's and results' JSON Schemas and the Python SDK's protocol.py
+##@ Schemas
+
+schema-generate: ## regenerate the protocol's and results' JSON Schemas and the SDKs' types
 	$(PYTHON) scripts/generate.py
 
-generate-check: ## fail if a generated file is out of date
+schema-check: ## fail if a generated file is out of date
 	$(PYTHON) scripts/generate.py --check
 
-version: ## copy the version in VERSION into the CLI and SDKs
+##@ Version
+
+version-sync: ## copy the version in VERSION into the CLI and SDKs
 	$(PYTHON) scripts/version.py
 
 version-check: ## fail if the CLI or an SDK doesn't match VERSION
 	$(PYTHON) scripts/version.py --check
 
-docs: ## install the docs' dependencies and serve them at http://localhost:3000
+##@ Docs
+
+docs-dev: ## install the docs' dependencies and serve them at http://localhost:3000
 	$(PNPM) --dir docs install
 	$(PNPM) --dir docs dev

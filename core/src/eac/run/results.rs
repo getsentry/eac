@@ -1,7 +1,7 @@
 //! results/<ds>.json: each dataset's results, the one file in a run's
-//! directory meant for other tools. `make generate` writes its JSON Schema to
-//! schemas/results.schema.json, which seer's evals and the evals platform
-//! follow too. The run's other files are eac's own and may change.
+//! directory meant for other tools. `make schema-generate` writes its JSON
+//! Schema to schemas/results.schema.json, which seer's evals and the evals
+//! platform follow too. The run's other files are eac's own and may change.
 
 use chrono::{DateTime, Utc};
 use schemars::JsonSchema;

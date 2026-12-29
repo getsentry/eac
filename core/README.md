@@ -117,16 +117,24 @@ Checks are skipped when `$CI` is set, since CI sets up its own credentials.
 Building needs Rust 1.87 or newer ([rustup](https://rustup.rs)) on macOS or Linux. Run these from the repo root, and `make` on its own lists every target:
 
 ```sh
-make build             # release build -> core/target/release/eac
-make install           # install this build as eac-dev in ~/.local/bin
-make test              # unit and end-to-end tests
-make lint              # rustfmt check and clippy, failing on any warning
-make fmt               # format the code
-make typecheck         # mypy --strict on the Python SDK
-make generate          # regenerate the JSON schemas and SDK models
-make generate-check    # fail if a generated file is out of date
-make version           # copy the version in VERSION into the CLI and SDKs
-make version-check     # fail if the CLI or an SDK doesn't match VERSION
+# CLI
+make cli-build              # release build -> core/target/release/eac
+make cli-install            # install this build as eac-dev in ~/.local/bin
+make cli-test               # unit and end-to-end tests, snapshots included
+make cli-format-update      # rewrite the snapshots after changing what the CLI prints
+make cli-lint               # rustfmt check and clippy, failing on any warning
+make cli-fmt                # format the code
+
+# SDKs
+make sdk-typecheck          # type-check the SDKs
+
+# Schemas
+make schema-generate        # regenerate the JSON schemas and SDK models
+make schema-check           # fail if a generated file is out of date
+
+# Version
+make version-sync           # copy the version in VERSION into the CLI and SDKs
+make version-check          # fail if the CLI or an SDK doesn't match VERSION
 ```
 
 `cargo run` builds and runs the CLI in one step, and the example project makes a handy target:
@@ -139,14 +147,16 @@ cargo run --manifest-path core/Cargo.toml -- list -C examples/sentry-assistant-p
 
 Unit tests sit next to the code they test. The end-to-end tests in `tests/cli.rs` run the real binary against `tests/fixtures/project`, which uses a stand-in `eac` package (`worker.py`) instead of the real SDK. It logs every call it gets, so tests can check exactly what the CLI sent, and only needs `python3` on your PATH.
 
+What eac prints, like its results tables, is checked against [insta](https://insta.rs) snapshots: the unit tests in `src/report/tables.rs` write to `src/report/snapshots/`, and the `results_table` tests in `tests/cli.rs` to `tests/snapshots/`. `make cli-test` runs them with everything else. After changing the output, run `make cli-format-update` to rewrite the snapshots, check the diff, and commit the `.snap` files with the change. CI never writes snapshots, so a stale one fails the build.
+
 ## Making common changes
 
 - **New flag or command** - define it in `src/cli/args.rs` (groups of flags several commands share go in `flags.rs`), route it in `dispatch` in `src/cli/mod.rs` and implement it in `src/commands/`.
 - **New config key** - add it to `EacYml` in `src/eac/config/mod.rs` or `DatasetConfig` in `dataset_yml.rs`, and check it where that file is loaded (`Config::load` or `DatasetConfig::load`), so mistakes fail before anything runs. Then document it below.
-- **New version** - change `VERSION` at the repo root and run `make version`, which updates `Cargo.toml`, `Cargo.lock` and each SDK's version. CI's `make version-check` fails if they drift. `eac --version` prints it.
-- **Protocol change** - edit the types in `src/schema/` and run `make generate` (needs Python 3.9+ and [uv](https://docs.astral.sh/uv/)), which rewrites `protocol.schema.json` and the Python SDK's `protocol.py` with [datamodel-code-generator](https://github.com/koxudaxi/datamodel-code-generator). Then update [PROTOCOL.md](PROTOCOL.md), the Python SDK and the stand-in worker in `tests/fixtures/project`.
+- **New version** - change `VERSION` at the repo root and run `make version-sync`, which updates `Cargo.toml`, `Cargo.lock` and each SDK's version. CI's `make version-check` fails if they drift. `eac --version` prints it.
+- **Protocol change** - edit the types in `src/schema/` and run `make schema-generate` (needs Python 3.9+ and [uv](https://docs.astral.sh/uv/)), which rewrites `protocol.schema.json` and the Python SDK's `protocol.py` with [datamodel-code-generator](https://github.com/koxudaxi/datamodel-code-generator). Then update [PROTOCOL.md](PROTOCOL.md), the Python SDK and the stand-in worker in `tests/fixtures/project`.
 - **New ATIF version** - ATIF documents are checked against ATIF's own JSON Schemas, copied into [`src/schema/atif/`](src/schema/atif), whose README says how to update them.
-- **Results change** - edit the types in `src/eac/run/results.rs` and run `make generate`, which rewrites [`schemas/results.schema.json`](../schemas/results.schema.json). Bump `RESULTS_VERSION` for any change a reader could trip over, like a removed or renamed field or a new status. Seer's evals and the evals platform follow this schema, so keep them in step.
+- **Results change** - edit the types in `src/eac/run/results.rs` and run `make schema-generate`, which rewrites [`schemas/results.schema.json`](../schemas/results.schema.json). Bump `RESULTS_VERSION` for any change a reader could trip over, like a removed or renamed field or a new status. Seer's evals and the evals platform follow this schema, so keep them in step.
 
 ## Reference
 

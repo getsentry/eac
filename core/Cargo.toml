@@ -33,3 +33,8 @@ tempfile = "3"
 # For the notice when a newer release is out.
 ureq = { version = "3", default-features = false, features = ["rustls"] }
 which = "8"
+
+[dev-dependencies]
+# Snapshots of what eac prints, like its results tables, in snapshots/ next
+# to each test.
+insta = { version = "1", features = ["filters"] }

@@ -25,7 +25,7 @@ pub enum Command {
     Offline(Offline),
     #[command(subcommand)]
     Online(Online),
-    /// Print a JSON Schema, for `make generate` which generates types based on JSON protocols
+    /// Print a JSON Schema, for `make schema-generate` which generates types based on JSON protocols
     #[command(hide = true)]
     Schema {
         #[arg(value_enum, default_value = "protocol")]

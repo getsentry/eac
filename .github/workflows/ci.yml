@@ -8,7 +8,7 @@ permissions:
 
 jobs:
   test:
-    name: make test
+    name: make cli-test
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -18,10 +18,10 @@ jobs:
       - name: Update Rust
         run: rustup update stable --no-self-update && rustup default stable
       - name: Test
-        run: make test
+        run: make cli-test
 
   lint:
-    name: make lint
+    name: make cli-lint
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -33,10 +33,10 @@ jobs:
           rustup component add clippy rustfmt
 
       - name: Lint
-        run: make lint
+        run: make cli-lint
 
   typecheck:
-    name: make typecheck
+    name: make sdk-typecheck
     runs-on: ubuntu-latest
     timeout-minutes: 5
     steps:
@@ -47,11 +47,11 @@ jobs:
         with:
           version: "0.14.0"
 
-      - name: Type-check the Python SDK
-        run: make typecheck
+      - name: Type-check the SDKs
+        run: make sdk-typecheck
 
   generate:
-    name: make generate-check
+    name: make schema-check
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -69,7 +69,7 @@ jobs:
       # Other repos read schemas/, and the SDKs' types come from the protocol's
       # schema, so both must match the Rust types.
       - name: Check generated files
-        run: make generate-check
+        run: make schema-check
 
   version:
     name: make version-check

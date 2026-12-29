@@ -1,0 +1,42 @@
+---
+source: src/report/tables.rs
+expression: shown(summary(&s))
+---
+
+RESULTS
+  +---------------------------------------------------------+----------------+----------+
+  | Case                                                    | Status / score | Duration |
+  +=========================================================+================+==========+
+  | product_questions/explain_trace_explorer                | PASSED         | 28.81s   |
+  |   └ no_sentry_tools                                     | 1              |          |
+  |   └ read_linked_page                                    |                |          |
+  |       read                                              | 1              |          |
+  |   └ facts                                               |                |          |
+  |       search-spans                                      | 1              |          |
+  |       find-failures                                     | 1              |          |
+  |       aggregate-attributes                              | 0              |          |
+  |       compare-attributes                                | 1              |          |
+  |       save-query                                        | 0              |          |
+  |       sampled-data                                      | 1              |          |
+  |   └ tools                                               |                |          |
+  |       search_docs                                       | 3              |          |
+  |       fetch_page                                        | 0              |          |
+  | product_questions/explain_trace_explorer_sampling       | FAILED         | 28.81s   |
+  |   └ no_sentry_tools                                     | 0.5            |          |
+  |   └ read_linked_page                                    |                |          |
+  |       read                                              | 0              |          |
+  | product_questions/explain_trace_explorer_connected_data | ERROR          | 28.81s   |
+  |   └ facts                                               | —              |          |
+  | product_questions/explain_alerts                        | SKIPPED        | 28.81s   |
+  +---------------------------------------------------------+----------------+----------+
+
+  Errors
+    product_questions/explain_trace_explorer_connected_data › facts: TimeoutError: the LLM timed out
+    product_questions/explain_trace_explorer_connected_data: RuntimeError: the agent crashed
+
+  Below 1
+    product_questions/explain_trace_explorer_sampling › no_sentry_tools: called sentry_search
+
+  4 cases  1 passed  1 failed  1 errored  1 skipped
+  judged in 1m 35s
+  run 20261229-101500-a1b2

@@ -22,7 +22,7 @@ Releases run through [Craft](https://craft.sentry.dev), configured in
 
    ```sh
    echo 0.2.1 > VERSION
-   make version
+   make version-sync
    ```
 
 2. Once it's merged, run the **Release** workflow from the Actions tab. It
@@ -50,7 +50,7 @@ To try your changes, install from this checkout. The CLI goes in `~/.local/bin` 
 `eac-dev`, so it doesn't replace the released `eac`:
 
 ```sh
-make install                                   # the CLI, as eac-dev
+make cli-install                               # the CLI, as eac-dev
 uv add --editable path/to/eac/sdks/python      # the SDK, in your project
 ```
 

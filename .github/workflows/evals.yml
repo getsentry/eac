@@ -78,9 +78,15 @@ jobs:
       - name: Update Rust
         run: rustup update stable --no-self-update && rustup default stable
 
-      # The arm's own build as eac-dev, in ~/.local/bin, as it is locally.
+      # The arm's own build as eac-dev, in ~/.local/bin, as it is locally. A
+      # base from before the make targets had prefixes calls it `install`.
       - name: Install eac-dev
-        run: make -C arm install
+        run: |
+          if grep -q '^cli-install:' arm/Makefile; then
+            make -C arm cli-install
+          else
+            make -C arm install
+          fi
 
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:

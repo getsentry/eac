@@ -2,7 +2,7 @@
 
 JSON Schemas for data that third-party tools can consume. 
 
-`make generate` generates Rust and other SDK language-specific models from them. `make generate-check` fails if one is out of date, so don't edit them by hand.
+`make schema-generate` generates Rust and other SDK language-specific models from them. `make schema-check` fails if one is out of date, so don't edit them by hand.
 
 | File | Describes | Defined in |
 |---|---|---|

@@ -1,0 +1,23 @@
+---
+source: src/report/tables.rs
+expression: shown(summary(&s))
+---
+
+RESULTS
+  +----------+------------+-------+
+  | Judge    | Mean score | Cases |
+  +==========+============+=======+
+  | nonempty | 0.5        | 2     |
+  | polite   | 1          | 2     |
+  +----------+------------+-------+
+
+  +--------+------------+------+-------+
+  | Metric | Item       | Mean | Cases |
+  +========+============+======+=======+
+  | reply  | thanked    | 50%  | 2     |
+  | reply  | characters | 3.5  | 2     |
+  +--------+------------+------+-------+
+
+  2 cases  1 below 1 or errored; see results/
+  judged in 1m 35s
+  run 20261229-101500-a1b2

@@ -16,7 +16,7 @@ Documentation = "https://eac.sentry.dev"
 requires = ["hatchling"]
 build-backend = "hatchling.build"
 
-# Set from VERSION at the repo root by `make version`.
+# Set from VERSION at the repo root by `make version-sync`.
 [tool.hatch.version]
 path = "eac/_version.py"
 
@@ -27,7 +27,7 @@ core-metadata-version = "2.4"
 [tool.hatch.build.targets.sdist]
 core-metadata-version = "2.4"
 
-# `make typecheck` at the repo root.
+# `make sdk-typecheck` at the repo root.
 [tool.mypy]
 files = ["eac"]
 python_version = "3.12"

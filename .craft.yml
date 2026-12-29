@@ -4,7 +4,7 @@
 minVersion: 3.13.0
 changelog:
   policy: auto
-# The version comes from VERSION, bumped by hand with `make version` before a
+# The version comes from VERSION, bumped by hand with `make version-sync` before a
 # release (see CONTRIBUTING.md), so Craft leaves the version files alone.
 preReleaseCommand: ""
 

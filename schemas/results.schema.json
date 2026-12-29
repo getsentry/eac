@@ -122,11 +122,10 @@
     "MetricItem": {
       "properties": {
         "count": {
-          "description": "0 or more, usually 0 or 1.",
           "type": "number"
         },
         "name": {
-          "description": "Unique in its metric.",
+          "description": "Unique to the metric.",
           "type": "string"
         }
       },

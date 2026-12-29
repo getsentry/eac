@@ -122,9 +122,8 @@ pub enum ScoreType {
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
 pub struct MetricItem {
-    /// Unique in its metric.
+    /// Unique to the metric.
     pub name: String,
-    /// 0 or more, usually 0 or 1.
     pub count: f64,
 }
 

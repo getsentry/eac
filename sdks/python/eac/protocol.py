@@ -248,12 +248,9 @@ class JudgeRef(TypedDict):
 
 class MetricItem(TypedDict):
     count: float
-    """
-    0 or more, usually 0 or 1.
-    """
     name: str
     """
-    Unique in its metric.
+    Unique to the metric.
     """
 
 

@@ -1,4 +1,10 @@
 # Changelog
+## 0.2.0
+
+- Prep for release 0.2.0 by @rbro112 in [#37](https://github.com/getsentry/eac/pull/37)
+- Support metric scores by @rbro112 in [#36](https://github.com/getsentry/eac/pull/36)
+- Use ATIF 2.0 over agent trace by @rbro112 in [#35](https://github.com/getsentry/eac/pull/35)
+
 ## 0.1.0
 
 ### Internal Changes 🔧

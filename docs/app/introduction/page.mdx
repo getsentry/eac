@@ -43,9 +43,7 @@ curl -fsSL https://eac.sentry.dev/install | bash
 
 It puts `eac` in `~/.local/bin`. To pick another directory or a specific release:
 
-```sh
-curl -fsSL https://eac.sentry.dev/install | EAC_INSTALL_DIR=/usr/local/bin EAC_VERSION=0.1.0 bash
-```
+<Code language="sh">{`curl -fsSL https://eac.sentry.dev/install | EAC_INSTALL_DIR=/usr/local/bin EAC_VERSION=${process.env.EAC_VERSION} bash`}</Code>
 
 To build from source instead, run `make install` in the repo (needs Rust 1.87+). It installs the CLI as `eac-dev` in `~/.local/bin`, so it doesn't replace a released `eac`.
 

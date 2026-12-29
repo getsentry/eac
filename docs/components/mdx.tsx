@@ -105,6 +105,20 @@ export function Pre({children}: {children?: React.ReactNode}) {
 }
 
 /**
+ * A code block from a string, for code that fills in values a fence can't,
+ * like the release version:
+ *
+ *   <Code language="sh">{`EAC_VERSION=${process.env.EAC_VERSION}`}</Code>
+ */
+export function Code({children, language}: {children: string; language?: string}) {
+  return (
+    <CodeBlock language={language} className="mb-6 last:mb-0">
+      {children}
+    </CodeBlock>
+  );
+}
+
+/**
  * Wrap a fenced code block to show a filename above it, and with `source`, a
  * link to the file in the repo:
  *

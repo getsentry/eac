@@ -21,7 +21,7 @@ Releases run through [Craft](https://craft.sentry.dev), configured in
    into the CLI and SDK:
 
    ```sh
-   echo 0.2.0 > VERSION
+   echo 0.2.1 > VERSION
    make version
    ```
 
@@ -56,9 +56,9 @@ uv add --editable path/to/eac/sdks/python      # the SDK, in your project
 
 ### Trying a release in another project
 
-Install a release's CLI and SDK, here `0.2.0`:
+Install a release's CLI and SDK, here `0.2.1`:
 
 ```sh
-EAC_VERSION=0.2.0 bash docs/public/install    # the installer at eac.sentry.dev/install
-uv add eac-sdk==0.2.0                         # in your project
+EAC_VERSION=0.2.1 bash docs/public/install    # the installer at eac.sentry.dev/install
+uv add eac-sdk==0.2.1                         # in your project
 ```

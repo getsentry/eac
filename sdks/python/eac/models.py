@@ -93,6 +93,24 @@ class Score:
         )
 
     @classmethod
+    def not_applicable(
+        cls,
+        name: str,
+        explanation: str | None = None,
+        *,
+        metadata: dict[str, Any] | None = None,
+        llm_judge_metrics: LLMMetrics | None = None,
+    ) -> Score:
+        """A score of None, for a judge that doesn't apply to the case. It's
+        recorded with its explanation but doesn't count toward pass or fail."""
+        return cls(
+            name=name,
+            explanation=explanation,
+            metadata=metadata or {},
+            llm_judge_metrics=llm_judge_metrics,
+        )
+
+    @classmethod
     def metric(
         cls,
         name: str,

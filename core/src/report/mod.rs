@@ -26,7 +26,12 @@ pub use format::{join_or_none, plural};
 pub use tables::{print_comparison, print_summary};
 
 pub fn phase(name: &str) {
-    eprintln!("\n{}", paint(BOLD, &name.to_uppercase()));
+    eprintln!("{}", heading(name));
+}
+
+/// A phase's name, after a blank line.
+fn heading(name: &str) -> String {
+    format!("\n{}", paint(BOLD, &name.to_uppercase()))
 }
 
 pub fn info(args: fmt::Arguments) {

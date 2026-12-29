@@ -5,7 +5,7 @@ eac docs - a Next.js app with pages written in MDX, built on [shadcn/ui](https:/
 The theme lives in `app/globals.css`, and the shadcn components in `components/ui/`. Add more with `pnpm dlx shadcn@latest add <component>`.
 
 ```sh
-make docs       # (from root of repo)
+make docs-dev   # (from root of repo)
 
 # Other commands
 pnpm lint       # ESLint, failing on any warning

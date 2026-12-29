@@ -14,7 +14,7 @@ pub use runs::FailedRun;
 
 use crate::cli::SchemaKind;
 
-/// Prints a JSON Schema, for `make generate`.
+/// Prints a JSON Schema, for `make schema-generate`.
 pub fn schema(which: SchemaKind) -> Result<()> {
     let schema = match which {
         SchemaKind::Protocol => crate::schema::document(),

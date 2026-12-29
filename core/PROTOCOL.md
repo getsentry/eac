@@ -2,7 +2,7 @@
 
 The `eac` CLI never runs eval code itself. It starts SDK worker processes and sends them work over the small JSON protocol described here. If you're writing an SDK for a new language, this is everything your workers need to speak. If you just want to write evals, see the [SDK's README](../sdks/python/README.md) instead.
 
-The protocol is defined by the Rust types in [`src/schema/`](src/schema). `make generate` writes their JSON Schema to `src/schema/protocol.schema.json`, and each SDK's types are generated from that file.
+The protocol is defined by the Rust types in [`src/schema/`](src/schema). `make schema-generate` writes their JSON Schema to `src/schema/protocol.schema.json`, and each SDK's types are generated from that file.
 
 ## How it works
 

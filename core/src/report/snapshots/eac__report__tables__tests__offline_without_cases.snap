@@ -1,0 +1,8 @@
+---
+source: src/report/tables.rs
+expression: "shown(summary(&summary_of(vec![])))"
+---
+
+RESULTS
+  no cases judged
+  run 20261229-101500-a1b2

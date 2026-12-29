@@ -214,6 +214,20 @@ fn pty() -> (File, File) {
     (terminal, tty)
 }
 
+/// Snapshots the section eac printed under heading, up to the next one,
+/// with timings and the run id, which change every run, left out.
+fn assert_section_snapshot(name: &str, ran: &Ran, heading: &str) {
+    let lines: Vec<&str> = ran.stderr.lines().skip_while(|l| *l != heading).collect();
+    assert!(!lines.is_empty(), "no {heading} in stderr:\n{}", ran.stderr);
+    let next = lines[1..].iter().position(|l| !l.is_empty() && !l.starts_with(' '));
+    let section = lines[..next.map_or(lines.len(), |i| i + 1)].join("\n");
+    insta::with_settings!({
+        filters => vec![(r"\b\d+\.\d\ds\b", "0.00s"), (r"run \S+", "run [id]")],
+    }, {
+        insta::assert_snapshot!(name, section.trim_end());
+    });
+}
+
 fn names<'a>(values: &'a [Value], key: &str) -> Vec<&'a str> {
     values.iter().map(|v| v[key].as_str().unwrap()).collect()
 }
@@ -462,12 +476,7 @@ fn metrics_are_recorded_but_never_pass_or_fail() {
     let p = Project::new(&base());
     p.write("metric-judge", "");
     // wrong still fails on its score, and greets passes with a 0 in its metric.
-    p.eac(&["offline", "run", "chat"])
-        .code(1)
-        .says("└ reply")
-        .says("characters 5")
-        .says("1 passed")
-        .says("1 failed");
+    p.eac(&["offline", "run", "chat"]).code(1).says("1 passed").says("1 failed");
 
     let greets = &p.json(&p.latest().join("results/chat.json"))["cases"][0];
     assert_eq!(greets["status"], "passed");
@@ -488,11 +497,31 @@ fn online_runs_report_each_metric_items_mean() {
     let p = Project::new(&base());
     p.write("metric-judge", "");
     // run_0 replied "thanks!" and run_1 nothing.
-    p.eac(&["online", "run", "chat", "--judge", "nonempty"])
-        .code(0)
-        .says("thanked")
-        .says("50%")
-        .says("3.5");
+    let ran = p.eac(&["online", "run", "chat", "--judge", "nonempty"]);
+    ran.code(0);
+    let results = p.json(&p.latest().join("results/chat.json"));
+    assert_eq!(results["cases"][0]["judge_results"][1]["items"][0]["count"], 1.0);
+}
+
+// The results_table tests snapshot what eac prints, in tests/snapshots/.
+// `make cli-format-update` rewrites them after a change to the output.
+
+#[test]
+fn results_table_offline() {
+    let p = Project::new(&base());
+    p.write("metric-judge", "");
+    let ran = p.eac(&["offline", "run", "chat"]);
+    ran.code(1);
+    assert_section_snapshot("offline_run", &ran, "RESULTS");
+}
+
+#[test]
+fn results_table_online() {
+    let p = Project::new(&base());
+    p.write("metric-judge", "");
+    let ran = p.eac(&["online", "run", "chat", "--judge", "nonempty"]);
+    ran.code(0);
+    assert_section_snapshot("online_run", &ran, "RESULTS");
 }
 
 #[test]

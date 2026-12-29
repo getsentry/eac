@@ -14,5 +14,5 @@ each other by them.
 
 To follow a newer ATIF release, replace these files with its, trim their
 descriptions and comments the same way, update the tag here, `ATIF_VERSION` in
-`atif.rs` and the Python SDK's `atif` dependency, then run `make generate` and
-`make test`.
+`atif.rs` and the Python SDK's `atif` dependency, then run
+`make schema-generate` and `make cli-test`.

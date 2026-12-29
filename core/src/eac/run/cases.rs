@@ -9,7 +9,7 @@ use crate::schema::{is_empty, nullable, Object, Score};
 
 /// `passed` when every score is 1, `failed` when any is lower, `error` when
 /// the runner or a judge failed, and `skipped` when there are no scores. Null
-/// scores don't count.
+/// scores and metrics don't count.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
@@ -84,9 +84,15 @@ pub fn status_for(judge_results: &[Score], exec_err: &str) -> Status {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::schema::{MetricItem, ScoreType};
 
     fn score(value: Option<f64>) -> Score {
         Score { name: "j".into(), score: value, ..Default::default() }
+    }
+
+    fn metric(count: f64) -> Score {
+        let items = vec![MetricItem { name: "search".into(), count }];
+        Score { name: "tools".into(), kind: ScoreType::Metric, items, ..Default::default() }
     }
 
     #[test]
@@ -100,5 +106,7 @@ mod tests {
         assert_eq!(status_for(&[score(Some(1.0))], "boom"), Status::Error);
         let raised = Score { error: Some("TimeoutError".into()), ..score(None) };
         assert_eq!(status_for(&[score(Some(1.0)), raised], ""), Status::Error);
+        assert_eq!(status_for(&[score(Some(1.0)), metric(0.0)], ""), Status::Passed);
+        assert_eq!(status_for(&[metric(3.0)], ""), Status::Skipped);
     }
 }

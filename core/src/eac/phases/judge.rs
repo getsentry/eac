@@ -6,8 +6,8 @@ use anyhow::{anyhow, Context, Result};
 
 use super::seed::seed_results_for;
 use crate::eac::{
-    aggregate, case_result, run_result, status_for, CaseResult, Dataset, Engine, Manifest, Output,
-    Run, RunResult, Scored, Seeds, Status, Summary,
+    aggregate, aggregate_metrics, case_result, run_result, status_for, CaseResult, Dataset, Engine,
+    Manifest, Output, Run, RunResult, Scored, Seeds, Status, Summary,
 };
 use crate::schema::{
     AtifTrajectoriesDocument, Case, CaseJudgeParams, CaseJudgeResult, Metrics, Score,
@@ -38,6 +38,7 @@ impl Engine {
         summary.duration_seconds = start.elapsed().as_secs_f64();
         if summary.online {
             summary.judges = aggregate(&summary.results);
+            summary.metrics = aggregate_metrics(&summary.results);
         }
         let results = run_result(m, d, cases, summary.duration_seconds);
         Ok((summary, results))

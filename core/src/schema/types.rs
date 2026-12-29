@@ -88,12 +88,19 @@ pub enum Phase {
     Judge,
 }
 
-/// A judge's score from 0 to 1. Null doesn't count toward pass or fail.
+/// A judge's score from 0 to 1, or a metric's count per item. Neither a null
+/// score nor a metric counts toward pass or fail.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Score {
     pub name: String,
+    #[serde(default, rename = "type")]
+    pub kind: ScoreType,
+    /// Null for metrics.
     #[serde(default)]
     pub score: Option<f64>,
+    /// A metric's counts, in display order.
+    #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Vec::is_empty")]
+    pub items: Vec<MetricItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub explanation: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -103,6 +110,21 @@ pub struct Score {
     pub llm_judge_metrics: Option<Metrics>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub error: Option<String>,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ScoreType {
+    #[default]
+    Standard,
+    Metric,
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, JsonSchema)]
+pub struct MetricItem {
+    /// Unique to the metric.
+    pub name: String,
+    pub count: f64,
 }
 
 /// LLM usage: tokens, calls, time and cost.

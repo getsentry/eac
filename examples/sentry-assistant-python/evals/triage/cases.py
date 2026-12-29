@@ -2,10 +2,11 @@ from eac import Case
 
 from evals.triage.judges.found_cause_judge import FoundCauseJudge
 from evals.triage.judges.found_issue_judge import FoundIssueJudge
+from evals.triage.judges.tools_judge import ToolsJudge
 from evals.triage.judges.triage_llm_judge import TriageLLMJudge
 from evals.triage.seed import Incident
 
-JUDGES = [FoundIssueJudge(), FoundCauseJudge(), TriageLLMJudge()]
+JUDGES = [FoundIssueJudge(), FoundCauseJudge(), TriageLLMJudge(), ToolsJudge()]
 
 # Every case shares one incident: a release with three checkout bugs and an
 # unrelated error, so the agent has to pick the right issue for each alert.

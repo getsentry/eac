@@ -246,6 +246,14 @@ class JudgeRef(TypedDict):
     """
 
 
+class MetricItem(TypedDict):
+    count: float
+    name: str
+    """
+    Unique to the metric.
+    """
+
+
 class Metrics(TypedDict):
     """
     LLM usage: tokens, calls, time and cost.
@@ -305,11 +313,15 @@ class Response(TypedDict):
 
 class Score(TypedDict):
     """
-    A judge's score from 0 to 1. Null doesn't count toward pass or fail.
+    A judge's score from 0 to 1, or a metric's count per item. Neither a null score nor a metric counts toward pass or fail.
     """
 
     error: NotRequired[str | None]
     explanation: NotRequired[str | None]
+    items: NotRequired[list[MetricItem]]
+    """
+    A metric's counts, in display order.
+    """
     llm_judge_metrics: NotRequired[Metrics | None]
     """
     The judge's own LLM usage.
@@ -317,6 +329,13 @@ class Score(TypedDict):
     metadata: NotRequired[dict[str, Any] | None]
     name: str
     score: NotRequired[float | None]
+    """
+    Null for metrics.
+    """
+    type: NotRequired[ScoreType]
+
+
+type ScoreType = Literal['standard', 'metric']
 
 
 class Sdk(TypedDict):

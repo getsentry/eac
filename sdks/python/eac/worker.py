@@ -336,10 +336,13 @@ def _score(judge: Judge, case: Case, atif: AtifTrajectoriesDocument) -> wire.Sco
         return {"name": name, "error": f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"}
     result: wire.Score = {
         "name": score.name,
+        "type": score.type,
         "score": score.score,
         "explanation": score.explanation,
         "metadata": score.metadata,
     }
+    if score.items:
+        result["items"] = [{"name": item, "count": float(count)} for item, count in score.items.items()]
     if score.llm_judge_metrics is not None:
         result["llm_judge_metrics"] = _wire_metrics(score.llm_judge_metrics)
     return result

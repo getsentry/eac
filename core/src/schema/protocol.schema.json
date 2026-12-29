@@ -498,6 +498,22 @@
       ],
       "type": "object"
     },
+    "MetricItem": {
+      "properties": {
+        "count": {
+          "type": "number"
+        },
+        "name": {
+          "description": "Unique to the metric.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "count"
+      ],
+      "type": "object"
+    },
     "Metrics": {
       "description": "LLM usage: tokens, calls, time and cost.",
       "properties": {
@@ -643,7 +659,7 @@
       "type": "object"
     },
     "Score": {
-      "description": "A judge's score from 0 to 1. Null doesn't count toward pass or fail.",
+      "description": "A judge's score from 0 to 1, or a metric's count per item. Neither a null score nor a metric counts toward pass or fail.",
       "properties": {
         "error": {
           "type": [
@@ -656,6 +672,13 @@
             "string",
             "null"
           ]
+        },
+        "items": {
+          "description": "A metric's counts, in display order.",
+          "items": {
+            "$ref": "#/$defs/MetricItem"
+          },
+          "type": "array"
         },
         "llm_judge_metrics": {
           "anyOf": [
@@ -678,16 +701,27 @@
           "type": "string"
         },
         "score": {
+          "description": "Null for metrics.",
           "type": [
             "number",
             "null"
           ]
+        },
+        "type": {
+          "$ref": "#/$defs/ScoreType"
         }
       },
       "required": [
         "name"
       ],
       "type": "object"
+    },
+    "ScoreType": {
+      "enum": [
+        "standard",
+        "metric"
+      ],
+      "type": "string"
     },
     "Sdk": {
       "description": "The SDK package a worker runs on.",

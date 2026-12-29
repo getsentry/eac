@@ -15,7 +15,7 @@ The samples here come from [the Sentry triage example](https://github.com/getsen
 ```python
 from eac import Case
 
-JUDGES = [FoundIssueJudge(), FoundCauseJudge(), TriageLLMJudge()]  # your own judges, see Judges
+JUDGES = [FoundIssueJudge(), FoundCauseJudge(), TriageLLMJudge(), ToolsJudge()]  # your own judges, see Judges
 
 OFFLINE_CASES = [
     Case(

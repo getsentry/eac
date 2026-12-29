@@ -458,6 +458,44 @@ fn cases_without_a_score_are_skipped_and_dont_fail_the_run() {
 }
 
 #[test]
+fn metrics_are_recorded_but_never_pass_or_fail() {
+    let p = Project::new(&base());
+    p.write("metric-judge", "");
+    // wrong still fails on its score, and greets passes with a 0 in its metric.
+    p.eac(&["offline", "run", "chat"])
+        .code(1)
+        .says("└ reply")
+        .says("characters 5")
+        .says("1 passed")
+        .says("1 failed");
+
+    let greets = &p.json(&p.latest().join("results/chat.json"))["cases"][0];
+    assert_eq!(greets["status"], "passed");
+    assert_eq!(greets["judge_results"][0]["type"], "standard");
+    assert_eq!(
+        greets["judge_results"][1],
+        json!({
+            "name": "reply",
+            "type": "metric",
+            "score": null,
+            "items": [{"name": "thanked", "count": 0.0}, {"name": "characters", "count": 5.0}],
+        })
+    );
+}
+
+#[test]
+fn online_runs_report_each_metric_items_mean() {
+    let p = Project::new(&base());
+    p.write("metric-judge", "");
+    // run_0 replied "thanks!" and run_1 nothing.
+    p.eac(&["online", "run", "chat", "--judge", "nonempty"])
+        .code(0)
+        .says("thanked")
+        .says("50%")
+        .says("3.5");
+}
+
+#[test]
 fn a_judge_that_raises_errors_its_case() {
     let p = Project::new(&base());
     p.write("broken-judge", "");

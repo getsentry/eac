@@ -1,4 +1,10 @@
 # Changelog
+## 0.2.2
+
+- Prepare for version 0.2.2 by @rbro112 in [#44](https://github.com/getsentry/eac/pull/44)
+- Add configurable thresholds for judge pass/fails by @rbro112 in [#43](https://github.com/getsentry/eac/pull/43)
+- Improve table formatting, add formatting snapshot tests and cleanup make commands by @rbro112 in [#40](https://github.com/getsentry/eac/pull/40)
+
 ## 0.2.1
 
 ### Internal Changes 🔧

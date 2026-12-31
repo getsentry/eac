@@ -5,8 +5,8 @@ use anyhow::{Context, Result};
 use chrono::Utc;
 use serde_json::Value;
 
-use super::seed::seed_results_for;
-use crate::eac::{Dataset, Engine, Manifest, Output, Run, Seeds};
+use super::setup::fixture_results_for;
+use crate::eac::{Dataset, Engine, Fixtures, Manifest, Output, Run};
 use crate::report::first_line;
 use crate::schema::{
     AtifTrajectoriesDocument, Case, CaseRunParams, CaseRunResult, Object, OnlineExecuteParams,
@@ -17,11 +17,11 @@ use crate::worker::{each, Interrupted, Worker};
 impl Engine {
     /// Runs the system under test on each case and records its raw output,
     /// up to the dataset's concurrency at a time.
-    pub fn execute(&mut self, run: &Run, m: &Manifest, seeds: &Seeds) -> Result<()> {
+    pub fn execute(&mut self, run: &Run, m: &Manifest, fixtures: &Fixtures) -> Result<()> {
         let d = &m.dataset;
         let n = self.concurrency(d);
         each(self.workers(&d.runtime, n)?, d.cases.iter().collect(), |worker, c| {
-            run.write_output(&run_case(worker, d, c, seed_results_for(seeds, d, c, true)?)?)
+            run.write_output(&run_case(worker, d, c, fixture_results_for(fixtures, d, c, true)?)?)
         })?;
         Ok(())
     }
@@ -61,11 +61,11 @@ fn run_case(
     worker: &mut Worker,
     d: &Dataset,
     c: &Case,
-    seed_results: BTreeMap<&str, &Object>,
+    fixture_results: BTreeMap<&str, &Object>,
 ) -> Result<Output> {
     let started_at = Utc::now();
     let start = Instant::now();
-    let params = CaseRunParams { dataset: &d.code, case: c, seed_results, args: &d.args };
+    let params = CaseRunParams { dataset: &d.code, case: c, fixture_results, args: &d.args };
     let res = worker.call::<CaseRunResult>("case.run", params);
 
     let mut out = Output {

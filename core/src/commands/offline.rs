@@ -5,39 +5,39 @@ use std::collections::HashSet;
 use anyhow::Result;
 
 use super::runs::{
-    check_judge_args, create_run, fail_on, judge_run, open_run, seed_execute_judge, seed_run,
+    check_judge_args, create_run, fail_on, judge_run, open_run, setup_execute_judge, setup_run,
 };
-use crate::cli::{OfflineJudgeArgs, PhaseArgs, PruneArgs, RunArgs, RunFlags, SeedArgs};
+use crate::cli::{OfflineJudgeArgs, PhaseArgs, PruneArgs, RunArgs, RunFlags, SetupArgs};
 use crate::eac::{
-    seed_id, select, Discovered, Engine, Manifest, Phase, Run, Selection, ALL_PHASES,
+    fixture_id, select, Discovered, Engine, Manifest, Phase, Run, Selection, ALL_PHASES,
 };
 use crate::report;
 use crate::schema::{Mode, Object};
 
-/// Creates a run and sets up its seeds, printing the run id on stdout so CI
+/// Creates a run and sets up its fixtures, printing the run id on stdout so CI
 /// can pass it to the later phases.
-pub fn seed(a: &SeedArgs) -> Result<()> {
+pub fn setup(a: &SetupArgs) -> Result<()> {
     let mut engine = a.scope.project.engine()?;
     let found = a.scope.discover(&mut engine, Mode::Offline)?;
     let selection = a.select.selection();
     let (run, m) =
-        start_run(&mut engine, &found, selection, &a.run_flags, &a.judge_args, &[Phase::Seed])?;
-    seed_run(&mut engine, &run, &m)?;
+        start_run(&mut engine, &found, selection, &a.run_flags, &a.judge_args, &[Phase::Setup])?;
+    setup_run(&mut engine, &run, &m)?;
     info!("run {}", run.id);
     println!("{}", run.id);
     Ok(())
 }
 
-/// Executes a seeded run: runs the system under test on each case and saves
+/// Executes a run with its fixtures set up: runs the system under test on each case and saves
 /// its output.
 pub fn execute(a: &PhaseArgs) -> Result<()> {
     let mut engine = a.project.engine()?;
     engine.set_concurrency(a.concurrency);
     let (run, m) = open_run(&engine, &a.run, Mode::Offline, "execute")?;
     engine.check_credentials(&m.dataset, &[Phase::Execute])?;
-    let seeds = run.read_seeds()?;
+    let fixtures = run.read_fixtures()?;
     report::phase("execute");
-    engine.execute(&run, &m, &seeds)?;
+    engine.execute(&run, &m, &fixtures)?;
     report::saved(&run.outputs_dir());
     info!("run {}", run.id);
     Ok(())
@@ -61,7 +61,7 @@ pub fn judge(a: &OfflineJudgeArgs) -> Result<()> {
     fail_on(judge_run(&mut engine, &run, &m)?)
 }
 
-/// Seeds, executes and judges, then tears down uncached seeds.
+/// Sets up fixtures, executes and judges, then tears down uncached fixtures.
 pub fn run(a: &RunArgs) -> Result<()> {
     let mut engine = a.scope.project.engine()?;
     engine.set_concurrency(a.concurrency);
@@ -69,23 +69,23 @@ pub fn run(a: &RunArgs) -> Result<()> {
     let selection = a.select.selection();
     let (run, m) =
         start_run(&mut engine, &found, selection, &a.run_flags, &a.judge_args, ALL_PHASES)?;
-    fail_on(seed_execute_judge(&mut engine, &run, &m, a.keep_seeds)?)
+    fail_on(setup_execute_judge(&mut engine, &run, &m, a.keep_fixtures)?)
 }
 
-/// Tears down the dataset's cached seeds that no case uses anymore, or every
+/// Tears down the dataset's cached fixtures that no case uses anymore, or every
 /// one with --all.
 pub fn prune(a: &PruneArgs) -> Result<()> {
     let mut engine = a.scope.project.engine()?;
     let found = a.scope.discover(&mut engine, Mode::Offline)?;
     let d = found.to_dataset(Mode::Offline, found.cases.clone());
     let used: Option<HashSet<String>> = (!a.all).then(|| {
-        let seeds = d.cases.iter().flat_map(|c| &c.seeds).filter(|s| s.cache);
-        seeds.map(|s| seed_id(&d.runtime, s)).collect()
+        let fixtures = d.cases.iter().flat_map(|c| &c.fixtures).filter(|s| s.cache);
+        fixtures.map(|s| fixture_id(&d.runtime, s)).collect()
     });
     report::phase("prune");
     let removed = engine.prune(&d, used.as_ref())?;
     let unused = if a.all { "" } else { "unused " };
-    info!("tore down {removed} {unused}cached {}", report::plural(removed, "seed", "seeds"));
+    info!("tore down {removed} {unused}cached {}", report::plural(removed, "fixture", "fixtures"));
     Ok(())
 }
 

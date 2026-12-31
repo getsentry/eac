@@ -33,7 +33,7 @@ eac.yml                  optional: marks the project root, and holds what datase
 evals/
   chat/
     dataset.yml          the dataset: its name, and the code it runs
-    dataset.py           that code: runner, cases, judges, seeds
+    dataset.py           that code: runner, cases, judges, fixtures
 ```
 
 The project root is the nearest folder with an `eac.yml`, or else the git
@@ -45,7 +45,7 @@ root or below it, or point it at the root with `-C dir`.
 Most projects don't need one. Every key is optional:
 
 ```yaml
-artifacts: .eac                    # where runs and the seed cache go
+artifacts: .eac                    # where runs and the fixture cache go
 exclude: [legacy_evals]            # folders not searched for dataset.yml; each must exist
 
 runtimes:
@@ -104,11 +104,11 @@ CASES = [
   judging, eac sets `run_results` to what the runner returned and
   `conversation_id` to its ATIF document's `session_id`. An online runner sets them on
   the cases it collects.
-- `seed_results` maps each of the case's seed names to what its `setup()`
+- `fixture_results` maps each of the case's fixture names to what its `setup()`
   returned. eac sets it before running and judging. It's empty online.
 - `enabled=False` leaves a case out unless it's picked by name or split.
-- `seeds` lists the fixtures the case needs. See [Seeds](#seeds).
-- `cache=False` sets the case's seeds up fresh and tears them down after the
+- `fixtures` lists the fixtures the case needs. See [Fixtures](#fixtures).
+- `cache=False` sets the case's fixtures up fresh and tears them down after the
   run, for cases that change their fixtures or use ones that can't be reused.
 
 To keep cases in data files, `from_jsonl("cases/*.jsonl", judges=[...])` reads
@@ -137,7 +137,7 @@ class ChatRunner(OfflineRunner):
         return {"response": reply}, document
 ```
 
-- Read what the case's seeds set up from `case.seed_results`.
+- Read what the case's fixtures set up from `case.fixture_results`.
 - `self.args` is the run's `--args`, as a plain dict. eac doesn't check them,
   so check any you rely on yourself. Each distinct set of args gets its own
   copy of the runner, as in a comparison's arms.
@@ -285,67 +285,67 @@ gets its entry as `self.args`, a plain dict, or `{}` without one. eac doesn't
 check them, so check any you rely on yourself. eac does reject a name that no
 judge in the run has.
 
-## Seeds
+## Fixtures
 
-A seed sets up a fixture a case needs, like a project or a user, and tears it
+A fixture sets up something a case needs, like a project or a user, and tears it
 down after.
 
 ```python
-from eac import Seed, stable_hash
+from eac import Fixture, stable_hash
 
-class Project(Seed):
+class Project(Fixture):
     name = "project"                       # how runners and judges look it up
 
     def __init__(self, slug: str = "demo"):
         self.slug = slug
 
     def key(self) -> str:
-        return stable_hash({"seed": self.name, "slug": self.slug})
+        return stable_hash({"fixture": self.name, "slug": self.slug})
 
     def setup(self) -> dict[str, Any]:
         project = create_project(self.slug)
         return {"id": project.id, "slug": self.slug}
 
-    def cleanup(self, seed_results: dict[str, Any]) -> None:
-        delete_project(seed_results["id"])
+    def cleanup(self, fixture_results: dict[str, Any]) -> None:
+        delete_project(fixture_results["id"])
 ```
 
-- `setup()` returns the seed's results: plain JSON, like ids and URLs, never
+- `setup()` returns the fixture's results: plain JSON, like ids and URLs, never
   live clients.
-- `key()` decides sharing. Cases whose seeds have the same key share one
-  setup. The default hashes the seed's module source, so editing the seed
+- `key()` decides sharing. Cases whose fixtures have the same key share one
+  setup. The default hashes the fixture's module source, so editing the fixture
   sets it up again. Override it when instances differ, as above.
-- Seeds are cached between runs until their key changes. `eac offline prune
+- Fixtures are cached between runs until their key changes. `eac offline prune
   <dataset>` tears down the ones no case uses anymore, and `--all` tears down
-  every one. Use `Case(cache=False)` for a seed that can never be reused.
+  every one. Use `Case(cache=False)` for a fixture that can never be reused.
 
-### Sharing seeds between machines
+### Sharing fixtures between machines
 
-eac caches seeds on the machine that set them up. To share them, like across
-CI jobs, give the seed a cache of its own:
+eac caches fixtures on the machine that set them up. To share them, like across
+CI jobs, give the fixture a cache of its own:
 
 ```python
-class SharedSeed(Seed):
-    """A base for seeds that machines share through a bucket."""
+class SharedFixture(Fixture):
+    """A base for fixtures that machines share through a bucket."""
 
     def load_cached(self, key: str) -> dict[str, Any] | None:
-        return bucket.get(f"seeds/{self.name}/{key}")   # the seed's results, or None
+        return bucket.get(f"fixtures/{self.name}/{key}")   # the fixture's results, or None
 
-    def save_cached(self, key: str, seed_results: dict[str, Any]) -> None:
-        bucket.put(f"seeds/{self.name}/{key}", seed_results)
+    def save_cached(self, key: str, fixture_results: dict[str, Any]) -> None:
+        bucket.put(f"fixtures/{self.name}/{key}", fixture_results)
 
     def delete_cached(self, key: str) -> None:
-        bucket.delete(f"seeds/{self.name}/{key}")
+        bucket.delete(f"fixtures/{self.name}/{key}")
 ```
 
-- For a cached seed its local cache doesn't have, eac calls `load_cached()`
-  first, and uses the results it returns instead of setting the seed up.
+- For a cached fixture its local cache doesn't have, eac calls `load_cached()`
+  first, and uses the results it returns instead of setting the fixture up.
   Otherwise it sets it up and calls `save_cached()` with its results. Either
   failing only warns.
-- Before `eac offline prune` tears a cached seed down, it calls
+- Before `eac offline prune` tears a cached fixture down, it calls
   `delete_cached()` with the key it was set up with, which isn't `key()` once
-  the seed has changed. If it raises, the seed isn't torn down.
-- Seeds of a case with `cache=False` never use them.
+  the fixture has changed. If it raises, the fixture isn't torn down.
+- Fixtures of a case with `cache=False` never use them.
 
 ## Online runner
 
@@ -428,15 +428,15 @@ class GitHub(Credential):
 
 Declare credentials on whatever needs them:
 
-- A seed's `credentials`, e.g. `self.credentials = (GitHub(self.repo),)` in
-  `__init__`. eac checks them before seeding and pruning. Include
+- A fixture's `credentials`, e.g. `self.credentials = (GitHub(self.repo),)` in
+  `__init__`. eac checks them before setting up and pruning. Include
   what its shared cache needs.
 - A runner's `credentials`. eac checks them before executing. Include what
   fetching ATIF documents needs.
 - A judge's `credentials`, checked before judging.
 
 Build clients when they're first used, not in `__init__`, since eac checks
-credentials after building your seeds and judges.
+credentials after building your fixtures and judges.
 
 Every distinct credential is checked once, and credentials with the same class
 and arguments are the same. On a terminal, eac offers to log in to the ones that
@@ -452,7 +452,7 @@ CI, where `$CI` is set, skips the checks.
 
 ```sh
 eac list                        # the datasets and cases eac found
-eac offline run chat            # seed, execute and judge, then print the results
+eac offline run chat            # set up, execute and judge, then print the results
 eac offline judge --run latest  # judge the last run again, without re-running it
 eac online run chat --judge polite --since 24h
 eac --help                      # every command and flag
@@ -463,7 +463,7 @@ with `--args '{"model": "big"}'`. Each run is saved under `.eac/runs/<id>/`.
 eac exits with `0` when no case failed or errored, `1` when any did, and `2`
 when eac itself failed.
 
-Runner, judge, seed and credential methods are plain `def`s. To call async
+Runner, judge, fixture and credential methods are plain `def`s. To call async
 code from one, use `asyncio.run()`. Each call starts a new event loop, so
 create async clients inside it rather than keeping them on `self`. eac runs
 cases in parallel with `concurrency`, which starts more workers, so your code

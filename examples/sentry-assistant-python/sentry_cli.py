@@ -1,4 +1,4 @@
-"""The Sentry CLI (https://cli.sentry.dev) for the agent's tools and the evals' seed. The project comes from $SENTRY_ORG and $SENTRY_PROJECT."""
+"""The Sentry CLI (https://cli.sentry.dev) for the agent's tools and the evals' fixture. The project comes from $SENTRY_ORG and $SENTRY_PROJECT."""
 
 import json
 import os

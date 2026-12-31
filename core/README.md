@@ -3,7 +3,7 @@
 This folder holds the `eac` CLI and eval orchestration framework. The core framework reads a project's config, works out which cases to run, starts the processes that run
 them, and saves every run so you can inspect it or judge it again later.
 
-The CLI never runs eval code itself. Users write runners, cases, judges and seeds using an SDK (see [`sdks`](../sdks)).
+The CLI never runs eval code itself. Users write runners, cases, judges and fixtures using an SDK (see [`sdks`](../sdks)).
 
 The CLI runs that code in separate processes and talks to them over a small JSON protocol, described in [PROTOCOL.md](PROTOCOL.md). Because of this split, the CLI doesn't depend on any one language and supporting a new one just involves writing a new SDK.
 
@@ -17,11 +17,11 @@ The CLI drives every run, but your code runs in separate SDK processes. The CLI 
    eac.yml + dataset.yml
              │
              ▼
-┌────────────────────────┐                ┌──────────────────────────────────┐
-│        eac CLI         │ ── requests ─► │ workers   python -m eac.worker   │
-│                        │ ◄─ responses ─ │ your runners, judges and seeds   │
-│ seed → execute → judge │                └──────────────────────────────────┘
-└────────────┬───────────┘
+┌─────────────────────────┐                ┌──────────────────────────────────┐
+│         eac CLI         │ ── requests ─► │ workers   python -m eac.worker   │
+│                         │ ◄─ responses ─ │ your runners, judges and fixtures│
+│ setup → execute → judge │                └──────────────────────────────────┘
+└────────────┬────────────┘
              │ each phase's results
              ▼
       .eac/runs/<id>/
@@ -35,14 +35,14 @@ The CLI finds all of them and checks everything up front into a single `Config`.
 
 **Workers.** 
 
-For each runtime, eac starts a worker process. The worker imports the user's code and does the real work, setting up seeds (fixtures), running the system under test on a case, and judges the output.
+For each runtime, eac starts a worker process. The worker imports the user's code and does the real work, setting up fixtures, running the system under test on a case, and judges the output.
 
 eac sends requests on the child's file descriptor 3 and reads responses on fd 4. That leaves stdout and stderr to user code, and eac prints them as logs.
 
 **Outside services.** 
 
 Connections to outside services are methods on the user's own code, so workers run them too:
-- A seed's `load_cached`, `save_cached` and `delete_cached` share it between machines, e.g. in a bucket, so it's only set up once.
+- A fixture's `load_cached`, `save_cached` and `delete_cached` share it between machines, e.g. in a bucket, so it's only set up once.
 - A runner returns the agent's run as an ATIF trajectories document with each case's run results. Every judge reads it, and the case's LLM usage comes from it.
 
 eac doesn't send results anywhere itself. Each run's results stay in its directory for your own scripts to store or upload.
@@ -64,28 +64,28 @@ The separate commands for each phase allows them to run separately, even in sepa
 Offline evals run evals on cases you wrote, in three phases:
 
 ```
-eac offline seed       pick the cases, create a run, set up its seeds                 -> seeds.json
+eac offline setup      pick the cases, create a run, set up its fixtures              -> fixtures.json
 eac offline execute    run the system under test on each case & save its output       -> outputs/
 eac offline judge      score each output                                              -> results/
 ```
 
-**Seed**
+**Setup**
 
-Picks the cases, creates the run and sets up each case's seeds (fixtures like a project or a database). Cases that share a seed share one setup, and cached seeds are reused from earlier runs, or loaded from the seed's own cache. The run id is printed to stdout so CI can pass it to the later phases.
+Picks the cases, creates the run and sets up each case's fixtures (like a project or a database). Cases that share a fixture share one setup, and cached fixtures are reused from earlier runs, or loaded from the fixture's own cache. The run id is printed to stdout so CI can pass it to the later phases.
 
 **Execute**
 
-Sends each case to a worker along with its seeds and a conversation id for tagging the agent's run. The worker calls the dataset's runner, and eac checks the ATIF document it returns and saves it with the run results as the case's output.
+Sends each case to a worker along with its fixtures and a conversation id for tagging the agent's run. The worker calls the dataset's runner, and eac checks the ATIF document it returns and saves it with the run results as the case's output.
 
 **Judge**
 
 Runs the case's judges on its output and ATIF document, and saves the scores, results and a summary. The run id is printed to stdout so a script can pick up the results. Exits with `1` if any case failed or errored.
 
-`eac offline run` runs all three phases in one go, then tears down any seeds that weren't cached.
+`eac offline run` runs all three phases in one go, then tears down any fixtures that weren't cached.
 
 ### Online
 
-Online evals judge what your system already did in production. There are no seeds, so there are only two phases:
+Online evals judge what your system already did in production. There are no fixtures, so there are only two phases:
 
 ```
 eac online execute     collect production runs from a time window as cases            -> outputs/
@@ -104,7 +104,7 @@ Works like offline judging, except you pick the judges with `--judge`. Online ru
 
 ### Credentials
 
-Seeds, runners and judges can declare the credentials they need, like a GitHub token or a gcloud login. Before the first phase, eac checks every credential the command will need and stops before setting anything up if one is missing.
+Fixtures, runners and judges can declare the credentials they need, like a GitHub token or a gcloud login. Before the first phase, eac checks every credential the command will need and stops before setting anything up if one is missing.
 
 On a terminal, eac offers to log in first. Whatever a login returns is saved to `<artifacts>/credentials/saved.json` (owner-only, git-ignored and never your `.env`), and later commands use it ahead of `.env` and your shell. If a saved value goes stale, its check fails and logging in again replaces it.
 
@@ -167,7 +167,7 @@ The full reference for the config files and the run directory. The [Python SDK's
 `eac.yml` is optional. eac looks for it in the current directory (or `-C`), then in each parent, and its folder is the project root. Without one, the root is the git repository's root, or else the current directory. Paths are relative to the root, workers run in it, and every key is optional.
 
 ```yaml
-artifacts: .eac                                 # where runs and the seed cache go
+artifacts: .eac                                 # where runs and the fixture cache go
 exclude: [legacy_evals]                         # not searched for dataset.yml
 
 runtimes:
@@ -179,7 +179,7 @@ runtimes:
 - `exclude` - folders and files not searched for `dataset.yml`, like another tool's datasets with the same file name. Each must exist.
 - `runtimes` - how each runtime's processes start. Python comes from the first of `$EAC_PYTHON`, `runtimes.python.command`, the active virtualenv, the nearest `.venv` up to the repo root, `uv run python` if there's a `uv.lock`, then `python3`. Every process eac starts also gets the variables in the `.env` in the project root that the environment doesn't already set.
 
-Seed caches shared between machines and where ATIF documents come from aren't config. They're methods on seeds and runners, covered in the [Python SDK's README](../sdks/python/README.md).
+Fixture caches shared between machines and where ATIF documents come from aren't config. They're methods on fixtures and runners, covered in the [Python SDK's README](../sdks/python/README.md).
 
 ### dataset.yml
 
@@ -213,16 +213,16 @@ online:
 - Code references are `module.path:attr` (from the project root) or `./file.py:attr` (relative to the `dataset.yml`, and the file must exist). A file inside a package is imported under its module name, so it's the same module the rest of your code imports.
 - A runner or judge reference can be a configured instance or a class, which eac builds with no arguments.
 - Online judges are named. `--judge` and `--judge-args` use the YAML name, while scores keep the judge's own name. Each online dataset lists its own judges, which run in its worker. To share a judge, reference the same code from each `dataset.yml`.
-- `concurrency` is how many cases run, and then judge, at once. eac starts up to that many workers, each importing your code separately and handling one case at a time. Seeding still happens one seed at a time.
+- `concurrency` is how many cases run, and then judge, at once. eac starts up to that many workers, each importing your code separately and handling one case at a time. Fixtures are still set up one at a time.
 
 ### Run directory
 
 ```
-.eac/seed-cache.json            cached seeds, shared across runs
+.eac/fixture-cache.json         cached fixtures, shared across runs
 .eac/credentials/saved.json     values from credential logins, owner-only and git-ignored
 .eac/runs/<id>/
   manifest.json                 what was selected, the args, the source (git or CI)
-  seeds.json                    results of every seed the run used
+  fixtures.json                 results of every fixture the run used
   outputs/<ds>/<case>.json      each case's run results and ATIF document
   results/<ds>.json             the dataset's results, see schemas/results.schema.json
 ```

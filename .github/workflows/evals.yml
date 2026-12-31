@@ -19,7 +19,7 @@ concurrency:
 env:
   DATASET: triage
   EXAMPLE: examples/sentry-assistant-python
-  # The project the example's seeds fill with issues.
+  # The project the example's fixtures fill with issues.
   SENTRY_ORG: sentry-evals
   SENTRY_PROJECT: eac-example
 
@@ -145,9 +145,9 @@ jobs:
           OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
         run: eac-dev online run "$DATASET" --judge triage_llm_judge --judge tools --since 1h > /dev/null
 
-      # Resolves the issues this run's seeds created in Sentry, even if a
+      # Resolves the issues this run's fixtures created in Sentry, even if a
       # step above failed.
-      - name: Clean up the seeds
+      - name: Clean up the fixtures
         if: always()
         env:
           SENTRY_AUTH_TOKEN: ${{ secrets.SENTRY_AUTH_TOKEN }}

@@ -31,7 +31,7 @@ pub struct Case {
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub enabled: bool,
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Vec::is_empty")]
-    pub seeds: Vec<Seed>,
+    pub fixtures: Vec<Fixture>,
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Vec::is_empty")]
     pub judges: Vec<String>,
 }
@@ -46,25 +46,25 @@ impl Default for Case {
             conversation_id: None,
             splits: vec![],
             enabled: true,
-            seeds: vec![],
+            fixtures: vec![],
             judges: vec![],
         }
     }
 }
 
-/// A fixture. Seeds with the same `key`, a content hash, are set up once and
-/// shared.
+/// Something a case needs set up. Fixtures with the same `key`, a content
+/// hash, are set up once and shared.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
-pub struct Seed {
+pub struct Fixture {
     pub name: String,
     pub key: String,
-    /// Whether to keep the seed for later runs, instead of tearing it down after
+    /// Whether to keep the fixture for later runs, instead of tearing it down after
     /// this one.
     #[serde(default = "yes", skip_serializing_if = "is_true")]
     pub cache: bool,
 }
 
-/// A credential a seed, runner or judge needs, like a token or a CLI login.
+/// A credential a fixture, runner or judge needs, like a token or a CLI login.
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 pub struct Credential {
     /// Set by the SDK. Equal credentials share an id.
@@ -83,7 +83,7 @@ pub struct Credential {
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Phase {
-    Seed,
+    Setup,
     Execute,
     Judge,
 }

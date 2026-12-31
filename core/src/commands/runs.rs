@@ -1,4 +1,4 @@
-//! Steps that several commands share: creating, opening, seeding and judging
+//! Steps that several commands share: creating, opening, setting up and judging
 //! runs.
 
 use std::collections::BTreeSet;
@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use anyhow::{bail, Result};
 use chrono::Utc;
 
-use crate::eac::{detect_source, Engine, Manifest, Run, Seeds, Summary};
+use crate::eac::{detect_source, Engine, Fixtures, Manifest, Run, Summary};
 use crate::report::{self, join_or_none};
 use crate::schema::{Mode, Object};
 
@@ -59,37 +59,37 @@ pub fn open_run(engine: &Engine, id: &str, mode: Mode, command: &str) -> Result<
     Ok((run, m))
 }
 
-pub fn seed_run(engine: &mut Engine, run: &Run, m: &Manifest) -> Result<Seeds> {
-    report::phase("seed");
-    let seeds = engine.seed(m)?;
-    run.write_seeds(&seeds)?;
-    report::saved(&run.seeds_file());
-    Ok(seeds)
+pub fn setup_run(engine: &mut Engine, run: &Run, m: &Manifest) -> Result<Fixtures> {
+    report::phase("setup");
+    let fixtures = engine.setup(m)?;
+    run.write_fixtures(&fixtures)?;
+    report::saved(&run.fixtures_file());
+    Ok(fixtures)
 }
 
-/// Seeds, executes and judges a new run, then tears down its uncached seeds
+/// Sets up fixtures, executes and judges a new run, then tears down its uncached fixtures
 /// unless they're kept.
-pub fn seed_execute_judge(
+pub fn setup_execute_judge(
     engine: &mut Engine,
     run: &Run,
     m: &Manifest,
-    keep_seeds: bool,
+    keep_fixtures: bool,
 ) -> Result<Summary> {
-    let seeds = seed_run(engine, run, m)?;
+    let fixtures = setup_run(engine, run, m)?;
     report::phase("execute");
-    let summary = engine.execute(run, m, &seeds).and_then(|()| {
+    let summary = engine.execute(run, m, &fixtures).and_then(|()| {
         report::saved(&run.outputs_dir());
         judge_run(engine, run, m)
     });
-    if !keep_seeds {
-        let _ = teardown_uncached(engine, &seeds);
+    if !keep_fixtures {
+        let _ = teardown_uncached(engine, &fixtures);
     }
     summary
 }
 
-/// Quiet when every seed is cached.
-pub fn teardown_uncached(engine: &mut Engine, seeds: &Seeds) -> Result<()> {
-    let uncached: Vec<_> = seeds.seeds.values().filter(|e| !e.cached).collect();
+/// Quiet when every fixture is cached.
+pub fn teardown_uncached(engine: &mut Engine, fixtures: &Fixtures) -> Result<()> {
+    let uncached: Vec<_> = fixtures.fixtures.values().filter(|e| !e.cached).collect();
     if uncached.is_empty() {
         return Ok(());
     }

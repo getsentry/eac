@@ -2,22 +2,22 @@
 //! run as a separate command:
 //!
 //!     manifest.json             what was discovered and selected
-//!     seeds.json                seed id -> seed results, for every seed the run used
+//!     fixtures.json                fixture id -> fixture results, for every fixture the run used
 //!     outputs/<ds>/<case>.json  raw output and ATIF document, no scores
 //!     results/<ds>.json         each dataset's scores, for scripts to upload
 //!
-//! Cached seeds outlive runs, in <artifacts>/seed-cache.json.
+//! Cached fixtures outlive runs, in <artifacts>/fixture-cache.json.
 
 mod cases;
 mod dir;
+mod fixtures;
 mod manifest;
 mod results;
-mod seeds;
 mod summary;
 
 pub use cases::*;
 pub use dir::{Run, LATEST};
+pub use fixtures::*;
 pub use manifest::*;
 pub use results::*;
-pub use seeds::*;
 pub use summary::*;

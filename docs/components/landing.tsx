@@ -42,7 +42,7 @@ const EXAMPLES = {
       ),
     },
     run: {
-      description: 'eac seeds fixtures, runs each case, judges the output and prints the results.',
+      description: 'eac sets up fixtures, runs each case, judges the output and prints the results.',
       result: (
         <>
           It prints the run at the top of this page: <InlineCode>greeting</InlineCode> passes,{' '}
@@ -55,8 +55,8 @@ const EXAMPLES = {
 ${B}DISCOVER${X}
   chat                     2/2 cases  evals/chat/dataset.yml
 
-${B}SEED${X}
-  ${D}no seeds${X}
+${B}SETUP${X}
+  ${D}no fixtures${X}
 
 ${B}EXECUTE${X}
   ${D}chat/greeting ran in 0.84s${X}
@@ -358,7 +358,7 @@ export function Landing() {
           <CardHeader className="w-full">
             <CardTitle className="text-2xl font-semibold tracking-tight">Learn more</CardTitle>
             <CardDescription className="text-base">
-              Judges, seeds, online evals and the full CLI reference.
+              Judges, fixtures, online evals and the full CLI reference.
             </CardDescription>
           </CardHeader>
           <CardContent>

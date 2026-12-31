@@ -12,7 +12,7 @@ use crate::schema::{
 };
 use crate::worker::{check_interrupted, Interrupted, Worker};
 
-pub const ALL_PHASES: &[Phase] = &[Phase::Seed, Phase::Execute, Phase::Judge];
+pub const ALL_PHASES: &[Phase] = &[Phase::Setup, Phase::Execute, Phase::Judge];
 
 impl Engine {
     /// Checks the credentials the phases need before any of them start. On a

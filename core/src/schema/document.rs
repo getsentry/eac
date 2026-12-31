@@ -23,13 +23,13 @@ pub fn document() -> Value {
         "args.validate",
         "Checks the run's args and judges before anything runs.",
     );
-    m.add::<SeedSetupParams, SeedSetupResult>(
-        "seed.setup",
-        "Sets up a seed, or loads a cached one from its own cache.",
+    m.add::<FixtureSetupParams, FixtureSetupResult>(
+        "fixture.setup",
+        "Sets up a fixture, or loads a cached one from its own cache.",
     );
-    m.add::<SeedTeardownParams, Value>(
-        "seed.teardown",
-        "Tears down a seed, removing a cached one from its own cache first.",
+    m.add::<FixtureTeardownParams, Value>(
+        "fixture.teardown",
+        "Tears down a fixture, removing a cached one from its own cache first.",
     );
     m.add::<CaseRunParams, CaseRunResult>(
         "case.run",

@@ -4,7 +4,7 @@ from eac.judge import Judge
 from eac.models import Case, LLMMetrics, Score, Window, from_jsonl, stable_hash
 from eac.protocol import PROTOCOL_VERSION
 from eac.runner import OfflineRunner, OnlineRunner
-from eac.seed import Seed
+from eac.fixture import Fixture
 
 __all__ = [
     "__version__",
@@ -16,7 +16,7 @@ __all__ = [
     "OnlineRunner",
     "PROTOCOL_VERSION",
     "Score",
-    "Seed",
+    "Fixture",
     "Window",
     "from_jsonl",
     "stable_hash",

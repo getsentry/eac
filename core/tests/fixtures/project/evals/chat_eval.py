@@ -4,10 +4,10 @@ Every call is logged with the worker's pid to worker-log.jsonl in the worker's
 cwd, the project root, so tests can check what eac sent and to which worker.
 
 A needs.json in the project root lists the variables of the stand-in
-credentials that the seeds, runner and judges need, e.g. {"seed": ["TOKEN_A"]}.
+credentials that the fixtures, runner and judges need, e.g. {"fixture": ["TOKEN_A"]}.
 Those whose names end in MANUAL can only be set up by hand.
 
-A shared-seeds.json maps seed keys to the results the seeds' own cache has.
+A shared-fixtures.json maps fixture keys to the results the fixtures' own cache has.
 Every run returns an ATIF document, unless a `no-atif` file makes the runner
 raise or a `bad-atif` file makes it invalid. A `broken-judge` file adds a judge
 named flaky that raises on every case, and a `metric-judge` file adds a metric
@@ -26,7 +26,7 @@ CASES = [
         "input": {"reply": "hello"},
         "expected_output": {"reply": "hello"},
         "splits": ["smoke"],
-        "seeds": [{"name": "project", "key": "project-1"}],
+        "fixtures": [{"name": "project", "key": "project-1"}],
         "judges": ["matches"],
     },
     {
@@ -34,7 +34,7 @@ CASES = [
         "input": {"reply": "nope"},
         "expected_output": {"reply": "yes"},
         "splits": ["hard"],
-        "seeds": [
+        "fixtures": [
             {"name": "project", "key": "project-1"},
             {"name": "scratch", "key": "scratch-1", "cache": False},
         ],
@@ -59,7 +59,7 @@ def discover(dataset):
 
 
 def needs(part):
-    """The variables needs.json lists for part: seed, runner or judge."""
+    """The variables needs.json lists for part: fixture, runner or judge."""
     try:
         with open("needs.json") as f:
             names = json.load(f).get(part, [])
@@ -69,12 +69,12 @@ def needs(part):
 
 
 def check_credentials(phases, cases, judges):
-    """Checks what the phases need, once each: the picked cases' seeds, the
+    """Checks what the phases need, once each: the picked cases' fixtures, the
     runner and the judges."""
     picked = [c for c in CASES if c["name"] in cases]
     needed = []
-    if "seed" in phases and any(c.get("seeds") for c in picked):
-        needed += needs("seed")
+    if "setup" in phases and any(c.get("fixtures") for c in picked):
+        needed += needs("fixture")
     if "execute" in phases:
         needed += needs("runner")
     if "judge" in phases and (picked or judges):
@@ -125,21 +125,21 @@ def validate_args(mode, args, judges, judge_args):
     log("validate", mode=mode, args=args, judges=judges, judge_args=judge_args)
 
 
-def seed_setup(seed):
+def fixture_setup(fixture):
     try:
-        with open("shared-seeds.json") as f:
+        with open("shared-fixtures.json") as f:
             shared = json.load(f)
     except FileNotFoundError:
         shared = {}
-    if seed.get("cache", True) and seed["key"] in shared:
-        log("seed_load", name=seed["name"])
-        return {"seed_results": shared[seed["key"]], "from_cache": True}
-    log("seed_setup", name=seed["name"])
-    return {"seed_results": {"id": seed["key"]}}
+    if fixture.get("cache", True) and fixture["key"] in shared:
+        log("fixture_load", name=fixture["name"])
+        return {"fixture_results": shared[fixture["key"]], "from_cache": True}
+    log("fixture_setup", name=fixture["name"])
+    return {"fixture_results": {"id": fixture["key"]}}
 
 
-def seed_teardown(seed, seed_results):
-    log("seed_teardown", name=seed["name"], key=seed["key"], cache=seed.get("cache", True), seed_results=seed_results)
+def fixture_teardown(fixture, fixture_results):
+    log("fixture_teardown", name=fixture["name"], key=fixture["key"], cache=fixture.get("cache", True), fixture_results=fixture_results)
 
 
 def atif_document(reply, conversation_id):
@@ -172,11 +172,11 @@ def atif_document(reply, conversation_id):
     }
 
 
-def run_case(case, seed_results, args):
+def run_case(case, fixture_results, args):
     log(
         "run",
         case=case["name"],
-        seed_results=sorted(seed_results),
+        fixture_results=sorted(fixture_results),
         args=args,
         together=together("run", case["name"]),
     )
@@ -184,12 +184,12 @@ def run_case(case, seed_results, args):
     return {"run_results": run_results, "atif": atif_document(run_results["reply"], f"conv-{case['name']}")}
 
 
-def judge(case, run_results, judges, seed_results, atif):
+def judge(case, run_results, judges, fixture_results, atif):
     log(
         "judge",
         case=case["name"],
         judges=judges,
-        seed_results=sorted(seed_results),
+        fixture_results=sorted(fixture_results),
         atif=atif,
         together=together("judge", case["name"]),
     )
@@ -199,7 +199,7 @@ def judge(case, run_results, judges, seed_results, atif):
             "name": name,
             "score": 1.0 if ok else 0.0,
             "explanation": None if ok else f"replied {run_results['reply']!r}",
-            "metadata": {"seed_results": sorted(seed_results)},
+            "metadata": {"fixture_results": sorted(fixture_results)},
         }
         for name in judges or ["matches"]
     ]

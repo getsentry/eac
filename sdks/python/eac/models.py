@@ -13,7 +13,7 @@ from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
     from eac.judge import Judge
-    from eac.seed import Seed
+    from eac.fixture import Fixture
 
 @dataclass(frozen=True)
 class LLMMetrics:
@@ -145,24 +145,24 @@ class Case:
     run_results: dict[str, Any] = field(default_factory=dict)
     #: The ID the agent's run was tagged with. Set like `run_results`.
     conversation_id: str | None = None
-    #: What each of the case's seeds' setup() returned, by seed name. eac
+    #: What each of the case's fixtures' setup() returned, by fixture name. eac
     #: sets it before running and judging. Empty online.
-    seed_results: dict[str, dict[str, Any]] = field(default_factory=dict)
+    fixture_results: dict[str, dict[str, Any]] = field(default_factory=dict)
     #: Named groups `eac --split` picks cases by.
     splits: Sequence[str] = ()
     #: A disabled case runs only when picked by name or by one of its splits.
     enabled: bool = True
-    seeds: Sequence[Seed] = ()
+    fixtures: Sequence[Fixture] = ()
     judges: Sequence[Judge] = ()
     #: Set False when the case changes its fixtures or can't reuse them. Its
-    #: seeds are then set up fresh and cleaned up after the run.
+    #: fixtures are then set up fresh and cleaned up after the run.
     cache: bool = True
 
     def __post_init__(self) -> None:
-        # Runners and judges look seeds up by name.
-        names = [seed.name for seed in self.seeds]
+        # Runners and judges look fixtures up by name.
+        names = [fixture.name for fixture in self.fixtures]
         if duplicates := sorted({name for name in names if names.count(name) > 1}):
-            raise ValueError(f"case {self.name!r} has more than one seed named {', '.join(duplicates)}")
+            raise ValueError(f"case {self.name!r} has more than one fixture named {', '.join(duplicates)}")
 
 
 @dataclass(frozen=True)

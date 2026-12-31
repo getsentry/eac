@@ -353,7 +353,7 @@ online:
     fn bad_configs_are_rejected() {
         assert!(err("", &[]).contains("no dataset.yml found under"));
         assert!(err("datasets: []\n", &[(FILE, CHAT)]).contains("unknown field `datasets`"));
-        // eac.yml has no offline section: seeds cache themselves, and runners
+        // eac.yml has no offline section: fixtures cache themselves, and runners
         // return ATIF documents.
         assert!(err("offline:\n  seed_cache_provider: []\n", &[(FILE, CHAT)])
             .contains("unknown field `offline`"));

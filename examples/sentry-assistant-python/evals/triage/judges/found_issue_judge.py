@@ -3,7 +3,7 @@ from eac import Case, Judge, Score
 
 
 class FoundIssueJudge(Judge):
-    """Passes if the agent named the issue the seed created for the expected
+    """Passes if the agent named the issue the fixture created for the expected
     error, or no issue when there's nothing to find."""
 
     name = "found_issue"
@@ -11,7 +11,7 @@ class FoundIssueJudge(Judge):
     def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
         error = case.expected_output["error"]
         
-        expected = case.seed_results["incident"]["issues"][error] if error else None
+        expected = case.fixture_results["incident"]["issues"][error] if error else None
         actual = case.run_results.get("issue")
         
         if actual == expected:

@@ -44,16 +44,16 @@ pub enum SchemaKind {
 #[derive(Subcommand)]
 pub enum Offline {
     /// Set up fixtures
-    Seed(SeedArgs),
+    Setup(SetupArgs),
     /// Execute the AI system we want to test
     Execute(PhaseArgs),
     /// Score recorded outputs
     Judge(OfflineJudgeArgs),
-    /// Seed, execute and judge in one go
+    /// Set up, execute and judge in one go
     Run(RunArgs),
-    /// Run a dataset comparison, one run per arm with shared seeds
+    /// Run a dataset comparison, one run per arm with shared fixtures
     Compare(CompareArgs),
-    /// Tear down the dataset's cached seeds its cases no longer use
+    /// Tear down the dataset's cached fixtures its cases no longer use
     Prune(PruneArgs),
 }
 
@@ -85,7 +85,7 @@ pub struct ListArgs {
 }
 
 #[derive(Args)]
-pub struct SeedArgs {
+pub struct SetupArgs {
     #[command(flatten)]
     pub scope: Scope,
     #[command(flatten)]
@@ -133,9 +133,9 @@ pub struct RunArgs {
     pub judge_args: Option<Object>,
     #[arg(long, value_name = "N", value_parser = parse_count, help = CONCURRENCY)]
     pub concurrency: Option<usize>,
-    /// Leave uncached seeds in place after the run
+    /// Leave uncached fixtures in place after the run
     #[arg(long)]
-    pub keep_seeds: bool,
+    pub keep_fixtures: bool,
 }
 
 #[derive(Args)]
@@ -156,16 +156,16 @@ pub struct CompareArgs {
     pub meta: Vec<(String, String)>,
     #[arg(long, value_name = "N", value_parser = parse_count, help = CONCURRENCY)]
     pub concurrency: Option<usize>,
-    /// Leave uncached seeds in place after the run
+    /// Leave uncached fixtures in place after the run
     #[arg(long)]
-    pub keep_seeds: bool,
+    pub keep_fixtures: bool,
 }
 
 #[derive(Args)]
 pub struct PruneArgs {
     #[command(flatten)]
     pub scope: Scope,
-    /// Tear down every cached seed of the dataset instead
+    /// Tear down every cached fixture of the dataset instead
     #[arg(long)]
     pub all: bool,
 }

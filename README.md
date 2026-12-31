@@ -83,7 +83,7 @@ CASES = [
 
 ### 3. Run it
 
-eac seeds fixtures, runs each case, judges the output and prints the results.
+eac sets up fixtures, runs each case, judges the output and prints the results.
 
 ```sh
 eac offline run chat

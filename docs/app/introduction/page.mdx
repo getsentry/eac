@@ -27,7 +27,7 @@ Both offline and online evals in eac use the same judges, so scoring is consiste
 - **Language-agnostic.** You write your evals code in any SDK eac supports. eac handles the rest.
 - **Evals live with your code.** A dataset is a `dataset.yml` plus some code, anywhere in your repo.
 - **Your results stay yours.** Each run is just a folder of JSON, process the results however you want.
-- **Phases are separate commands.** Seed in one CI job and judge in another, or re-judge an old run without running it again.
+- **Phases are separate commands.** Set up fixtures in one CI job and judge in another, or re-judge an old run without running it again.
 
 ## Quick start
 
@@ -149,7 +149,7 @@ From the root of your repo:
 
 ```sh
 eac list               # see what eac found
-eac offline run chat   # seed, execute and judge
+eac offline run chat   # set up, execute and judge
 ```
 
 That's it. The results are saved in `.eac/runs/<id>/`.
@@ -158,6 +158,6 @@ That's it. The results are saved in `.eac/runs/<id>/`.
   Changed a judge? Run `eac offline judge` to re-score the last run without running your system again.
 </Callout>
 
-For a real agent with seeds, an LLM judge and online evals, see [`examples/sentry-assistant-python`](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python). Given an alert, its agent searches Sentry and the app's code, and reports which issue is behind it and what to fix. The samples in the rest of these docs come from it.
+For a real agent with fixtures, an LLM judge and online evals, see [`examples/sentry-assistant-python`](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python). Given an alert, its agent searches Sentry and the app's code, and reports which issue is behind it and what to fix. The samples in the rest of these docs come from it.
 
 Next, read [how eac works](/concepts).

@@ -22,7 +22,7 @@ eac offline run triage                                            # with GPT-6 L
 eac offline run triage --args '{"model": "openai/gpt-6.2-sol"}'   # with another model
 ```
 
-eac offers to log in to Sentry and OpenRouter the first time. The first run takes about 30s while the seed waits on Sentry, and later runs reuse it. `eac offline prune triage --all` starts over.
+eac offers to log in to Sentry and OpenRouter the first time. The first run takes about 30s while the fixture waits on Sentry, and later runs reuse it. `eac offline prune triage --all` starts over.
 
 ### 3. Judge production traffic
 
@@ -38,9 +38,9 @@ eac online run triage --judge triage_llm_judge --judge tools
 
 - [`dataset.yml`](evals/triage/dataset.yml) points at everything else
 - [`cases.py`](evals/triage/cases.py) has four alerts and what the agent should find for each
-- [`seed.py`](evals/triage/seed.py) releases the shop and sends it requests that fail, so three checkout bugs and an unrelated error show up in Sentry
+- [`fixture.py`](evals/triage/fixture.py) releases the shop and sends it requests that fail, so three checkout bugs and an unrelated error show up in Sentry
 - [`runners/`](evals/triage/runners/) runs the agent offline, and collects saved conversations online
-- [`judges/`](evals/triage/judges/) checks the answer against the case and the seed, has a model check the root cause and fix, and counts the agent's tool calls
+- [`judges/`](evals/triage/judges/) checks the answer against the case and the fixture, has a model check the root cause and fix, and counts the agent's tool calls
 - [`credentials/`](evals/triage/credentials/) logs in to Sentry and OpenRouter
 
 ## CI

@@ -31,7 +31,7 @@ from eac.credential import Credential
 from eac.judge import Judge
 from eac.models import Case, LLMMetrics, Score, Window, stable_hash
 from eac.runner import OfflineRunner, OnlineRunner, Runner
-from eac.seed.seed import Seed
+from eac.fixture.fixture import Fixture
 
 REQUEST_FD, RESPONSE_FD = 3, 4
 
@@ -83,10 +83,10 @@ class Worker:
                 return dataset.discover()
             case "args.validate":
                 return dataset.validate_args(params.get("judges") or [])
-            case "seed.setup":
-                return dataset.seed_setup(params["seed"])
-            case "seed.teardown":
-                return dataset.seed_teardown(params["seed"], params.get("seed_results") or {})
+            case "fixture.setup":
+                return dataset.fixture_setup(params["fixture"])
+            case "fixture.teardown":
+                return dataset.fixture_teardown(params["fixture"], params.get("fixture_results") or {})
             case "case.run":
                 return dataset.run_case(params)
             case "online.execute":
@@ -125,9 +125,9 @@ class LoadedDataset:
         self._named: dict[str, Judge] = {}
         #: Copies of the runner and judges, by the object and its args' JSON.
         self._with_args: dict[tuple[int, str], Runner | Judge] = {}
-        #: Each case's top-level seed by (name, key). Built when first needed,
+        #: Each case's top-level fixture by (name, key). Built when first needed,
         #: since key() hashes source files.
-        self._seeds: dict[tuple[str, str], Seed] | None = None
+        self._fixtures: dict[tuple[str, str], Fixture] | None = None
 
     def case(self, name: str) -> Case:
         for case in self.cases:
@@ -170,27 +170,29 @@ class LoadedDataset:
             self._with_args[key].args = args
         return self._with_args[key]
 
-    def seed(self, name: str, key: str, *, cleanup: bool = False) -> Seed:
-        if self._seeds is None:
-            self._seeds = {(seed.name, _seed_key(case, seed)): seed for case in self.cases for seed in case.seeds}
-        if (name, key) in self._seeds:
-            return self._seeds[(name, key)]
-        # Cleanup only needs the seed's code and results. A seed whose key
+    def fixture(self, name: str, key: str, *, cleanup: bool = False) -> Fixture:
+        if self._fixtures is None:
+            self._fixtures = {
+                (fixture.name, _fixture_key(case, fixture)): fixture for case in self.cases for fixture in case.fixtures
+            }
+        if (name, key) in self._fixtures:
+            return self._fixtures[(name, key)]
+        # Cleanup only needs the fixture's code and results. A fixture whose key
         # changed since setup, like one `eac offline prune` tears down, is
         # matched by name.
         if cleanup:
-            for (seed_name, _), seed in self._seeds.items():
-                if seed_name == name:
-                    return seed
+            for (fixture_name, _), fixture in self._fixtures.items():
+                if fixture_name == name:
+                    return fixture
         raise WorkerError(
-            f"dataset {self.name!r} has no seed {name!r} with key {key}. "
-            f"If the dataset changed since 'eac offline seed', re-seed the run."
+            f"dataset {self.name!r} has no fixture {name!r} with key {key}. "
+            f"If the dataset changed since 'eac offline setup', set the run up again."
         )
 
     def credential(self, credential_id: str) -> Credential:
-        """The credential the runner, a judge or a seed declared with this id."""
+        """The credential the runner, a judge or a fixture declared with this id."""
         judges = [*self.judges.values(), *self._named.values(), *(j for c in self.cases for j in c.judges)]
-        owners: list[Runner | Judge | Seed] = [self.runner, *judges, *(s for c in self.cases for s in c.seeds)]
+        owners: list[Runner | Judge | Fixture] = [self.runner, *judges, *(s for c in self.cases for s in c.fixtures)]
         for owner in owners:
             for credential in owner.credentials:
                 if _credential_id(credential) == credential_id:
@@ -211,7 +213,7 @@ class LoadedDataset:
                     "expected_output": c.expected_output,
                     "splits": list(c.splits),
                     "enabled": c.enabled,
-                    "seeds": [_protocol_seed(c, seed) for seed in c.seeds],
+                    "fixtures": [_protocol_fixture(c, fixture) for fixture in c.fixtures],
                     "judges": [judge.name for judge in c.judges],
                 }
                 for c in self.cases
@@ -226,14 +228,14 @@ class LoadedDataset:
         return {}
 
     def check_credentials(self, params: wire.CredentialsCheckParams) -> wire.CredentialsCheckResult:
-        """Check the credentials the phases need: the cases' seeds for seed,
+        """Check the credentials the phases need: the cases' fixtures for setup,
         the runner for execute, and the judges for judge."""
         phases = params["phases"]
         cases = [self.case(name) for name in params.get("cases") or []]
         names = params.get("judges") or []
         needed: list[Credential] = []
-        if "seed" in phases:
-            needed += [c for case in cases for seed in case.seeds for c in seed.credentials]
+        if "setup" in phases:
+            needed += [c for case in cases for fixture in case.fixtures for c in fixture.credentials]
         if "execute" in phases:
             needed += self.runner.credentials
         if "judge" in phases:
@@ -241,32 +243,33 @@ class LoadedDataset:
             needed += [c for judge in judges for c in judge.credentials]
         return {"credentials": _check_credentials(needed)}
 
-    def seed_setup(self, sent: wire.Seed) -> wire.SeedSetupResult:
-        """Set the seed up, or load it from its own cache if it's cached."""
+    def fixture_setup(self, sent: wire.Fixture) -> wire.FixtureSetupResult:
+        """Set the fixture up, or load it from its own cache if it's cached."""
         key = sent["key"]
-        seed = self.seed(sent["name"], key)
+        fixture = self.fixture(sent["name"], key)
         cached = sent.get("cache", True)
-        if cached and (seed_results := _load_cached(seed, key)) is not None:
-            return {"seed_results": seed_results, "from_cache": True}
-        seed_results = _json_dict(_call(seed.setup), f"{type(seed).__name__}.setup()")
+        if cached and (fixture_results := _load_cached(fixture, key)) is not None:
+            return {"fixture_results": fixture_results, "from_cache": True}
+        fixture_results = _json_dict(_call(fixture.setup), f"{type(fixture).__name__}.setup()")
         if cached:
             try:
-                _call(seed.save_cached, key, seed_results)
+                _call(fixture.save_cached, key, fixture_results)
             except Exception as exc:
-                _warn(f"saving {seed.name} to its cache", exc)
-        return {"seed_results": seed_results}
+                _warn(f"saving {fixture.name} to its cache", exc)
+        return {"fixture_results": fixture_results}
 
-    def seed_teardown(self, sent: wire.Seed, seed_results: dict[str, Any]) -> dict[str, Any]:
-        seed = self.seed(sent["name"], sent["key"], cleanup=True)
+    def fixture_teardown(self, sent: wire.Fixture, fixture_results: dict[str, Any]) -> dict[str, Any]:
+        fixture = self.fixture(sent["name"], sent["key"], cleanup=True)
         # Removed from its shared cache first, so no machine loads a fixture
         # that's gone. If that fails, the fixture stays.
         if sent.get("cache", True):
-            _call(seed.delete_cached, sent["key"])
-        _call(seed.cleanup, seed_results)
+            _call(fixture.delete_cached, sent["key"])
+        _call(fixture.cleanup, fixture_results)
         return {}
 
     def run_case(self, params: wire.CaseRunParams) -> wire.CaseRunResult:
-        case = dataclasses.replace(self.case(params["case"]["name"]), seed_results=params.get("seed_results") or {})
+        fixture_results = params.get("fixture_results") or {}
+        case = dataclasses.replace(self.case(params["case"]["name"]), fixture_results=fixture_results)
         runner = self.with_args(self.runner, params.get("args") or {})
         what = f"{type(runner).__name__}.run_case()"
         run_results, atif = _pair(_call(runner.run_case, case), what)
@@ -310,7 +313,7 @@ class LoadedDataset:
             own,
             run_results=sent.get("run_results") or {},
             conversation_id=sent.get("conversation_id"),
-            seed_results=params.get("seed_results") or {},
+            fixture_results=params.get("fixture_results") or {},
         )
         judge_args = params.get("judge_args") or {}
         names = params.get("judges") or []
@@ -443,29 +446,29 @@ def _import_cases(reference: str) -> list[Case]:
     return list(cases)
 
 
-# Seeds.
+# Fixtures.
 
 
-def _seed_key(case: Case, seed: Seed) -> str:
-    """The seed's key, made per-case for a case that doesn't share its seeds."""
-    key = seed.key()
+def _fixture_key(case: Case, fixture: Fixture) -> str:
+    """The fixture's key, made per-case for a case that doesn't share its fixtures."""
+    key = fixture.key()
     return key if case.cache else stable_hash({"key": key, "case": case.name})
 
 
-def _protocol_seed(case: Case, seed: Seed) -> wire.Seed:
-    """A case's seed as the CLI sees it."""
-    return {"name": seed.name, "key": _seed_key(case, seed), "cache": case.cache}
+def _protocol_fixture(case: Case, fixture: Fixture) -> wire.Fixture:
+    """A case's fixture as the CLI sees it."""
+    return {"name": fixture.name, "key": _fixture_key(case, fixture), "cache": case.cache}
 
 
-def _load_cached(seed: Seed, key: str) -> dict[str, Any] | None:
-    """The results the seed's own cache has, or None. A cache that fails only
-    warns, so the seed is set up instead."""
+def _load_cached(fixture: Fixture, key: str) -> dict[str, Any] | None:
+    """The results the fixture's own cache has, or None. A cache that fails only
+    warns, so the fixture is set up instead."""
     try:
-        seed_results = _call(seed.load_cached, key)
+        fixture_results = _call(fixture.load_cached, key)
     except Exception as exc:
-        _warn(f"loading {seed.name} from its cache", exc)
+        _warn(f"loading {fixture.name} from its cache", exc)
         return None
-    return None if seed_results is None else _json_dict(seed_results, f"{type(seed).__name__}.load_cached()")
+    return None if fixture_results is None else _json_dict(fixture_results, f"{type(fixture).__name__}.load_cached()")
 
 
 # Credentials.

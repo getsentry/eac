@@ -122,7 +122,7 @@ export function Code({children, language}: {children: string; language?: string}
  * Wrap a fenced code block to show a filename above it, and with `source`, a
  * link to the file in the repo:
  *
- *   <CodeFile filename="evals/triage/seed.py" source="examples/sentry-assistant-python/evals/triage/seed.py">
+ *   <CodeFile filename="evals/triage/fixture.py" source="examples/sentry-assistant-python/evals/triage/fixture.py">
  *
  *   ```python
  *   ...

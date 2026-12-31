@@ -4,7 +4,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use anyhow::{bail, Context, Result};
 
-use super::runs::{check_judge_args, create_run, seed_execute_judge};
+use super::runs::{check_judge_args, create_run, setup_execute_judge};
 use crate::cli::CompareArgs;
 use crate::eac::{select, ArmRef, Comparison, Dataset, Discovered, Engine, Manifest, ALL_PHASES};
 use crate::report::{self, join_or_none};
@@ -90,8 +90,9 @@ fn compare_dataset(
     // Arms only differ by args, so they share credentials.
     engine.check_credentials(&base, ALL_PHASES)?;
 
-    // Each arm seeds separately. Cached seeds come from the shared seed cache,
-    // and uncached ones are fresh because the agent may change them.
+    // Each arm sets up its fixtures separately. Cached fixtures come from the
+    // shared fixture cache, and uncached ones are fresh because the agent may
+    // change them.
     let mut rows = Vec::new();
     for (arm, dataset) in arms {
         let mut m = Manifest::new(dataset, a.meta.iter().cloned().collect());
@@ -99,7 +100,7 @@ fn compare_dataset(
         let (run, m) = create_run(engine, m)?;
         report::phase(&format!("arm {arm}"));
         info!("run {}", run.id);
-        let summary = seed_execute_judge(engine, &run, &m, a.keep_seeds)?;
+        let summary = setup_execute_judge(engine, &run, &m, a.keep_fixtures)?;
         rows.push((arm, run.id, summary));
     }
     report::print_comparison(&format!("compare {label}"), &rows);

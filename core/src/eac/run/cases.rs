@@ -5,12 +5,11 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use crate::schema::{is_empty, nullable, Object, Score};
+use crate::schema::{is_empty, nullable, Object, Score, ScoreConclusion};
 
-/// `passed` when every score reaches its threshold, 1 unless the judge sets
-/// one, `failed` when any is lower, `error` when
-/// the runner or a judge failed, and `skipped` when there are no scores. Null
-/// scores and metrics don't count.
+/// The worst of its scores' conclusions: `error`, then `failed`, then
+/// `passed`. `error` too when the runner failed, and `skipped` when no score
+/// has a conclusion.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum Status {
@@ -66,20 +65,17 @@ pub struct Scored {
     pub duration_seconds: f64,
 }
 
-/// An error, the runner's or a judge's, always wins. A case with no non-null
-/// score is skipped, otherwise every non-null score must reach its threshold
-/// to pass.
+/// The runner's error wins. Otherwise the case gets its worst score's
+/// conclusion, or is skipped when no score has one.
 pub fn status_for(judge_results: &[Score], exec_err: &str) -> Status {
-    let errored = judge_results.iter().any(|s| s.error.is_some());
-    let passed: Vec<bool> = judge_results.iter().filter_map(Score::passed).collect();
-    if !exec_err.is_empty() || errored {
-        Status::Error
-    } else if passed.is_empty() {
-        Status::Skipped
-    } else if passed.iter().all(|&p| p) {
-        Status::Passed
-    } else {
-        Status::Failed
+    if !exec_err.is_empty() {
+        return Status::Error;
+    }
+    match judge_results.iter().filter_map(|s| s.conclusion).max() {
+        Some(ScoreConclusion::Error) => Status::Error,
+        Some(ScoreConclusion::Failed) => Status::Failed,
+        Some(ScoreConclusion::Passed) => Status::Passed,
+        None => Status::Skipped,
     }
 }
 
@@ -88,37 +84,39 @@ mod tests {
     use super::*;
     use crate::schema::{MetricItem, ScoreType};
 
-    fn score(value: Option<f64>) -> Score {
-        Score { name: "j".into(), score: value, ..Default::default() }
+    fn score(conclusion: Option<ScoreConclusion>) -> Score {
+        Score { name: "j".into(), score: Some(1.0), conclusion, ..Default::default() }
     }
 
-    fn metric(count: f64) -> Score {
-        let items = vec![MetricItem { name: "search".into(), count }];
-        Score { name: "tools".into(), kind: ScoreType::Metric, items, ..Default::default() }
+    fn metric(conclusion: Option<ScoreConclusion>) -> Score {
+        let items = vec![MetricItem { name: "search".into(), count: 3.0 }];
+        Score {
+            name: "tools".into(),
+            kind: ScoreType::Metric,
+            items,
+            conclusion,
+            ..Default::default()
+        }
     }
 
     #[test]
     fn status() {
-        assert_eq!(status_for(&[score(Some(1.0))], ""), Status::Passed);
-        assert_eq!(status_for(&[score(Some(1.0)), score(None)], ""), Status::Passed);
-        assert_eq!(status_for(&[score(Some(0.5))], ""), Status::Failed);
+        use ScoreConclusion::{Error, Failed, Passed};
+        assert_eq!(status_for(&[score(Some(Passed))], ""), Status::Passed);
+        assert_eq!(status_for(&[score(Some(Passed)), score(None)], ""), Status::Passed);
+        assert_eq!(status_for(&[score(Some(Passed)), score(Some(Failed))], ""), Status::Failed);
+        assert_eq!(status_for(&[score(Some(Failed)), score(Some(Error))], ""), Status::Error);
         assert_eq!(status_for(&[score(None)], ""), Status::Skipped);
         assert_eq!(status_for(&[], ""), Status::Skipped);
         assert_eq!(status_for(&[], "boom"), Status::Error);
-        assert_eq!(status_for(&[score(Some(1.0))], "boom"), Status::Error);
-        let raised = Score { error: Some("TimeoutError".into()), ..score(None) };
-        assert_eq!(status_for(&[score(Some(1.0)), raised], ""), Status::Error);
-        assert_eq!(status_for(&[score(Some(1.0)), metric(0.0)], ""), Status::Passed);
-        assert_eq!(status_for(&[metric(3.0)], ""), Status::Skipped);
+        assert_eq!(status_for(&[score(Some(Passed))], "boom"), Status::Error);
     }
 
     #[test]
-    fn status_with_threshold() {
-        let at =
-            |value: f64, threshold: f64| Score { threshold: Some(threshold), ..score(Some(value)) };
-        assert_eq!(status_for(&[at(0.75, 0.75)], ""), Status::Passed);
-        assert_eq!(status_for(&[at(0.9, 0.75), score(Some(1.0))], ""), Status::Passed);
-        assert_eq!(status_for(&[at(0.5, 0.75)], ""), Status::Failed);
-        assert_eq!(status_for(&[at(0.9, 0.75), score(Some(0.9))], ""), Status::Failed);
+    fn metrics_count_only_with_a_conclusion() {
+        use ScoreConclusion::{Failed, Passed};
+        assert_eq!(status_for(&[metric(None)], ""), Status::Skipped);
+        assert_eq!(status_for(&[score(Some(Passed)), metric(None)], ""), Status::Passed);
+        assert_eq!(status_for(&[score(Some(Passed)), metric(Some(Failed))], ""), Status::Failed);
     }
 }

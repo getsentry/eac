@@ -100,7 +100,7 @@ RESULTS
   |   └ greets_judge | 0              |          |
   +------------------+----------------+----------+
 
-  Below threshold
+  Failures
     chat/goodbye › greets_judge: no greeting in 'see you later'
 
   2 cases  1 passed  1 failed  0 errored

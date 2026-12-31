@@ -326,8 +326,9 @@ class LoadedDataset:
 
 
 def _score(judge: Judge, case: Case, atif: AtifTrajectoriesDocument) -> wire.Score | None:
-    """The judge's score, or None if it doesn't apply. A judge that raises
-    gets its error instead of a score, which errors the case."""
+    """The judge's score with its conclusion, or None if it doesn't apply. A
+    judge that raises gets its error instead of a score, which errors the
+    case."""
     try:
         score = _call(judge.judge, case, atif)
         if score is None:
@@ -337,18 +338,20 @@ def _score(judge: Judge, case: Case, atif: AtifTrajectoriesDocument) -> wire.Sco
         threshold = judge.threshold
         if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not 0 < threshold <= 1:
             raise WorkerError(f"threshold must be above 0 and up to 1, got {threshold!r}")
+        conclusion = _call(judge.conclusion, score)
+        if conclusion not in ("passed", "failed", "error", None):
+            raise WorkerError(f"conclusion() must return 'passed', 'failed', 'error' or None, got {conclusion!r}")
     except Exception as exc:
         name = getattr(judge, "name", type(judge).__name__)
-        return {"name": name, "error": f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"}
+        return {"name": name, "conclusion": "error", "error": f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"}
     result: wire.Score = {
         "name": score.name,
         "type": score.type,
         "score": score.score,
+        "conclusion": conclusion,
         "explanation": score.explanation,
         "metadata": score.metadata,
     }
-    if score.type == "standard":
-        result["threshold"] = float(threshold)
     if score.items:
         result["items"] = [{"name": item, "count": float(count)} for item, count in score.items.items()]
     if score.llm_judge_metrics is not None:

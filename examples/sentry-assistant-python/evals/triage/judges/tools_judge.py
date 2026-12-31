@@ -7,7 +7,7 @@ from agent import FUNCTIONS  # the agent's tools, by name
 class ToolsJudge(Judge):
     """Counts how many times the agent called each of its tools.
     More calls aren't better or worse, so it's a metric. 
-    A metric never passes or fails a case."""
+    By default, a metric doesn't pass or fail a case."""
 
     name = "tools"
 

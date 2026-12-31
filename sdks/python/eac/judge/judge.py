@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING, Any, ClassVar, Sequence
+from typing import TYPE_CHECKING, Any, ClassVar, Literal, Sequence
 
 if TYPE_CHECKING:
     from atif.v2 import AtifTrajectoriesDocument
@@ -16,7 +16,7 @@ class Judge(ABC):
     #: What its scores are called, and what --judge-args are keyed by.
     name: ClassVar[str]
 
-    #: The lowest score that passes, above 0 and up to 1.
+    #: The lowest score `conclusion()` passes, above 0 and up to 1.
     threshold: float = 1.0
 
     #: The --judge-args given under this judge's name, as given. eac sets them
@@ -37,3 +37,16 @@ class Judge(ABC):
         run, from the runner, as the atif package's model of an ATIF
         trajectories document.
         """
+
+    def conclusion(self, score: Score, /) -> Literal["passed", "failed", "error"] | None:
+        """Whether the score passed, failed or errored, or None if it doesn't
+        count toward pass or fail. A case's status is the worst of its scores'
+        conclusions.
+
+        A score passes at `threshold` or above, and metrics and scores of None
+        don't count. Override this to decide another way, like failing a case
+        on a metric.
+        """
+        if score.type == "metric" or score.score is None:
+            return None
+        return "passed" if score.score >= self.threshold else "failed"

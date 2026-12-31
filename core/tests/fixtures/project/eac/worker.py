@@ -1,6 +1,6 @@
 """A stand-in SDK worker for eac's integration tests.
 
-It speaks protocol v1 over fd 3 and fd 4 and forwards each method to a
+It speaks protocol v2 over fd 3 and fd 4 and forwards each method to a
 function in the module named by the dataset's runner reference, so tests
 control behavior from there.
 
@@ -79,7 +79,7 @@ def main():
         out.write(json.dumps(message) + "\n")
         out.flush()
 
-    send({"protocol": 1})
+    send({"protocol": 2})
     for line in os.fdopen(3):
         request = json.loads(line)
         if os.path.exists("bad-response"):

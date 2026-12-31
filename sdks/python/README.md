@@ -270,14 +270,18 @@ class CalledTool(Judge):
 - For results that aren't better or worse, return a metric: a count per
   item, like `Score.metric(self.name, {"search_issues": 3, "read_file": 0})`.
   Counts are 0 or more, and `True` and `False` count as 1 and 0. A metric
-  never counts toward pass or fail.
+  doesn't count toward pass or fail by default.
 
-A case passes when every score reaches its judge's `threshold`, 1 unless the
-judge sets one, and fails when any is lower. Set `threshold = 0.75` on a judge
-to pass its scores of 0.75 and up. It's skipped
-when it has no scores, which counts as neither, and errors when the runner or a
-judge raised. A case whose runner raised isn't judged. A judge that raises
-gets its error in place of a score.
+A judge's `conclusion()` decides whether each of its scores passed or failed,
+and a case's status is its worst score's conclusion. By default a score passes
+at the judge's `threshold`, 1 unless the judge sets one: set `threshold = 0.75`
+to pass scores of 0.75 and up. Override `conclusion()` to decide another way.
+It returns `"passed"`, `"failed"` or `"error"`, or `None` for a score that
+doesn't count.
+
+A case is skipped when no score counts, and errors when the runner or a judge
+raised. A case whose runner raised isn't judged. A judge that raises gets its
+error in place of a score.
 
 For settings that change per run, like a rubric, pass
 `--judge-args '{"called_tool": {...}}'`, keyed by the judge's name. The judge

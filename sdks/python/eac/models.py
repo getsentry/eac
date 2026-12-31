@@ -120,8 +120,9 @@ class Score:
         metadata: dict[str, Any] | None = None,
         llm_judge_metrics: LLMMetrics | None = None,
     ) -> Score:
-        """A count per item, like each tool the agent called, which never
-        counts toward pass or fail. True and False count as 1 and 0."""
+        """A count per item, like each tool the agent called. It doesn't count
+        toward pass or fail unless its judge's conclusion() says so. True and
+        False count as 1 and 0."""
         return cls(
             name=name,
             type="metric",

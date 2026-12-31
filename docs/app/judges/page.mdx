@@ -106,9 +106,9 @@ def conversation(atif):
 
 `metadata` is saved with the score, so you can see which question failed. `llm_judge_metrics` records what judging cost, kept apart from what the agent cost.
 
-## Passing below 1
+## Passing and failing
 
-A score passes at 1 unless its judge sets a `threshold`, the lowest score that passes, above 0 and up to 1. To pass the triage when either question holds:
+A judge's `conclusion()` decides whether each of its scores passed or failed, and a case's status is its worst score's conclusion. By default a score passes at 1, unless its judge sets a `threshold`, the lowest score that passes, above 0 and up to 1. To pass the triage when either question holds:
 
 ```python
 class TriageLLMJudge(Judge):
@@ -116,11 +116,13 @@ class TriageLLMJudge(Judge):
     threshold = 0.5  # 0.5 and 1 pass, 0 fails
 ```
 
-Each score saves its judge's threshold, so the results show why it passed.
+To decide another way, override `conclusion()`. It gets the judge's score and returns `"passed"`, `"failed"` or `"error"`, or `None` for a score that doesn't count. By default [metrics](#metrics) and scores of `None` don't count.
+
+Each score saves its conclusion, so the results show which scores failed a case.
 
 ## Metrics
 
-Some results aren't better or worse, like which tools the agent called. Return `Score.metric()` with a count for each item instead of fitting them into 0 to 1. A metric is saved and shown with the case's scores, but it never passes or fails the case.
+Some results aren't better or worse, like which tools the agent called. Return `Score.metric()` with a count for each item instead of fitting them into 0 to 1. A metric is saved and shown with the case's scores, but it doesn't pass or fail the case.
 
 <LanguageCode>
 
@@ -136,7 +138,7 @@ from agent import FUNCTIONS  # the agent's tools, by name
 class ToolsJudge(Judge):
     """Counts how many times the agent called each of its tools.
     More calls aren't better or worse, so it's a metric. 
-    A metric never passes or fails a case."""
+    By default, a metric doesn't pass or fail a case."""
 
     name = "tools"
 
@@ -166,6 +168,16 @@ return Score.metric(self.name, {o: o == outcome for o in OUTCOMES})
 ```
 
 The results table lists each item under its case with its count, 0s included. [Online runs](/online-evals) report each item's average over the cases that list it, or the share of cases it happened in when every count is 0 or 1.
+
+To fail a case on a metric anyway, override its judge's [`conclusion()`](#passing-and-failing). This judge still counts each tool, but fails a case that made more than 10 calls:
+
+```python
+class ToolBudgetJudge(ToolsJudge):
+    name = "tool_budget"
+
+    def conclusion(self, score):
+        return "failed" if sum(score.items.values()) > 10 else "passed"
+```
 
 ## Settings per run
 

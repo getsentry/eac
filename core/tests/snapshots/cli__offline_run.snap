@@ -18,7 +18,7 @@ RESULTS
   |       characters | 4              |          |
   +------------------+----------------+----------+
 
-  Below threshold
+  Failures
     chat/wrong › matches: replied 'nope'
 
   2 cases  1 passed  1 failed  0 errored

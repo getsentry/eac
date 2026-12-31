@@ -472,7 +472,7 @@ fn cases_without_a_score_are_skipped_and_dont_fail_the_run() {
 }
 
 #[test]
-fn metrics_are_recorded_but_never_pass_or_fail() {
+fn metrics_are_recorded_but_dont_count_without_a_conclusion() {
     let p = Project::new(&base());
     p.write("metric-judge", "");
     // wrong still fails on its score, and greets passes with a 0 in its metric.
@@ -481,15 +481,35 @@ fn metrics_are_recorded_but_never_pass_or_fail() {
     let greets = &p.json(&p.latest().join("results/chat.json"))["cases"][0];
     assert_eq!(greets["status"], "passed");
     assert_eq!(greets["judge_results"][0]["type"], "standard");
+    assert_eq!(greets["judge_results"][0]["conclusion"], "passed");
     assert_eq!(
         greets["judge_results"][1],
         json!({
             "name": "reply",
             "type": "metric",
             "score": null,
+            "conclusion": null,
             "items": [{"name": "thanked", "count": 0.0}, {"name": "characters", "count": 5.0}],
         })
     );
+}
+
+#[test]
+fn a_case_gets_its_worst_scores_conclusion() {
+    let p = Project::new(&base());
+    p.write("metric-judge", "");
+    p.write("failing-metric", "");
+    // greets' own judge passes it, but its metric's judge fails it.
+    p.eac(&["offline", "run", "chat"])
+        .code(1)
+        .says("chat/greets › reply: didn't say thanks")
+        .says("0 passed")
+        .says("2 failed");
+
+    let greets = &p.json(&p.latest().join("results/chat.json"))["cases"][0];
+    assert_eq!(greets["status"], "failed");
+    assert_eq!(greets["judge_results"][0]["conclusion"], "passed");
+    assert_eq!(greets["judge_results"][1]["conclusion"], "failed");
 }
 
 #[test]
@@ -535,6 +555,7 @@ fn a_judge_that_raises_errors_its_case() {
     let greets = &p.json(&p.latest().join("results/chat.json"))["cases"][0];
     assert_eq!(greets["status"], "error");
     assert_eq!(greets["judge_results"][0]["score"], 1.0);
+    assert_eq!(greets["judge_results"][1]["conclusion"], "error");
     assert_eq!(greets["judge_results"][1]["error"], "TimeoutError: the LLM timed out");
 }
 

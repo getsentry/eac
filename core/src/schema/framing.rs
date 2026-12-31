@@ -8,7 +8,7 @@ use super::fields::nullable;
 use super::types::Object;
 
 /// Workers must report exactly this in their ready line.
-pub const VERSION: i64 = 1;
+pub const VERSION: i64 = 2;
 
 #[derive(Serialize, JsonSchema)]
 #[schemars(rename = "Request", bound = "")]

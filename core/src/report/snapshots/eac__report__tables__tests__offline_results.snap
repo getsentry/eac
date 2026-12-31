@@ -24,7 +24,7 @@ RESULTS
   |       fetch_page                                        | 0              |          |
   | product_questions/explain_trace_explorer_sampling       | FAILED         | 28.81s   |
   |   └ no_sentry_tools                                     | 0.5            |          |
-  |   └ read_linked_page                                    |                |          |
+  |   └ read_linked_page                                    | failed         |          |
   |       read                                              | 0              |          |
   | product_questions/explain_trace_explorer_connected_data | ERROR          | 28.81s   |
   |   └ facts                                               | —              |          |
@@ -35,8 +35,9 @@ RESULTS
     product_questions/explain_trace_explorer_connected_data › facts: TimeoutError: the LLM timed out
     product_questions/explain_trace_explorer_connected_data: RuntimeError: the agent crashed
 
-  Below threshold
+  Failures
     product_questions/explain_trace_explorer_sampling › no_sentry_tools: called sentry_search
+    product_questions/explain_trace_explorer_sampling › read_linked_page: didn't read the linked page
 
   4 cases  1 passed  1 failed  1 errored  1 skipped
   judged in 1m 35s

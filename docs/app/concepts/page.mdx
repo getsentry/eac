@@ -28,4 +28,4 @@ An offline run has three phases:
 
 ## Passing and failing
 
-A case passes when every judge gives it a 1, or at least the judge's [threshold](/judges#passing-below-1) when it sets one. Anything lower is a failure, and if your runner or a judge throws, the case errors. [Metrics](/judges#metrics) never count either way. A case no judge scored is skipped, which counts as neither. Online runs just report average scores, so they never fail.
+Each judge decides whether its score passed or failed. By default a score passes at 1, or at least the judge's [threshold](/judges#passing-and-failing) when it sets one, and anything lower fails, while [metrics](/judges#metrics) and scores of `None` count as neither. A case's status comes from its worst score: it errors if your runner or a judge throws, fails when any score fails, and passes otherwise. A case with no score that counts is skipped. Online runs just report average scores, so they never fail.

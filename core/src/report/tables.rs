@@ -1,10 +1,10 @@
 use super::format::{format_duration, format_number, format_score, plural};
 use super::{first_line, heading, paint, BOLD, DIM, GREEN, RED, YELLOW};
 use crate::eac::{MetricStat, Status, Summary};
-use crate::schema::{Score, ScoreType};
+use crate::schema::{Score, ScoreConclusion, ScoreType};
 
-/// Prints the results table, then any errors and the explanations for
-/// scores below their threshold.
+/// Prints the results table, then any errors and the explanations for failed
+/// scores.
 pub fn print_summary(s: &Summary) {
     eprintln!("{}", summary(s).join("\n"));
 }
@@ -37,12 +37,18 @@ fn offline(s: &Summary, out: &mut Vec<String>) {
         rows.push(vec![name.clone(), status, format_duration(r.duration_seconds)]);
         for sc in &r.judge_results {
             score_rows(sc, &mut rows);
-            if let Some(error) = &sc.error {
-                errors.push(format!("{name} › {}: {}", sc.name, first_line(error)));
-            }
             let explanation = sc.explanation.as_deref().unwrap_or_default();
-            if sc.passed() == Some(false) && !explanation.is_empty() {
-                misses.push(format!("{name} › {}: {}", sc.name, first_line(explanation)));
+            match sc.conclusion {
+                Some(ScoreConclusion::Error) => {
+                    // A judge that errors without raising says why in its
+                    // explanation.
+                    let why = sc.error.as_deref().unwrap_or(explanation);
+                    errors.push(format!("{name} › {}: {}", sc.name, first_line(why)));
+                }
+                Some(ScoreConclusion::Failed) if !explanation.is_empty() => {
+                    misses.push(format!("{name} › {}: {}", sc.name, first_line(explanation)));
+                }
+                _ => {}
             }
         }
         if !r.error.is_empty() {
@@ -51,7 +57,7 @@ fn offline(s: &Summary, out: &mut Vec<String>) {
     }
     out.push(table(&["Case", "Status / score", "Duration"], &rows));
     list("Errors", RED, &errors, out);
-    list("Below threshold", DIM, &misses, out);
+    list("Failures", DIM, &misses, out);
 
     let mut totals = vec![
         paint(BOLD, &format!("{} {}", s.total, plural(s.total, "case", "cases"))),
@@ -67,12 +73,15 @@ fn offline(s: &Summary, out: &mut Vec<String>) {
 }
 
 /// A score's row under its case. A metric gets a row per item, so a long one
-/// stays narrow, and shows every count, 0s dimmed.
+/// stays narrow, and shows every count, 0s dimmed. Its own row only says
+/// whether it failed.
 fn score_rows(sc: &Score, rows: &mut Vec<Vec<String>>) {
     let name = format!("  └ {}", sc.name);
+    let failed = sc.conclusion == Some(ScoreConclusion::Failed);
     let value = match sc.kind {
-        ScoreType::Standard if sc.passed() == Some(false) => paint(RED, &format_score(sc.score)),
+        ScoreType::Metric if failed => paint(RED, "failed"),
         ScoreType::Metric if !sc.items.is_empty() => String::new(),
+        _ if failed => paint(RED, &format_score(sc.score)),
         _ => format_score(sc.score),
     };
     rows.push(vec![name, value, String::new()]);
@@ -107,8 +116,7 @@ fn online(s: &Summary, out: &mut Vec<String>) {
     }
 
     let cases = paint(BOLD, &format!("{} {}", s.total, plural(s.total, "case", "cases")));
-    let below =
-        paint(DIM, &format!("{} below threshold or errored; see results/", s.failed + s.errors));
+    let below = paint(DIM, &format!("{} failed or errored; see results/", s.failed + s.errors));
     out.push(format!("\n  {cases}  {below}"));
     out.push(dim_line(&format!("judged in {}", format_duration(s.duration_seconds))));
 }
@@ -215,8 +223,16 @@ mod tests {
         without_colors(&lines.join("\n"))
     }
 
+    /// Passed at 1 and failed below, as judges do by default.
     fn score(name: &str, value: f64) -> Score {
-        Score { name: name.into(), score: Some(value), ..Score::default() }
+        let conclusion =
+            if value >= 1.0 { ScoreConclusion::Passed } else { ScoreConclusion::Failed };
+        Score {
+            name: name.into(),
+            score: Some(value),
+            conclusion: Some(conclusion),
+            ..Score::default()
+        }
     }
 
     fn metric(name: &str, counts: &[(&str, f64)]) -> Score {
@@ -259,9 +275,9 @@ mod tests {
             ("save-query", 0.0),
             ("sampled-data", 1.0),
         ];
-        // Reaches its threshold, so it isn't listed below the table.
+        // Its judge passes it below 1, so it isn't listed below the table.
         let rubric = Score {
-            threshold: Some(0.75),
+            conclusion: Some(ScoreConclusion::Passed),
             explanation: Some("missed the sampling caveat".into()),
             ..score("rubric", 0.75)
         };
@@ -276,10 +292,16 @@ mod tests {
                 metric("tools", &[("search_docs", 3.0), ("fetch_page", 0.0)]),
             ],
         );
+        // Its judge fails it for not reading the page.
+        let unread = Score {
+            conclusion: Some(ScoreConclusion::Failed),
+            explanation: Some("didn't read the linked page".into()),
+            ..metric("read_linked_page", &[("read", 0.0)])
+        };
         let mut failed = case(
             "explain_trace_explorer_sampling",
             Status::Failed,
-            vec![score("no_sentry_tools", 0.5), metric("read_linked_page", &[("read", 0.0)])],
+            vec![score("no_sentry_tools", 0.5), unread],
         );
         failed.judge_results[0].explanation = Some("called sentry_search\nthen more".into());
         let mut errored = case(
@@ -288,6 +310,7 @@ mod tests {
             vec![Score {
                 name: "facts".into(),
                 kind: ScoreType::Metric,
+                conclusion: Some(ScoreConclusion::Error),
                 error: Some("TimeoutError: the LLM timed out".into()),
                 ..Score::default()
             }],

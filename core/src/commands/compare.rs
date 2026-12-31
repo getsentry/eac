@@ -10,7 +10,7 @@ use crate::eac::{select, ArmRef, Comparison, Dataset, Discovered, Engine, Manife
 use crate::report::{self, join_or_none};
 use crate::schema::Mode;
 
-/// Runs each arm as its own run and prints them side by side. Failing cases
+/// Runs each arm as its own run and prints them side by side. Failing judges
 /// don't fail the command, since a comparison reports rather than gates.
 pub fn compare(a: &CompareArgs) -> Result<()> {
     let mut engine = a.scope.project.engine()?;
@@ -101,7 +101,7 @@ fn compare_dataset(
         report::phase(&format!("arm {arm}"));
         info!("run {}", run.id);
         let summary = setup_execute_judge(engine, &run, &m, a.keep_fixtures)?;
-        rows.push((arm, run.id, summary));
+        rows.push((arm, run.id, summary.judges));
     }
     report::print_comparison(&format!("compare {label}"), &rows);
     Ok(())

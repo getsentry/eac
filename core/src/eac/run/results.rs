@@ -8,7 +8,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-use super::cases::{Output, Scored, Status};
+use super::cases::{Output, Scored};
 use super::manifest::{Dataset, Manifest};
 use crate::eac::Source;
 use crate::schema::{schema_settings, Case, Metrics, Object, Score, Window};
@@ -73,7 +73,6 @@ pub struct OnlineArgs {
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct CaseResult {
     pub name: String,
-    pub status: Status,
     pub input: Object,
     /// Null if the runner failed.
     pub run_results: Option<Object>,
@@ -108,7 +107,6 @@ pub fn case_result(case: &Case, out: &Output, scored: &Scored, llm_metrics: Metr
     }
     CaseResult {
         name: case.name.clone(),
-        status: scored.status,
         input: out.input.clone().unwrap_or_default(),
         run_results: out.run_results.clone(),
         expected_output: case.expected_output.clone(),

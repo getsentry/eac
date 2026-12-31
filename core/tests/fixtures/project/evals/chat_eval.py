@@ -196,28 +196,20 @@ def judge(case, run_results, judges, fixture_results, atif):
     )
     ok = run_results["reply"] == case["expected_output"]["reply"]
     judge_results = [
-        with_conclusion(
-            {
-                "name": name,
-                "score": 1.0 if ok else 0.0,
-                "explanation": None if ok else f"replied {run_results['reply']!r}",
-                "metadata": {"fixture_results": sorted(fixture_results)},
-            }
-        )
+        {
+            "name": name,
+            "score": 1.0 if ok else 0.0,
+            "conclusion": "passed" if ok else "failed",
+            "explanation": None if ok else f"replied {run_results['reply']!r}",
+            "metadata": {"fixture_results": sorted(fixture_results)},
+        }
         for name in judges or ["matches"]
     ]
     if os.path.exists("broken-judge"):
-        judge_results.append({"name": "flaky", "conclusion": "error", "error": "TimeoutError: the LLM timed out"})
+        judge_results.append({"name": "flaky", "conclusion": "error", "explanation": "TimeoutError: the LLM timed out"})
     if os.path.exists("metric-judge"):
         judge_results.append(reply_metric(run_results["reply"]))
     return {"judge_results": judge_results}
-
-
-def with_conclusion(score):
-    """The score with the conclusion SDKs reach by default: passed at 1,
-    failed below, and none without a score."""
-    value = score["score"]
-    return {**score, "conclusion": None if value is None else "passed" if value >= 1 else "failed"}
 
 
 def reply_metric(reply):
@@ -255,7 +247,10 @@ def online_judge(case, judges, judge_args, atif):
     )
     reply = (case.get("run_results") or {}).get("reply", "")
     checks = {"nonempty": bool(reply), "polite": "thanks" in reply}
-    judge_results = [with_conclusion({"name": j, "score": 1.0 if checks[j] else 0.0}) for j in judges]
+    judge_results = [
+        {"name": j, "score": 1.0 if checks[j] else 0.0, "conclusion": "passed" if checks[j] else "failed"}
+        for j in judges
+    ]
     if os.path.exists("metric-judge"):
         judge_results.append(reply_metric(reply))
     return {"judge_results": judge_results}

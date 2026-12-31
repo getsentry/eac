@@ -358,7 +358,6 @@ class Score(TypedDict):
     """
     Decided by the judge. Null doesn't count toward pass or fail.
     """
-    error: NotRequired[str | None]
     explanation: NotRequired[str | None]
     items: NotRequired[list[MetricItem]]
     """

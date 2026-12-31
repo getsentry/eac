@@ -35,7 +35,7 @@ class FoundIssueJudge(Judge):
 
 `case.fixture_results` holds what the case's fixtures set up, by name, the same as the runner saw. This judge needs them because the issue's ID only exists once the fixture has created it.
 
-If the judge doesn't apply to a case, return `None`. A score of `None` is saved but doesn't count toward pass or fail. If a judge throws, its score records the error instead, and the case errors.
+If the judge doesn't apply to a case, return `None`. A score of `None` is saved but doesn't count toward pass or fail. If a judge throws, its score concludes `Conclusion.ERROR`, with the exception as its explanation.
 
 ## Reading ATIF documents
 
@@ -108,17 +108,17 @@ def conversation(atif):
 
 ## Passing and failing
 
-A judge's `conclusion()` decides whether each of its scores passed or failed, and a case's status is its worst score's conclusion. By default a score passes at 1, unless its judge sets a `threshold`, the lowest score that passes, above 0 and up to 1. To pass the triage when either question holds:
+A judge's `conclusion()` decides whether each of its scores passed or failed, and an offline run fails if any failed. By default a score of 1 passes and anything lower fails, while [metrics](#metrics) and scores of `None` don't count.
+
+To decide another way, override `conclusion()`. It gets the judge's score and returns a `Conclusion`, `PASSED`, `FAILED` or `ERROR`, or `None` for a score that doesn't count. To pass the triage when either question holds:
 
 ```python
 class TriageLLMJudge(Judge):
     name = "triage_llm_judge"
-    threshold = 0.5  # 0.5 and 1 pass, 0 fails
+
+    def conclusion(self, score):
+        return Conclusion.PASSED if score.score >= 0.5 else Conclusion.FAILED
 ```
-
-To decide another way, override `conclusion()`. It gets the judge's score and returns `"passed"`, `"failed"` or `"error"`, or `None` for a score that doesn't count. By default [metrics](#metrics) and scores of `None` don't count.
-
-Each score saves its conclusion, so the results show which scores failed a case.
 
 ## Metrics
 
@@ -176,7 +176,7 @@ class ToolBudgetJudge(ToolsJudge):
     name = "tool_budget"
 
     def conclusion(self, score):
-        return "failed" if sum(score.items.values()) > 10 else "passed"
+        return Conclusion.FAILED if sum(score.items.values()) > 10 else Conclusion.PASSED
 ```
 
 ## Settings per run

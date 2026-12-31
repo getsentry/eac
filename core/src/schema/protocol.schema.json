@@ -740,12 +740,6 @@
           ],
           "description": "Decided by the judge. Null doesn't count toward pass or fail."
         },
-        "error": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "explanation": {
           "type": [
             "string",

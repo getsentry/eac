@@ -89,10 +89,9 @@ These types show up in the params and results of many methods:
 // Score: 0..1, or null
 {"name": "regex", "type": "standard",        // type: optional, defaults to standard
  "score": 1.0,
- "conclusion": "passed",                     // the judge's: passed, failed or error. null doesn't count toward pass or fail
+ "conclusion": "passed",                     // passed, failed or error, or null to not count
  "explanation": null, "metadata": {},
- "llm_judge_metrics": Metrics,               // optional: what an LLM judge spent on this score
- "error": "TimeoutError: ..."}               // optional: why the judge raised instead of scoring
+ "llm_judge_metrics": Metrics}               // optional: what an LLM judge spent on this score
 
 // A metric Score counts per item instead. score is null, and items has at least one item,
 // with unique names and counts of 0 or more, in display order.
@@ -187,9 +186,9 @@ Params: `{"dataset", "case", "judges"?, "fixture_results": {name: fixture_result
 
 Scores one case's run results and returns `{"judge_results": [Score]}`.
 
-- Each judge decides its Score's `conclusion`. By default, a standard score passes at the judge's threshold or above, 1 unless the judge sets one, and metrics and null scores get no conclusion. SDKs should let a judge decide another way.
-- eac gives the case its worst score's conclusion as its status, `error` before `failed` before `passed`, and skips a case where no score has one.
-- A judge that raises gets a Score with the conclusion `error`, its `error` and no `score`.
+- Each judge decides its Score's `conclusion`. By default, a standard score of 1 passes and a lower one fails, and metrics and null scores get no conclusion. SDKs should let a judge decide another way.
+- eac fails an offline run when any conclusion is `failed` or `error`.
+- A judge that raises gets a Score with the conclusion `error`, the exception as its `explanation`, and no `score`.
 - `case` carries its `run_results` and `conversation_id`. A case whose runner failed isn't judged.
 - `judges`, when given, names judges to score with instead of the case's own. Online, they're the run's picked judges, named in the DatasetRef. In a comparison, build each one from the class of the case's judge with that name.
 - `judge_args` is `--judge-args`, keyed by judge name.

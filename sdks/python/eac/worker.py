@@ -29,7 +29,7 @@ from eac import protocol as wire
 from eac._version import __version__
 from eac.credential import Credential
 from eac.judge import Judge
-from eac.models import Case, LLMMetrics, Score, Window, stable_hash
+from eac.models import Case, Conclusion, LLMMetrics, Score, Window, stable_hash
 from eac.runner import OfflineRunner, OnlineRunner, Runner
 from eac.fixture.fixture import Fixture
 
@@ -327,28 +327,25 @@ class LoadedDataset:
 
 def _score(judge: Judge, case: Case, atif: AtifTrajectoriesDocument) -> wire.Score | None:
     """The judge's score with its conclusion, or None if it doesn't apply. A
-    judge that raises gets its error instead of a score, which errors the
-    case."""
+    judge that raises concludes error, with the exception as its explanation."""
     try:
         score = _call(judge.judge, case, atif)
         if score is None:
             return None
         if not isinstance(score, Score):
             raise WorkerError(f"returned {type(score).__name__}, not a Score or None")
-        threshold = judge.threshold
-        if isinstance(threshold, bool) or not isinstance(threshold, (int, float)) or not 0 < threshold <= 1:
-            raise WorkerError(f"threshold must be above 0 and up to 1, got {threshold!r}")
         conclusion = _call(judge.conclusion, score)
-        if conclusion not in ("passed", "failed", "error", None):
-            raise WorkerError(f"conclusion() must return 'passed', 'failed', 'error' or None, got {conclusion!r}")
+        if conclusion is not None and not isinstance(conclusion, Conclusion):
+            raise WorkerError(f"conclusion() must return a Conclusion or None, got {conclusion!r}")
     except Exception as exc:
         name = getattr(judge, "name", type(judge).__name__)
-        return {"name": name, "conclusion": "error", "error": f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"}
+        explanation = f"{type(exc).__name__}: {exc}\n{traceback.format_exc()}"
+        return {"name": name, "conclusion": "error", "explanation": explanation}
     result: wire.Score = {
         "name": score.name,
         "type": score.type,
         "score": score.score,
-        "conclusion": conclusion,
+        "conclusion": cast("wire.ScoreConclusion | None", conclusion),
         "explanation": score.explanation,
         "metadata": score.metadata,
     }

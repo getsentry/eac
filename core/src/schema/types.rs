@@ -110,15 +110,9 @@ pub struct Score {
     /// The judge's own LLM usage.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub llm_judge_metrics: Option<Metrics>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
 }
 
-// Worst last: a case's status comes from the greatest of its scores'
-// conclusions.
-#[derive(
-    Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize, JsonSchema,
-)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
 #[serde(rename_all = "lowercase")]
 pub enum ScoreConclusion {
     Passed,

@@ -97,14 +97,10 @@
             "string",
             "null"
           ]
-        },
-        "status": {
-          "$ref": "#/$defs/Status"
         }
       },
       "required": [
         "name",
-        "status",
         "input",
         "run_results",
         "expected_output",
@@ -265,12 +261,6 @@
           ],
           "description": "Decided by the judge. Null doesn't count toward pass or fail."
         },
-        "error": {
-          "type": [
-            "string",
-            "null"
-          ]
-        },
         "explanation": {
           "type": [
             "string",
@@ -408,16 +398,6 @@
         "trigger"
       ],
       "type": "object"
-    },
-    "Status": {
-      "description": "The worst of its scores' conclusions: `error`, then `failed`, then `passed`. `error` too when the runner failed, and `skipped` when no score has a conclusion.",
-      "enum": [
-        "passed",
-        "failed",
-        "error",
-        "skipped"
-      ],
-      "type": "string"
     },
     "Trigger": {
       "description": "What started the run: the workflow's event on GitHub Actions, `ci` on other CI services, and `local` outside CI.",

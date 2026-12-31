@@ -45,8 +45,8 @@ const EXAMPLES = {
       description: 'eac sets up fixtures, runs each case, judges the output and prints the results.',
       result: (
         <>
-          It prints the run at the top of this page: <InlineCode>greeting</InlineCode> passes,{' '}
-          <InlineCode>goodbye</InlineCode> fails.
+          It prints the run at the top of this page: <InlineCode>greets_judge</InlineCode> passes{' '}
+          <InlineCode>greeting</InlineCode> and fails <InlineCode>goodbye</InlineCode>.
         </>
       ),
     },
@@ -67,19 +67,19 @@ ${B}JUDGE${X}
   ${D}chat/goodbye judged${X}
 
 ${B}RESULTS${X}
-  +------------------+----------------+----------+
-  | Case             | Status / score | Duration |
-  +==================+================+==========+
-  | chat/greeting    | ${G}PASSED        ${X} | 0.84s    |
-  |   └ greets_judge | 1              |          |
-  | chat/goodbye     | ${R}FAILED        ${X} | 0.61s    |
-  |   └ greets_judge | 0              |          |
-  +------------------+----------------+----------+
+  +------------------+-------+------------+----------+
+  | Case             | Score | Conclusion | Duration |
+  +==================+=======+============+==========+
+  | chat/greeting    |       |            | 0.84s    |
+  |   └ greets_judge | 1     | ${G}passed${X}     |          |
+  | chat/goodbye     |       |            | 0.61s    |
+  |   └ greets_judge | 0     | ${R}failed${X}     |          |
+  +------------------+-------+------------+----------+
 
   ${B}Failures${X}
     ${D}chat/goodbye › greets_judge: no greeting in 'Goodbye! Take care.'${X}
 
-  ${B}2 cases${X}  ${G}1 passed${X}  ${R}1 failed${X}  ${Y}0 errored${X}`,
+  ${B}2 cases${X}`,
   },
   online: {
     summary: 'Online evals judge what your AI system already did in production. Nothing is re-run.',
@@ -120,7 +120,7 @@ ${B}RESULTS${X}
   | greets_judge | 0.667      | 3     |
   +--------------+------------+-------+
 
-  ${B}3 cases${X}  ${D}1 failed or errored${X}`,
+  ${B}3 cases${X}`,
   },
 };
 

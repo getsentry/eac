@@ -5,9 +5,9 @@ from collections.abc import Mapping
 
 
 class Credential(ABC):
-    """Credentials a seed/runner/judge requires, such as a token in .env or a CLI login.
+    """Credentials a fixture/runner/judge requires, such as a token in .env or a CLI login.
 
-    List them in `credentials` on a Seed, Judge or runner. Before each phase,
+    List them in `credentials` on a Fixture, Judge or runner. Before each phase,
     eac checks every credential the phase needs and stops if one isn't set up.
     """
 

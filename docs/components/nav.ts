@@ -36,7 +36,7 @@ export const NAV: NavSection[] = [
         title: 'Offline evals',
         items: [
           {title: 'Cases and runners', href: '/cases-and-runners'},
-          {title: 'Seeds', href: '/seeds'},
+          {title: 'Fixtures', href: '/fixtures'},
           {title: 'Comparing variants', href: '/comparing-variants'},
         ],
       },

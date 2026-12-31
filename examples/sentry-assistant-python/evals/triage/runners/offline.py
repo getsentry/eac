@@ -9,10 +9,10 @@ from evals.triage.credentials.sentry import SentryLogin
 
 
 class OfflineTriageRunner(OfflineRunner):
-    """Runs the agent on each case's alert, about the release the seed made."""
+    """Runs the agent on each case's alert, about the release the fixture made."""
 
     credentials = [OpenRouterKey(), SentryLogin()]
 
     def run_case(self, case: Case) -> tuple[dict[str, Any], AtifTrajectoriesDocument]:
-        alert = case.input["alert"].format(release=case.seed_results["incident"]["release"])
+        alert = case.input["alert"].format(release=case.fixture_results["incident"]["release"])
         return triage(alert, model=self.args.get("model", DEFAULT_MODEL))

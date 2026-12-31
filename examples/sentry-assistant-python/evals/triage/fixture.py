@@ -3,7 +3,7 @@ import time
 from typing import Any
 
 import sentry_sdk
-from eac import Seed
+from eac import Fixture
 
 from app import app
 from evals.triage.credentials.sentry import SentryLogin
@@ -18,7 +18,7 @@ REQUESTS = {
 }
 
 
-class Incident(Seed):
+class Incident(Fixture):
     """Releases a new version of the shop, sends it a request for each error in REQUESTS, and waits for their issues to show up in Sentry."""
 
     name = "incident"
@@ -53,6 +53,6 @@ class Incident(Seed):
             time.sleep(2)
         raise TimeoutError(f"the {error} issue didn't show up in Sentry within 2 minutes")
 
-    def cleanup(self, seed_results: dict[str, Any]) -> None:
-        for short_id in seed_results["issues"].values():
+    def cleanup(self, fixture_results: dict[str, Any]) -> None:
+        for short_id in fixture_results["issues"].values():
             cli("issue", "resolve", f"{ORG}/{short_id}")

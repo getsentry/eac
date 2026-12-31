@@ -8,7 +8,7 @@ use serde_json::Value;
 
 use super::atif::AtifTrajectoriesDocument;
 use super::fields::{no_object, no_strings, nullable};
-use super::types::{Case, Credential, DatasetRef, Mode, Object, Phase, Score, Seed, Window};
+use super::types::{Case, Credential, DatasetRef, Fixture, Mode, Object, Phase, Score, Window};
 
 #[derive(Serialize, JsonSchema)]
 pub struct DiscoverParams<'a> {
@@ -40,10 +40,10 @@ pub struct ArgsValidateParams<'a> {
 #[derive(Serialize, JsonSchema)]
 pub struct CredentialsCheckParams<'a> {
     pub dataset: &'a DatasetRef,
-    /// The phases about to run. Seed needs the seeds' credentials, execute
+    /// The phases about to run. Setup needs the fixtures' credentials, execute
     /// the runner's and judge the judges'.
     pub phases: &'a [Phase],
-    /// The run's cases. Only their seeds and judges count. Offline only.
+    /// The run's cases. Only their fixtures and judges count. Offline only.
     #[serde(skip_serializing_if = "Vec::is_empty")]
     pub cases: Vec<&'a str>,
     /// Judges that replace the cases' own, as in args.validate.
@@ -74,37 +74,37 @@ pub struct CredentialsLoginResult {
 }
 
 #[derive(Serialize, JsonSchema)]
-pub struct SeedSetupParams<'a> {
+pub struct FixtureSetupParams<'a> {
     pub dataset: &'a DatasetRef,
-    pub seed: &'a Seed,
+    pub fixture: &'a Fixture,
 }
 
 #[derive(Default, Deserialize, JsonSchema)]
-pub struct SeedSetupResult {
-    /// What the seed's setup returned. Saved for later phases, so it must be
+pub struct FixtureSetupResult {
+    /// What the fixture's setup returned. Saved for later phases, so it must be
     /// JSON.
     #[serde(default, deserialize_with = "nullable")]
-    pub seed_results: Object,
-    /// The seed's own cache had it, so nothing was set up.
+    pub fixture_results: Object,
+    /// The fixture's own cache had it, so nothing was set up.
     #[serde(default)]
     pub from_cache: bool,
 }
 
 #[derive(Serialize, JsonSchema)]
-pub struct SeedTeardownParams<'a> {
+pub struct FixtureTeardownParams<'a> {
     pub dataset: &'a DatasetRef,
-    pub seed: &'a Seed,
-    /// What seed.setup returned.
-    pub seed_results: &'a Object,
+    pub fixture: &'a Fixture,
+    /// What fixture.setup returned.
+    pub fixture_results: &'a Object,
 }
 
 #[derive(Serialize, JsonSchema)]
 pub struct CaseRunParams<'a> {
     pub dataset: &'a DatasetRef,
     pub case: &'a Case,
-    /// Each seed's results, by seed name.
+    /// Each fixture's results, by fixture name.
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub seed_results: BTreeMap<&'a str, &'a Object>,
+    pub fixture_results: BTreeMap<&'a str, &'a Object>,
     #[serde(skip_serializing_if = "no_object")]
     pub args: &'a Object,
 }
@@ -128,7 +128,7 @@ pub struct CaseJudgeParams<'a> {
     #[serde(skip_serializing_if = "no_strings")]
     pub judges: &'a [String],
     #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    pub seed_results: BTreeMap<&'a str, &'a Object>,
+    pub fixture_results: BTreeMap<&'a str, &'a Object>,
     /// --judge-args, by judge name.
     #[serde(skip_serializing_if = "no_object")]
     pub judge_args: &'a Object,

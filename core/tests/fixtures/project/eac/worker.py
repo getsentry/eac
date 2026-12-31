@@ -54,18 +54,18 @@ def handle(method, p):
     if method == "args.validate":
         ds.validate_args(p["mode"], p.get("args", {}), p.get("judges", []), p.get("judge_args", {}))
         return {}
-    if method == "seed.setup":
-        return ds.seed_setup(p["seed"])
-    if method == "seed.teardown":
-        ds.seed_teardown(p["seed"], p.get("seed_results", {}))
+    if method == "fixture.setup":
+        return ds.fixture_setup(p["fixture"])
+    if method == "fixture.teardown":
+        ds.fixture_teardown(p["fixture"], p.get("fixture_results", {}))
         return {}
     if method == "case.run":
-        return ds.run_case(p["case"], p.get("seed_results", {}), p.get("args", {}))
+        return ds.run_case(p["case"], p.get("fixture_results", {}), p.get("args", {}))
     if method == "case.judge" and p["dataset"]["mode"] == "online":
         return ds.online_judge(p["case"], p["judges"], p.get("judge_args", {}), p["atif"])
     if method == "case.judge":
         case = p["case"]
-        return ds.judge(case, case["run_results"], p.get("judges", []), p.get("seed_results", {}), p["atif"])
+        return ds.judge(case, case["run_results"], p.get("judges", []), p.get("fixture_results", {}), p["atif"])
     if method == "online.execute":
         w = p["window"]
         return {"cases": ds.collect(w["since"], w["until"], w["limit"], w["sample_rate"], p.get("args", {}))}

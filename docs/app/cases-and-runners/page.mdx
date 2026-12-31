@@ -22,14 +22,14 @@ OFFLINE_CASES = [
         name="coupon",
         input={"alert": "Since {release} went out, customers say checkout fails when they use a coupon code."},
         expected_output={"error": "coupon", "function": "apply_coupon"},
-        seeds=[Incident()],
+        fixtures=[Incident()],
         judges=JUDGES,
     ),
     Case(
         name="false_alarm",
         input={"alert": "A customer says checkout has been broken since {release}. Is it?"},
         expected_output={"error": None, "function": None},
-        seeds=[Incident()],
+        fixtures=[Incident()],
         judges=JUDGES,
     ),
 ]
@@ -39,11 +39,11 @@ OFFLINE_CASES = [
 
 </LanguageCode>
 
-A case also has `run_results`, which is what your system returned, and `seed_results`, what each of its seeds' `setup()` returned, by seed name. eac fills in `seed_results` before your runner runs and `run_results` after, so your runner and judges can read them.
+A case also has `run_results`, which is what your system returned, and `fixture_results`, what each of its fixtures' `setup()` returned, by fixture name. eac fills in `fixture_results` before your runner runs and `run_results` after, so your runner and judges can read them.
 
 A few other options you might want:
 
-- `seeds=[...]` for fixtures the case needs. See [Seeds](/seeds).
+- `fixtures=[...]` for fixtures the case needs. See [Fixtures](/fixtures).
 - `enabled=False` to skip a case unless you ask for it by name.
 - `splits=["smoke"]` to group cases, then run a group with `--split smoke`.
 
@@ -68,7 +68,7 @@ class OfflineTriageRunner(OfflineRunner):
     credentials = [OpenRouterKey(), SentryLogin()]
 
     def run_case(self, case: Case) -> tuple[dict[str, Any], AtifTrajectoriesDocument]:
-        alert = case.input["alert"].format(release=case.seed_results["incident"]["release"])
+        alert = case.input["alert"].format(release=case.fixture_results["incident"]["release"])
         return triage(alert, model=self.args.get("model", DEFAULT_MODEL))
 ```
 
@@ -76,7 +76,7 @@ class OfflineTriageRunner(OfflineRunner):
 
 </LanguageCode>
 
-Return the run's results as plain JSON, with its [ATIF document](#atif-documents), and leave the scoring to your judges. Here `triage()` returns both, with an `AtifTrajectoriesDocument` the agent builds as it runs. Here the seed made a new release, so the runner reads it from `case.seed_results` and puts it in the alert. `self.args` is whatever was passed with `--args`, as a plain dict. eac doesn't check it, so check anything you rely on.
+Return the run's results as plain JSON, with its [ATIF document](#atif-documents), and leave the scoring to your judges. Here `triage()` returns both, with an `AtifTrajectoriesDocument` the agent builds as it runs. Here the fixture made a new release, so the runner reads it from `case.fixture_results` and puts it in the alert. `self.args` is whatever was passed with `--args`, as a plain dict. eac doesn't check it, so check anything you rely on.
 
 `credentials` lists what the runner needs, which eac checks before running anything. See [Credentials](/credentials).
 

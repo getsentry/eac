@@ -6,7 +6,7 @@ The protocol is defined by the Rust types in [`src/schema/`](src/schema). `make 
 
 ## How it works
 
-Workers (`python -m eac.worker`) import the user's datasets and do the real work: setting up seeds, running cases and judging outputs. Connections to outside services, like a seed cache shared between machines or where ATIF documents are fetched from, live in the user's seeds and runners, so the worker calls them too.
+Workers (`python -m eac.worker`) import the user's datasets and do the real work: setting up fixtures, running cases and judging outputs. Connections to outside services, like a fixture cache shared between machines or where ATIF documents are fetched from, live in the user's fixtures and runners, so the worker calls them too.
 
 eac starts each worker the first time it's needed, in the project root, and reuses it for the rest of the command.
 
@@ -51,11 +51,11 @@ Workers also get the variables in the `.env` in the project root, unless the rea
 Each phase sends its own methods, so a worker only needs to answer the ones for the phases it's used in:
 
 ```
-offline seed       discover → args.validate → seed.setup
+offline setup      discover → args.validate → fixture.setup
 offline execute    case.run
 offline judge      case.judge
-offline run        all three phases, then seed.teardown for uncached seeds (compare does the same for each arm)
-offline prune      discover → seed.teardown
+offline run        all three phases, then fixture.teardown for uncached fixtures (compare does the same for each arm)
+offline prune      discover → fixture.teardown
 online execute     discover → args.validate → online.execute
 online judge       args.validate → case.judge
 list               discover
@@ -72,9 +72,9 @@ These types show up in the params and results of many methods:
 {"name": "get_dsn", "input": {}, "expected_output": {},
  "run_results": {}, "conversation_id": "abc", // what the system produced: set by online.execute, and by eac when judging
  "splits": ["smoke"], "enabled": true,       // disabled cases run only when picked by name or split
- "seeds": [Seed], "judges": ["regex"]}       // judge names are for display; judges run in the worker
+ "fixtures": [Fixture], "judges": ["regex"]} // judge names are for display; judges run in the worker
 
-// Seed: key is a content hash, and seeds with the same key are set up once
+// Fixture: key is a content hash, and fixtures with the same key are set up once
 {"name": "project", "key": "4d950d98...",
  "cache": true}                              // false: torn down after each run (e.g. the agent mutates it)
 
@@ -129,21 +129,21 @@ eac calls this before setting anything up. `judges` is an online run's chosen ju
 
 - `args` is `--args` and `judge_args` is `--judge-args`, keyed by judge name, e.g. `{"llm_judge": {"rubric_file": "r.md"}}`. eac records them as given and sends them on to the runner and judges, and rejects judge names that no dataset uses. An SDK may return an error to reject them, but doesn't have to check them.
 
-### `seed.setup` / `seed.teardown`
+### `fixture.setup` / `fixture.teardown`
 
-- `seed.setup` takes `{"dataset", "seed"}` and returns `{"seed_results": {...}}`, whatever the seed's setup returned. It must be JSON, since later phases read it back from `seeds.json`.
-- `seed.teardown` takes `{"dataset", "seed", "seed_results"}`. eac sends it for uncached seeds after their run, and for cached ones from `eac offline prune`.
+- `fixture.setup` takes `{"dataset", "fixture"}` and returns `{"fixture_results": {...}}`, whatever the fixture's setup returned. It must be JSON, since later phases read it back from `fixtures.json`.
+- `fixture.teardown` takes `{"dataset", "fixture", "fixture_results"}`. eac sends it for uncached fixtures after their run, and for cached ones from `eac offline prune`.
 
-eac keeps cached seeds (`cache: true`) in `<artifacts>/seed-cache.json` and only sends `seed.setup` for one it doesn't have there. A seed can also have a cache of its own, shared between machines, like a bucket:
+eac keeps cached fixtures (`cache: true`) in `<artifacts>/fixture-cache.json` and only sends `fixture.setup` for one it doesn't have there. A fixture can also have a cache of its own, shared between machines, like a bucket:
 
-- In `seed.setup` for a cached seed, look the seed's `key` up in its own cache first. If it's there, return `{"seed_results": {...}, "from_cache": true}` without setting anything up. Otherwise set it up and save its results to its cache. A cache that fails to load or save should only warn.
-- In `seed.teardown` for a cached seed, remove `key` from its own cache before tearing the seed down, and fail without tearing it down if that fails, so no machine loads a fixture that's gone. `key` is the one the seed was set up with, which may not be the seed's current key.
+- In `fixture.setup` for a cached fixture, look the fixture's `key` up in its own cache first. If it's there, return `{"fixture_results": {...}, "from_cache": true}` without setting anything up. Otherwise set it up and save its results to its cache. A cache that fails to load or save should only warn.
+- In `fixture.teardown` for a cached fixture, remove `key` from its own cache before tearing the fixture down, and fail without tearing it down if that fails, so no machine loads a fixture that's gone. `key` is the one the fixture was set up with, which may not be the fixture's current key.
 
-`eac offline prune <dataset>` tears down the dataset's seeds in eac's local seed cache that none of its cases use, or all of them with `--all`. Seeds in a seed's own cache that no machine has locally are the seed's to clean up.
+`eac offline prune <dataset>` tears down the dataset's fixtures in eac's local fixture cache that none of its cases use, or all of them with `--all`. Fixtures in a fixture's own cache that no machine has locally are the fixture's to clean up.
 
 ### `case.run`
 
-Params: `{"dataset", "case", "seed_results": {name: seed_results}, "args"}`.
+Params: `{"dataset", "case", "fixture_results": {name: fixture_results}, "args"}`.
 
 Runs the system under test on one case and returns `{"run_results": {...}, "atif": AtifTrajectoriesDocument}`. The case's `conversation_id` is the ATIF document's first `session_id`.
 
@@ -181,7 +181,7 @@ A step copied from another trajectory, which has an `original_trajectory_id`, wa
 
 ### `case.judge`
 
-Params: `{"dataset", "case", "judges"?, "seed_results": {name: seed_results}, "judge_args"?, "atif"}`.
+Params: `{"dataset", "case", "judges"?, "fixture_results": {name: fixture_results}, "judge_args"?, "atif"}`.
 
 Scores one case's run results and returns `{"judge_results": [Score]}`.
 
@@ -203,9 +203,9 @@ Return only sampled runs: those whose id's SHA-256 has its first 8 bytes, as a b
 
 **Checking.** 
 
-Before the first phase of a command, eac sends `credentials.check {"dataset", "phases", "cases"?, "judges"?}`. `phases` are the ones about to run, from `seed`, `execute` and `judge`. `cases` are an offline run's picked case names, and `judges` replace the cases' own, as in `case.judge`. eac skips this when `$CI` is set.
+Before the first phase of a command, eac sends `credentials.check {"dataset", "phases", "cases"?, "judges"?}`. `phases` are the ones about to run, from `setup`, `execute` and `judge`. `cases` are an offline run's picked case names, and `judges` replace the cases' own, as in `case.judge`. eac skips this when `$CI` is set.
 
-Return `{"credentials": [Credential]}`, every distinct credential the phases need, checked: the picked cases' seeds' for `seed`, the runner's for `execute`, and the judges' for `judge`. Check them all at once, and report any that fail to check as not set up.
+Return `{"credentials": [Credential]}`, every distinct credential the phases need, checked: the picked cases' fixtures' for `setup`, the runner's for `execute`, and the judges' for `judge`. Check them all at once, and report any that fail to check as not set up.
 
 ```jsonc
 // Credential: a token, CLI login and so on. The id is the SDK's, and equal

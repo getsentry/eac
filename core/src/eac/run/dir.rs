@@ -9,9 +9,9 @@ use serde::de::DeserializeOwned;
 use serde::Serialize;
 
 use super::cases::Output;
+use super::fixtures::Fixtures;
 use super::manifest::Manifest;
 use super::results::RunResult;
-use super::seeds::Seeds;
 
 pub struct Run {
     pub id: String,
@@ -61,9 +61,9 @@ impl Run {
         Ok(Run { id, dir })
     }
 
-    /// What the seed phase saved: each seed's results.
-    pub fn seeds_file(&self) -> PathBuf {
-        self.dir.join("seeds.json")
+    /// What the setup phase saved: each fixture's results.
+    pub fn fixtures_file(&self) -> PathBuf {
+        self.dir.join("fixtures.json")
     }
 
     /// What the execute phase saved: outputs/<dataset>/<case>.json.
@@ -85,8 +85,8 @@ impl Run {
         write_json(&self.dir.join("manifest.json"), m)
     }
 
-    pub fn write_seeds(&self, s: &Seeds) -> Result<()> {
-        write_json(&self.seeds_file(), s)
+    pub fn write_fixtures(&self, s: &Fixtures) -> Result<()> {
+        write_json(&self.fixtures_file(), s)
     }
 
     pub fn write_output(&self, o: &Output) -> Result<()> {
@@ -102,9 +102,9 @@ impl Run {
             .with_context(|| format!("run {} has no manifest", self.id))
     }
 
-    /// Returns no seeds if the run was never seeded.
-    pub fn read_seeds(&self) -> Result<Seeds> {
-        read_json_or_default(&self.seeds_file())
+    /// Returns no fixtures if the run never set any up.
+    pub fn read_fixtures(&self) -> Result<Fixtures> {
+        read_json_or_default(&self.fixtures_file())
     }
 
     pub fn read_output(&self, dataset: &str, case: &str) -> Result<Output> {

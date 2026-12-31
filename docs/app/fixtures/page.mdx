@@ -1,20 +1,20 @@
-export const metadata = {title: 'Seeds'};
+export const metadata = {title: 'Fixtures'};
 
-# Seeds
+# Fixtures
 
-Seeds set up the fixtures your cases need, like a test project or user, and clean them up afterwards.
+Fixtures set up what your cases need, like a test project or user, and clean them up afterwards.
 
 This one, from [the Sentry triage example](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python), releases a new version of a shop and sends it requests that fail, so the agent has real Sentry issues to investigate:
 
 <LanguageCode>
 
-<CodeFile filename="evals/triage/seed.py" source="examples/sentry-assistant-python/evals/triage/seed.py">
+<CodeFile filename="evals/triage/fixture.py" source="examples/sentry-assistant-python/evals/triage/fixture.py">
 
 ```python
-from eac import Seed
+from eac import Fixture
 
 
-class Incident(Seed):
+class Incident(Fixture):
     name = "incident"
     credentials = [SentryLogin()]
 
@@ -37,8 +37,8 @@ class Incident(Seed):
             "issues": {error: self.wait_for_issue(release, error) for error in REQUESTS},
         }
 
-    def cleanup(self, seed_results: dict[str, Any]) -> None:
-        for short_id in seed_results["issues"].values():
+    def cleanup(self, fixture_results: dict[str, Any]) -> None:
+        for short_id in fixture_results["issues"].values():
             cli("issue", "resolve", f"{ORG}/{short_id}")
 ```
 
@@ -46,17 +46,17 @@ class Incident(Seed):
 
 </LanguageCode>
 
-`setup()` returns the seed's **results**: plain JSON, like IDs and URLs, that says what it made. Attach the seed with `Case(seeds=[Incident()])`, then read its results in your runner and judges as `case.seed_results["incident"]`. `cleanup()` gets the same results back.
+`setup()` returns the fixture's **results**: plain JSON, like IDs and URLs, that says what it made. Attach the fixture with `Case(fixtures=[Incident()])`, then read its results in your runner and judges as `case.fixture_results["incident"]`. `cleanup()` gets the same results back.
 
 ## Caching
 
 Setting up fixtures can be slow, so eac caches them between runs:
 
-- Seeds with the same `key()` are set up once and shared. Every triage case uses `Incident()`, so they all share one incident.
-- By default, the key changes when you edit the seed's code.
-- `eac offline prune <dataset>` tears down seeds no case uses anymore. `--all` tears down every one.
+- Fixtures with the same `key()` are set up once and shared. Every triage case uses `Incident()`, so they all share one incident.
+- By default, the key changes when you edit the fixture's code.
+- `eac offline prune <dataset>` tears down fixtures no case uses anymore. `--all` tears down every one.
 
-If instances of a seed differ by their constructor arguments, add those to the key:
+If instances of a fixture differ by their constructor arguments, add those to the key:
 
 <LanguageCode>
 
@@ -67,7 +67,7 @@ def key(self) -> str:
 
 </LanguageCode>
 
-If a case changes its fixtures, or uses a seed that can never be reused, use `Case(cache=False)` to get a fresh one each run.
+If a case changes its fixtures, or uses a fixture that can never be reused, use `Case(cache=False)` to get a fresh one each run.
 
 ## Sharing across machines
 
@@ -76,16 +76,16 @@ The cache lives on your machine by default. To share fixtures across CI jobs, st
 <LanguageCode>
 
 ```python
-class SharedSeed(Seed):
+class SharedFixture(Fixture):
 
     def load_cached(self, key: str) -> dict[str, Any] | None:
-        return bucket.get(f"seeds/{self.name}/{key}")
+        return bucket.get(f"fixtures/{self.name}/{key}")
 
-    def save_cached(self, key: str, seed_results: dict[str, Any]) -> None:
-        bucket.put(f"seeds/{self.name}/{key}", seed_results)
+    def save_cached(self, key: str, fixture_results: dict[str, Any]) -> None:
+        bucket.put(f"fixtures/{self.name}/{key}", fixture_results)
 
     def delete_cached(self, key: str) -> None:
-        bucket.delete(f"seeds/{self.name}/{key}")
+        bucket.delete(f"fixtures/{self.name}/{key}")
 ```
 
 </LanguageCode>

@@ -10,7 +10,7 @@ A **dataset** is a `dataset.yml` and the code next to it. eac finds every datase
 
 Every run gets its own folder, and each phase reads the previous phase's output from there. So you can:
 
-- Seed in one CI job and execute in another.
+- Set up in one CI job and execute in another.
 - Re-judge an old run after tweaking a judge.
 - Point your own scripts at the folder to upload results.
 
@@ -18,13 +18,13 @@ An offline run has three phases:
 
 <PhaseFlow
   phases={[
-    {title: 'Seed', command: 'eac offline seed', description: 'Pick the cases and set up their fixtures.'},
+    {title: 'Setup', command: 'eac offline setup', description: 'Pick the cases and set up their fixtures.'},
     {title: 'Execute', command: 'eac offline execute', description: 'Call your runner on each case.'},
     {title: 'Judge', command: 'eac offline judge', description: 'Score each output and write a summary.'},
   ]}
 />
 
-`eac offline run` does all three in one go. Online runs skip seeding: they **execute**, collecting production runs as cases, and **judge** them.
+`eac offline run` does all three in one go. Online runs skip setup: they **execute**, collecting production runs as cases, and **judge** them.
 
 ## Passing and failing
 

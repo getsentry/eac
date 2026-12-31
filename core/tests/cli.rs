@@ -283,25 +283,25 @@ fn run_writes_results_and_fails_on_a_wrong_case() {
         json!({"name": "chat", "mode": "offline", "runner": "./evals/chat_eval.py:Runner", "cases": "./evals/chat_eval.py:CASES"})
     );
     let judged = p.events("judge");
-    assert_eq!(judged[1]["seed_results"], json!(["project", "scratch"]));
-    // The uncached seed is torn down with the run and the cached one stays.
-    assert_eq!(names(&p.events("seed_teardown"), "name"), ["scratch"]);
-    let cache = p.json(&p.path(".eac/seed-cache.json"));
-    assert!(cache["seeds"]["python:project-1"].is_object());
-    assert!(cache["seeds"].get("python:scratch-1").is_none());
+    assert_eq!(judged[1]["fixture_results"], json!(["project", "scratch"]));
+    // The uncached fixture is torn down with the run and the cached one stays.
+    assert_eq!(names(&p.events("fixture_teardown"), "name"), ["scratch"]);
+    let cache = p.json(&p.path(".eac/fixture-cache.json"));
+    assert!(cache["fixtures"]["python:project-1"].is_object());
+    assert!(cache["fixtures"].get("python:scratch-1").is_none());
 }
 
 #[test]
 fn phases_run_separately() {
     let p = Project::new(&base());
-    let seeded = p.eac(&["offline", "seed", "chat", "--case", "wrong"]);
-    seeded.code(0);
-    let id = seeded.stdout.trim().to_string();
+    let setup = p.eac(&["offline", "setup", "chat", "--case", "wrong"]);
+    setup.code(0);
+    let id = setup.stdout.trim().to_string();
     p.eac(&["offline", "execute", "--run", &id]).code(0);
     let judged = p.eac(&["offline", "judge"]);
     judged.code(1);
     assert_eq!(judged.stdout.trim(), id, "judge prints the id of the run it judged");
-    assert!(p.events("seed_teardown").is_empty());
+    assert!(p.events("fixture_teardown").is_empty());
 }
 
 #[test]
@@ -327,9 +327,9 @@ fn judging_again_can_change_the_judge_args() {
 #[test]
 fn each_phase_says_where_it_saved_its_output() {
     let p = Project::new(&base());
-    let seeded = p.eac(&["offline", "seed", "chat", "--case", "wrong"]);
-    let id = seeded.stdout.trim().to_string();
-    seeded.says(&format!("saved .eac/runs/{id}/seeds.json"));
+    let setup = p.eac(&["offline", "setup", "chat", "--case", "wrong"]);
+    let id = setup.stdout.trim().to_string();
+    setup.says(&format!("saved .eac/runs/{id}/fixtures.json"));
     p.eac(&["offline", "execute", "--run", &id]).says(&format!("saved .eac/runs/{id}/outputs"));
     p.eac(&["offline", "judge", "--run", &id])
         .says(&format!("saved .eac/runs/{id}/results/chat.json"));
@@ -342,39 +342,39 @@ fn each_phase_says_where_it_saved_its_output() {
 }
 
 #[test]
-fn cached_seeds_are_reused_until_pruned() {
+fn cached_fixtures_are_reused_until_pruned() {
     let p = Project::new(&base());
     p.eac(&["offline", "run", "chat", "--split", "smoke"]).code(0);
     p.eac(&["offline", "run", "chat", "--split", "smoke"])
         .code(0)
         .says("project (project-) cached");
-    assert_eq!(p.events("seed_setup").len(), 1);
+    assert_eq!(p.events("fixture_setup").len(), 1);
 
     // A case still uses it, so only --all tears it down.
-    p.eac(&["offline", "prune", "chat"]).code(0).says("tore down 0 unused cached seeds");
-    assert!(p.events("seed_teardown").is_empty());
-    p.eac(&["offline", "prune", "chat", "--all"]).code(0).says("tore down 1 cached seed");
-    assert_eq!(names(&p.events("seed_teardown"), "name"), ["project"]);
-    assert_eq!(p.json(&p.path(".eac/seed-cache.json"))["seeds"], json!({}));
+    p.eac(&["offline", "prune", "chat"]).code(0).says("tore down 0 unused cached fixtures");
+    assert!(p.events("fixture_teardown").is_empty());
+    p.eac(&["offline", "prune", "chat", "--all"]).code(0).says("tore down 1 cached fixture");
+    assert_eq!(names(&p.events("fixture_teardown"), "name"), ["project"]);
+    assert_eq!(p.json(&p.path(".eac/fixture-cache.json"))["fixtures"], json!({}));
 }
 
 #[test]
-fn prune_tears_down_cached_seeds_no_case_uses() {
+fn prune_tears_down_cached_fixtures_no_case_uses() {
     let p = Project::new(&base());
     p.eac(&["offline", "run", "chat", "--split", "smoke"]).code(0);
 
-    // Changing the project seed's key leaves the cached one unused.
+    // Changing the project fixture's key leaves the cached one unused.
     let dataset = p.path("evals/chat_eval.py");
     let source = fs::read_to_string(&dataset).unwrap();
     fs::write(&dataset, source.replace("project-1", "project-2")).unwrap();
 
-    p.eac(&["offline", "prune", "chat"]).code(0).says("tore down 1 unused cached seed");
-    // It's torn down as cached, with the key it was set up with, so the seed
+    p.eac(&["offline", "prune", "chat"]).code(0).says("tore down 1 unused cached fixture");
+    // It's torn down as cached, with the key it was set up with, so the fixture
     // can remove that key from its own cache.
-    let torn = p.events("seed_teardown");
+    let torn = p.events("fixture_teardown");
     assert_eq!(names(&torn, "name"), ["project"]);
     assert_eq!((&torn[0]["key"], &torn[0]["cache"]), (&json!("project-1"), &json!(true)));
-    assert_eq!(p.json(&p.path(".eac/seed-cache.json"))["seeds"], json!({}));
+    assert_eq!(p.json(&p.path(".eac/fixture-cache.json"))["fixtures"], json!({}));
 }
 
 #[test]
@@ -444,7 +444,7 @@ fn invalid_args_fail_before_anything_is_set_up() {
         .code(2)
         .says("validating dataset chat: ValueError: unknown args: temperature");
     assert!(p.runs().is_empty());
-    assert!(p.events("seed_setup").is_empty());
+    assert!(p.events("fixture_setup").is_empty());
 }
 
 #[test]
@@ -651,21 +651,21 @@ fn a_case_without_a_valid_atif_errors_without_being_judged() {
 }
 
 #[test]
-fn a_seed_can_come_from_its_own_cache() {
+fn a_fixture_can_come_from_its_own_cache() {
     let p = Project::new(&base());
-    p.write("shared-seeds.json", r#"{"project-1": {"id": "shared"}}"#);
+    p.write("shared-fixtures.json", r#"{"project-1": {"id": "shared"}}"#);
     p.eac(&["offline", "run", "chat", "--split", "smoke"])
         .code(0)
         .says("project came from its own cache");
-    assert!(p.events("seed_setup").is_empty());
-    let cache = p.json(&p.path(".eac/seed-cache.json"));
-    assert_eq!(cache["seeds"]["python:project-1"]["seed_results"], json!({"id": "shared"}));
+    assert!(p.events("fixture_setup").is_empty());
+    let cache = p.json(&p.path(".eac/fixture-cache.json"));
+    assert_eq!(cache["fixtures"]["python:project-1"]["fixture_results"], json!({"id": "shared"}));
 
-    // It's in the local seed cache now, so the next run doesn't ask for it.
+    // It's in the local fixture cache now, so the next run doesn't ask for it.
     p.eac(&["offline", "run", "chat", "--split", "smoke"])
         .code(0)
         .says("project (project-) cached");
-    assert_eq!(p.events("seed_load").len(), 1);
+    assert_eq!(p.events("fixture_load").len(), 1);
 }
 
 #[test]
@@ -685,8 +685,8 @@ fn compare_runs_each_arm_with_its_args() {
     assert_eq!(args["comparison"], "models");
     assert_eq!(args["arm"], "big");
     assert_eq!(args["runner_args"], json!({"model": "big"}));
-    // The cached seed was set up once and shared by both arms.
-    assert_eq!(p.events("seed_setup").len(), 1);
+    // The cached fixture was set up once and shared by both arms.
+    assert_eq!(p.events("fixture_setup").len(), 1);
     // The comparison names no judges, so each case keeps its own.
     assert!(p.events("judge").iter().all(|e| e["judges"] == json!([])));
 
@@ -877,24 +877,24 @@ fn every_dataset_needs_its_own_name() {
 #[test]
 fn credentials_are_checked_before_the_phases_that_need_them() {
     let p = Project::new(&base());
-    p.write("needs.json", r#"{"seed": ["TOKEN_A"], "runner": ["TOKEN_B"]}"#);
+    p.write("needs.json", r#"{"fixture": ["TOKEN_A"], "runner": ["TOKEN_B"]}"#);
     p.eac(&["offline", "run", "chat"])
         .code(2)
         .says("✗ token_a")
         .says("token_a: missing or invalid");
     assert!(p.runs().is_empty(), "nothing is set up");
-    // Both seeds need TOKEN_A, which is checked once.
+    // Both fixtures need TOKEN_A, which is checked once.
     let checks = p.events("credentials_check");
     assert_eq!(checks[0]["names"], json!(["token_a", "token_b"]));
 
-    // Only the picked cases' seeds count, and slow has none.
-    p.eac(&["offline", "seed", "chat", "--case", "slow"]).code(0);
+    // Only the picked cases' fixtures count, and slow has none.
+    p.eac(&["offline", "setup", "chat", "--case", "slow"]).code(0);
 
-    // Seeding needs only the seeds' credentials, and executing the runner's.
+    // Setting up needs only the fixtures' credentials, and executing the runner's.
     p.write(".env", "TOKEN_A=good\n");
-    let seeded = p.eac(&["offline", "seed", "chat", "--split", "smoke"]);
-    seeded.code(0).says("✓ token_a");
-    let id = seeded.stdout.trim().to_string();
+    let setup = p.eac(&["offline", "setup", "chat", "--split", "smoke"]);
+    setup.code(0).says("✓ token_a");
+    let id = setup.stdout.trim().to_string();
     p.eac(&["offline", "execute", "--run", &id]).code(2).says("token_b: missing or invalid");
     assert!(p.events("run").is_empty());
     p.write(".env", "TOKEN_A=good\nTOKEN_B=good\n");
@@ -904,7 +904,7 @@ fn credentials_are_checked_before_the_phases_that_need_them() {
 #[test]
 fn credentials_arent_checked_in_ci() {
     let p = Project::new(&base());
-    p.write("needs.json", r#"{"seed": ["TOKEN_A"]}"#);
+    p.write("needs.json", r#"{"fixture": ["TOKEN_A"]}"#);
     p.eac_with(".", &[("CI", "true")], &["offline", "run", "chat", "--split", "smoke"]).code(0);
     assert!(p.events("credentials_check").is_empty());
     // CI other than GitHub Actions is still recorded as CI.
@@ -915,9 +915,12 @@ fn credentials_arent_checked_in_ci() {
 #[test]
 fn logins_on_a_terminal_are_saved_for_later_commands() {
     let p = Project::new(&base());
-    p.write("needs.json", r#"{"seed": ["TOKEN_A"], "runner": ["TOKEN_C"], "judge": ["TOKEN_B"]}"#);
+    p.write(
+        "needs.json",
+        r#"{"fixture": ["TOKEN_A"], "runner": ["TOKEN_C"], "judge": ["TOKEN_B"]}"#,
+    );
     p.write(".env", "# kept\nTOKEN_B=stale\n");
-    // Before seeding, eac offers to log in to everything the run needs, and
+    // Before setting up, eac offers to log in to everything the run needs, and
     // Enter means yes. A stale TOKEN_A in the environment loses to the one
     // login saves.
     let args = ["offline", "run", "chat", "--split", "smoke"];
@@ -968,16 +971,16 @@ fn a_failed_login_says_why() {
 }
 
 #[test]
-fn prune_checks_the_seeds_credentials_before_tearing_down() {
+fn prune_checks_the_fixtures_credentials_before_tearing_down() {
     let p = Project::new(&base());
-    p.write("needs.json", r#"{"seed": ["TOKEN_A"]}"#);
+    p.write("needs.json", r#"{"fixture": ["TOKEN_A"]}"#);
     p.write(".env", "TOKEN_A=good\n");
     p.eac(&["offline", "run", "chat", "--split", "smoke"]).code(0);
 
     p.write(".env", "");
     p.eac(&["offline", "prune", "chat", "--all"]).code(2).says("token_a: missing or invalid");
-    assert!(p.events("seed_teardown").is_empty());
+    assert!(p.events("fixture_teardown").is_empty());
 
     p.write(".env", "TOKEN_A=good\n");
-    p.eac(&["offline", "prune", "chat", "--all"]).code(0).says("tore down 1 cached seed");
+    p.eac(&["offline", "prune", "chat", "--all"]).code(0).says("tore down 1 cached fixture");
 }

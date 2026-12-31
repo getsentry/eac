@@ -4,13 +4,13 @@ from evals.triage.judges.found_cause_judge import FoundCauseJudge
 from evals.triage.judges.found_issue_judge import FoundIssueJudge
 from evals.triage.judges.tools_judge import ToolsJudge
 from evals.triage.judges.triage_llm_judge import TriageLLMJudge
-from evals.triage.seed import Incident
+from evals.triage.fixture import Incident
 
 JUDGES = [FoundIssueJudge(), FoundCauseJudge(), TriageLLMJudge(), ToolsJudge()]
 
 # Every case shares one incident: a release with three checkout bugs and an
 # unrelated error, so the agent has to pick the right issue for each alert.
-# "error" is the one in seed.REQUESTS behind the alert, and "function" is the
+# "error" is the one in fixture.REQUESTS behind the alert, and "function" is the
 # one the fix changes.
 OFFLINE_CASES = [
     Case(
@@ -22,7 +22,7 @@ OFFLINE_CASES = [
             "error": "coupon",
             "function": "apply_coupon",
         },
-        seeds=[Incident()],
+        fixtures=[Incident()],
         judges=JUDGES,
     ),
     Case(
@@ -34,7 +34,7 @@ OFFLINE_CASES = [
             "error": "quantity",
             "function": "parse_line",
         },
-        seeds=[Incident()],
+        fixtures=[Incident()],
         judges=JUDGES,
     ),
     Case(
@@ -46,7 +46,7 @@ OFFLINE_CASES = [
             "error": "empty_cart",
             "function": "average_price"
         },
-        seeds=[Incident()],
+        fixtures=[Incident()],
         judges=JUDGES,
     ),
     Case(
@@ -58,7 +58,7 @@ OFFLINE_CASES = [
             "error": None,
             "function": None,
         },
-        seeds=[Incident()],
+        fixtures=[Incident()],
         judges=JUDGES,
     ),
 ]

@@ -110,6 +110,12 @@
             "null"
           ]
         },
+        "fixtures": {
+          "items": {
+            "$ref": "#/$defs/Fixture"
+          },
+          "type": "array"
+        },
         "input": {
           "type": [
             "object",
@@ -132,12 +138,6 @@
             "object",
             "null"
           ]
-        },
-        "seeds": {
-          "items": {
-            "$ref": "#/$defs/Seed"
-          },
-          "type": "array"
         },
         "splits": {
           "items": {
@@ -162,6 +162,12 @@
         "dataset": {
           "$ref": "#/$defs/DatasetRef"
         },
+        "fixture_results": {
+          "additionalProperties": {
+            "type": "object"
+          },
+          "type": "object"
+        },
         "judge_args": {
           "description": "--judge-args, by judge name.",
           "type": "object"
@@ -172,12 +178,6 @@
             "type": "string"
           },
           "type": "array"
-        },
-        "seed_results": {
-          "additionalProperties": {
-            "type": "object"
-          },
-          "type": "object"
         }
       },
       "required": [
@@ -210,11 +210,11 @@
         "dataset": {
           "$ref": "#/$defs/DatasetRef"
         },
-        "seed_results": {
+        "fixture_results": {
           "additionalProperties": {
             "type": "object"
           },
-          "description": "Each seed's results, by seed name.",
+          "description": "Each fixture's results, by fixture name.",
           "type": "object"
         }
       },
@@ -266,6 +266,12 @@
             "null"
           ]
         },
+        "fixtures": {
+          "items": {
+            "$ref": "#/$defs/Fixture"
+          },
+          "type": "array"
+        },
         "input": {
           "type": [
             "object",
@@ -289,12 +295,6 @@
             "null"
           ]
         },
-        "seeds": {
-          "items": {
-            "$ref": "#/$defs/Seed"
-          },
-          "type": "array"
-        },
         "splits": {
           "items": {
             "type": "string"
@@ -309,7 +309,7 @@
       "type": "object"
     },
     "Credential": {
-      "description": "A credential a seed, runner or judge needs, like a token or a CLI login.",
+      "description": "A credential a fixture, runner or judge needs, like a token or a CLI login.",
       "properties": {
         "authenticated": {
           "description": "Whether it's set up and works.",
@@ -337,7 +337,7 @@
     "CredentialsCheckParams": {
       "properties": {
         "cases": {
-          "description": "The run's cases. Only their seeds and judges count. Offline only.",
+          "description": "The run's cases. Only their fixtures and judges count. Offline only.",
           "items": {
             "type": "string"
           },
@@ -354,7 +354,7 @@
           "type": "array"
         },
         "phases": {
-          "description": "The phases about to run. Seed needs the seeds' credentials, execute the runner's and judge the judges'.",
+          "description": "The phases about to run. Setup needs the fixtures' credentials, execute the runner's and judge the judges'.",
           "items": {
             "$ref": "#/$defs/Phase"
           },
@@ -480,6 +480,74 @@
       ],
       "type": "object"
     },
+    "Fixture": {
+      "description": "Something a case needs set up. Fixtures with the same `key`, a content hash, are set up once and shared.",
+      "properties": {
+        "cache": {
+          "description": "Whether to keep the fixture for later runs, instead of tearing it down after this one.",
+          "type": "boolean"
+        },
+        "key": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "name",
+        "key"
+      ],
+      "type": "object"
+    },
+    "FixtureSetupParams": {
+      "properties": {
+        "dataset": {
+          "$ref": "#/$defs/DatasetRef"
+        },
+        "fixture": {
+          "$ref": "#/$defs/Fixture"
+        }
+      },
+      "required": [
+        "dataset",
+        "fixture"
+      ],
+      "type": "object"
+    },
+    "FixtureSetupResult": {
+      "properties": {
+        "fixture_results": {
+          "description": "What the fixture's setup returned. Saved for later phases, so it must be JSON.",
+          "type": "object"
+        },
+        "from_cache": {
+          "description": "The fixture's own cache had it, so nothing was set up.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "FixtureTeardownParams": {
+      "properties": {
+        "dataset": {
+          "$ref": "#/$defs/DatasetRef"
+        },
+        "fixture": {
+          "$ref": "#/$defs/Fixture"
+        },
+        "fixture_results": {
+          "description": "What fixture.setup returned.",
+          "type": "object"
+        }
+      },
+      "required": [
+        "dataset",
+        "fixture",
+        "fixture_results"
+      ],
+      "type": "object"
+    },
     "JudgeRef": {
       "description": "A judge named in a dataset.yml's online.judges.",
       "properties": {
@@ -589,7 +657,7 @@
     "Phase": {
       "description": "A run phase. eac checks its credentials before it starts.",
       "enum": [
-        "seed",
+        "setup",
         "execute",
         "judge"
       ],
@@ -747,74 +815,6 @@
       ],
       "type": "object"
     },
-    "Seed": {
-      "description": "A fixture. Seeds with the same `key`, a content hash, are set up once and shared.",
-      "properties": {
-        "cache": {
-          "description": "Whether to keep the seed for later runs, instead of tearing it down after this one.",
-          "type": "boolean"
-        },
-        "key": {
-          "type": "string"
-        },
-        "name": {
-          "type": "string"
-        }
-      },
-      "required": [
-        "name",
-        "key"
-      ],
-      "type": "object"
-    },
-    "SeedSetupParams": {
-      "properties": {
-        "dataset": {
-          "$ref": "#/$defs/DatasetRef"
-        },
-        "seed": {
-          "$ref": "#/$defs/Seed"
-        }
-      },
-      "required": [
-        "dataset",
-        "seed"
-      ],
-      "type": "object"
-    },
-    "SeedSetupResult": {
-      "properties": {
-        "from_cache": {
-          "description": "The seed's own cache had it, so nothing was set up.",
-          "type": "boolean"
-        },
-        "seed_results": {
-          "description": "What the seed's setup returned. Saved for later phases, so it must be JSON.",
-          "type": "object"
-        }
-      },
-      "type": "object"
-    },
-    "SeedTeardownParams": {
-      "properties": {
-        "dataset": {
-          "$ref": "#/$defs/DatasetRef"
-        },
-        "seed": {
-          "$ref": "#/$defs/Seed"
-        },
-        "seed_results": {
-          "description": "What seed.setup returned.",
-          "type": "object"
-        }
-      },
-      "required": [
-        "dataset",
-        "seed",
-        "seed_results"
-      ],
-      "type": "object"
-    },
     "Window": {
       "description": "Which production runs to collect.",
       "properties": {
@@ -946,6 +946,38 @@
           ],
           "type": "object"
         },
+        "fixture.setup": {
+          "additionalProperties": false,
+          "description": "Sets up a fixture, or loads a cached one from its own cache.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/FixtureSetupParams"
+            },
+            "result": {
+              "$ref": "#/$defs/FixtureSetupResult"
+            }
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
+        "fixture.teardown": {
+          "additionalProperties": false,
+          "description": "Tears down a fixture, removing a cached one from its own cache first.",
+          "properties": {
+            "params": {
+              "$ref": "#/$defs/FixtureTeardownParams"
+            },
+            "result": true
+          },
+          "required": [
+            "params",
+            "result"
+          ],
+          "type": "object"
+        },
         "online.execute": {
           "additionalProperties": false,
           "description": "Returns up to `limit` production runs from the window, as cases with their run results and ATIF documents.",
@@ -962,38 +994,6 @@
             "result"
           ],
           "type": "object"
-        },
-        "seed.setup": {
-          "additionalProperties": false,
-          "description": "Sets up a seed, or loads a cached one from its own cache.",
-          "properties": {
-            "params": {
-              "$ref": "#/$defs/SeedSetupParams"
-            },
-            "result": {
-              "$ref": "#/$defs/SeedSetupResult"
-            }
-          },
-          "required": [
-            "params",
-            "result"
-          ],
-          "type": "object"
-        },
-        "seed.teardown": {
-          "additionalProperties": false,
-          "description": "Tears down a seed, removing a cached one from its own cache first.",
-          "properties": {
-            "params": {
-              "$ref": "#/$defs/SeedTeardownParams"
-            },
-            "result": true
-          },
-          "required": [
-            "params",
-            "result"
-          ],
-          "type": "object"
         }
       },
       "required": [
@@ -1003,9 +1003,9 @@
         "credentials.check",
         "credentials.login",
         "discover",
-        "online.execute",
-        "seed.setup",
-        "seed.teardown"
+        "fixture.setup",
+        "fixture.teardown",
+        "online.execute"
       ],
       "type": "object"
     }

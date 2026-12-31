@@ -36,6 +36,7 @@ class Case(TypedDict):
     A disabled case runs only when picked by name or by one of its splits.
     """
     expected_output: NotRequired[dict[str, Any] | None]
+    fixtures: NotRequired[list[Fixture]]
     input: NotRequired[dict[str, Any] | None]
     judges: NotRequired[list[str]]
     name: str
@@ -46,7 +47,6 @@ class Case(TypedDict):
     """
     What the system produced: a collected online case's production output, or the runner's output when eac sends the case to be judged. Absent otherwise, including when the runner failed.
     """
-    seeds: NotRequired[list[Seed]]
     splits: NotRequired[list[str]]
 
 
@@ -57,6 +57,7 @@ class CaseJudgeParams(TypedDict):
     """
     case: Case
     dataset: DatasetRef
+    fixture_results: NotRequired[dict[str, dict[str, Any]]]
     judge_args: NotRequired[dict[str, Any]]
     """
     --judge-args, by judge name.
@@ -65,7 +66,6 @@ class CaseJudgeParams(TypedDict):
     """
     Judges to use instead of the case's own, from --judge online or a comparison. Empty uses the case's judges.
     """
-    seed_results: NotRequired[dict[str, dict[str, Any]]]
 
 
 class CaseJudgeResult(TypedDict):
@@ -80,9 +80,9 @@ class CaseRunParams(TypedDict):
     args: NotRequired[dict[str, Any]]
     case: Case
     dataset: DatasetRef
-    seed_results: NotRequired[dict[str, dict[str, Any]]]
+    fixture_results: NotRequired[dict[str, dict[str, Any]]]
     """
-    Each seed's results, by seed name.
+    Each fixture's results, by fixture name.
     """
 
 
@@ -115,6 +115,7 @@ class CollectedCase(TypedDict):
     A disabled case runs only when picked by name or by one of its splits.
     """
     expected_output: NotRequired[dict[str, Any] | None]
+    fixtures: NotRequired[list[Fixture]]
     input: NotRequired[dict[str, Any] | None]
     judges: NotRequired[list[str]]
     name: str
@@ -125,13 +126,12 @@ class CollectedCase(TypedDict):
     """
     What the system produced: a collected online case's production output, or the runner's output when eac sends the case to be judged. Absent otherwise, including when the runner failed.
     """
-    seeds: NotRequired[list[Seed]]
     splits: NotRequired[list[str]]
 
 
 class Credential(TypedDict):
     """
-    A credential a seed, runner or judge needs, like a token or a CLI login.
+    A credential a fixture, runner or judge needs, like a token or a CLI login.
     """
 
     authenticated: NotRequired[bool]
@@ -155,7 +155,7 @@ class Credential(TypedDict):
 class CredentialsCheckParams(TypedDict):
     cases: NotRequired[list[str]]
     """
-    The run's cases. Only their seeds and judges count. Offline only.
+    The run's cases. Only their fixtures and judges count. Offline only.
     """
     dataset: DatasetRef
     judges: NotRequired[list[str]]
@@ -164,7 +164,7 @@ class CredentialsCheckParams(TypedDict):
     """
     phases: list[Phase]
     """
-    The phases about to run. Seed needs the seeds' credentials, execute the runner's and judge the judges'.
+    The phases about to run. Setup needs the fixtures' credentials, execute the runner's and judge the judges'.
     """
 
 
@@ -231,6 +231,44 @@ class Error(TypedDict):
     traceback: NotRequired[str]
 
 
+class Fixture(TypedDict):
+    """
+    Something a case needs set up. Fixtures with the same `key`, a content hash, are set up once and shared.
+    """
+
+    cache: NotRequired[bool]
+    """
+    Whether to keep the fixture for later runs, instead of tearing it down after this one.
+    """
+    key: str
+    name: str
+
+
+class FixtureSetupParams(TypedDict):
+    dataset: DatasetRef
+    fixture: Fixture
+
+
+class FixtureSetupResult(TypedDict):
+    fixture_results: NotRequired[dict[str, Any]]
+    """
+    What the fixture's setup returned. Saved for later phases, so it must be JSON.
+    """
+    from_cache: NotRequired[bool]
+    """
+    The fixture's own cache had it, so nothing was set up.
+    """
+
+
+class FixtureTeardownParams(TypedDict):
+    dataset: DatasetRef
+    fixture: Fixture
+    fixture_results: dict[str, Any]
+    """
+    What fixture.setup returned.
+    """
+
+
 class JudgeRef(TypedDict):
     """
     A judge named in a dataset.yml's online.judges.
@@ -284,7 +322,7 @@ class OnlineExecuteResult(TypedDict):
     cases: NotRequired[list[CollectedCase]]
 
 
-type Phase = Literal['seed', 'execute', 'judge']
+type Phase = Literal['setup', 'execute', 'judge']
 """
 A run phase. eac checks its credentials before it starts.
 """
@@ -352,44 +390,6 @@ class Sdk(TypedDict):
     As shown to users, e.g. "Python".
     """
     version: str
-
-
-class Seed(TypedDict):
-    """
-    A fixture. Seeds with the same `key`, a content hash, are set up once and shared.
-    """
-
-    cache: NotRequired[bool]
-    """
-    Whether to keep the seed for later runs, instead of tearing it down after this one.
-    """
-    key: str
-    name: str
-
-
-class SeedSetupParams(TypedDict):
-    dataset: DatasetRef
-    seed: Seed
-
-
-class SeedSetupResult(TypedDict):
-    from_cache: NotRequired[bool]
-    """
-    The seed's own cache had it, so nothing was set up.
-    """
-    seed_results: NotRequired[dict[str, Any]]
-    """
-    What the seed's setup returned. Saved for later phases, so it must be JSON.
-    """
-
-
-class SeedTeardownParams(TypedDict):
-    dataset: DatasetRef
-    seed: Seed
-    seed_results: dict[str, Any]
-    """
-    What seed.setup returned.
-    """
 
 
 class Window(TypedDict):

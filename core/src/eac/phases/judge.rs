@@ -4,10 +4,10 @@ use std::time::Instant;
 
 use anyhow::{anyhow, Context, Result};
 
-use super::seed::seed_results_for;
+use super::setup::fixture_results_for;
 use crate::eac::{
     aggregate, aggregate_metrics, case_result, run_result, status_for, CaseResult, Dataset, Engine,
-    Manifest, Output, Run, RunResult, Scored, Seeds, Status, Summary,
+    Fixtures, Manifest, Output, Run, RunResult, Scored, Status, Summary,
 };
 use crate::schema::{
     AtifTrajectoriesDocument, Case, CaseJudgeParams, CaseJudgeResult, Metrics, Score,
@@ -15,17 +15,17 @@ use crate::schema::{
 use crate::worker::{each, Interrupted, Worker};
 
 impl Engine {
-    /// Scores every recorded output, passing judges the case's seeds and its
+    /// Scores every recorded output, passing judges the case's fixtures and its
     /// ATIF document. Judges up to the dataset's concurrency at a time.
     pub fn judge(&mut self, run: &Run, m: &Manifest) -> Result<(Summary, RunResult)> {
-        let seeds = if m.online { Seeds::default() } else { run.read_seeds()? };
+        let fixtures = if m.online { Fixtures::default() } else { run.read_fixtures()? };
         let mut summary =
             Summary { run_id: run.id.clone(), online: m.online, ..Default::default() };
         let start = Instant::now();
 
         let d = &m.dataset;
         let n = self.concurrency(d);
-        let judging = Judging { run, d, seeds: &seeds };
+        let judging = Judging { run, d, fixtures: &fixtures };
         let judged = each(self.workers(&d.runtime, n)?, d.cases.iter().collect(), |worker, c| {
             judging.case(worker, c)
         })?;
@@ -49,7 +49,7 @@ impl Engine {
 struct Judging<'a> {
     run: &'a Run,
     d: &'a Dataset,
-    seeds: &'a Seeds,
+    fixtures: &'a Fixtures,
 }
 
 impl Judging<'_> {
@@ -103,7 +103,7 @@ impl Judging<'_> {
             dataset: &d.code,
             case,
             judges: &d.judges,
-            seed_results: seed_results_for(self.seeds, d, c, false)?,
+            fixture_results: fixture_results_for(self.fixtures, d, c, false)?,
             judge_args: &d.judge_args,
             atif,
         };

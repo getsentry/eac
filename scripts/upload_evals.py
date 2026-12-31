@@ -5,8 +5,9 @@ run against its base run and comments on the pull request.
     upload_evals.py comparison <dataset>
     upload_evals.py run <run dir> --comparison <id> --sha <sha> [--base-sha <sha>]
 
-Needs $EVALS_API_TOKEN, and $GITHUB_SERVER_URL and $GITHUB_REPOSITORY, which
-GitHub Actions sets. Standard library only, so CI can run it with any python3.
+Needs $EVALS_API_TOKEN, $GITHUB_SERVER_URL and $GITHUB_REPOSITORY.
+$EVALS_API_URL overrides the server. Standard library only, so CI can run it
+with any python3.
 """
 
 import argparse
@@ -14,21 +15,11 @@ import json
 import os
 import sys
 import urllib.error
+import urllib.parse
 import urllib.request
 from pathlib import Path
 
 API_URL = os.environ.get("EVALS_API_URL") or "https://evals.sentry.dev"
-
-# The fields of each case in eac's results that evals.sentry.dev takes.
-CASE_FIELDS = [
-    "name",
-    "status",
-    "input",
-    "error",
-    "conversation_id",
-    "attributes",
-    "duration_seconds",
-]
 
 
 def main():
@@ -47,79 +38,24 @@ def main():
     args = parser.parse_args()
 
     if args.command == "comparison":
-        print(create_comparison(args.dataset))
-    else:
-        for path in sorted((args.run_dir / "results").glob("*.json")):
-            results = json.loads(path.read_text())
-            url = upload_run(results, args.comparison, args.sha, args.base_sha)
-            print(f"{results['dataset_name']}: {url}")
+        print(post("/api/comparisons", {"name": "head_vs_base", "dataset": args.dataset})["id"])
+        return
+
+    query = urllib.parse.urlencode({"comparison_id": args.comparison})
+    for path in sorted((args.run_dir / "results").glob("*.json")):
+        results = json.loads(path.read_text())
+        set_commits(results, args.sha, args.base_sha)
+        uploaded = post(f"/api/results?{query}", results)
+        print(f"{results['dataset_name']}: {uploaded['url']}")
 
 
-def create_comparison(dataset):
-    comparison = post("/api/comparisons", {"name": "head_vs_base", "dataset": dataset})
-    return comparison["id"]
-
-
-def upload_run(results, comparison_id, sha, base_sha):
-    """Upload one dataset's results, and return the run's URL."""
-    run = post(
-        "/api/runs",
-        {
-            "dataset": results["dataset_name"],
-            "comparison_id": comparison_id,
-            "created_at": results["created_at"],
-            "metadata": results["metadata"],
-            "source": source_of(results, sha, base_sha),
-            "scenarios": [{"name": case["name"]} for case in results["cases"]],
-        },
-    )
-
-    cases = []
-    for case in results["cases"]:
-        cases.append(case_of(case))
-
-    uploaded = post(f"/api/runs/{run['id']}/cases", {"run_id": run["id"], "scenarios": cases})
-    if uploaded["reported"] != uploaded["total"]:
-        sys.exit(f"evals.sentry.dev took {uploaded['reported']} of {uploaded['total']} cases")
-    return run["url"]
-
-
-def source_of(results, sha, base_sha):
-    """Where the run came from. eac attributes a pull request's runs to its
-    head, so this sets the commit the run actually tested."""
+def set_commits(results, sha, base_sha):
+    """In a pull request, eac records the head as `sha` and the base branch as
+    `base_sha` whichever commit ran, so the base run would pass for the head's."""
     repo = f"{os.environ['GITHUB_SERVER_URL']}/{os.environ['GITHUB_REPOSITORY']}"
-    source = dict(results["source"])
-    source["sha"] = sha
-    source["base_sha"] = base_sha
-    source["commit_url"] = f"{repo}/commit/{sha}"
-    return without_nulls(source)
-
-
-def case_of(case):
-    """A case as evals.sentry.dev takes it. A null error is kept, since it
-    clears the error an earlier upload of the case set. The same goes for a
-    score's score and explanation."""
-    body = {}
-    for field in CASE_FIELDS:
-        body[field] = case.get(field)
-    # evals.sentry.dev takes these under its own names.
-    body["output"] = case.get("run_results")
-    body["otel_metrics"] = case.get("llm_metrics")
-    body = without_nulls(body, keep=["error"])
-
-    body["scores"] = []
-    for score in case["judge_results"]:
-        body["scores"].append(without_nulls(score, keep=["score", "explanation"]))
-    return body
-
-
-def without_nulls(values, keep=()):
-    """`values` without its null fields, except the ones in `keep`."""
-    result = {}
-    for key, value in values.items():
-        if value is not None or key in keep:
-            result[key] = value
-    return result
+    results["source"]["sha"] = sha
+    results["source"]["base_sha"] = base_sha
+    results["source"]["commit_url"] = f"{repo}/commit/{sha}"
 
 
 def post(path, body):

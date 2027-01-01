@@ -1,0 +1,80 @@
+export const metadata = {
+  title: 'Trajectories',
+  description: 'The agent\'s run as an ATIF trajectory: steps, tool calls, outputs and LLM usage.',
+};
+
+# Trajectories
+
+Every case has a trajectory: the agent's run, with its messages, tool calls, what they returned, and its LLM usage. Runners return it with the case's results, and every judge gets it.
+
+It's an [ATIF v2.0](https://github.com/harbor-framework/atif) trajectories document, an open format for agent runs. The SDK uses the [`atif`](https://pypi.org/project/atif/) package's models: runners return an `AtifTrajectoriesDocument`, and judges get it as `atif`.
+
+## Getting one
+
+You rarely build one by hand:
+
+- **Record it as the agent runs.** The example's agent adds a step for each model call, with the tools it called.
+- **Load it with the `atif` package.** `atif.load_trajectories(path)` reads `.atif.jsonl` files and event streams. `atif.adapters.load(path)` converts Claude Code, Codex and Cursor sessions and OpenTelemetry traces. `AtifTrajectoriesDocument.model_validate()` reads one you stored as JSON.
+
+## What's in it
+
+Here's one built by hand, with a user message and a model call that searched Sentry:
+
+```python
+from atif.v2 import (
+    Action,
+    AgentMetadata,
+    AtifTrajectoriesDocument,
+    ContentPart,
+    DocumentMeta,
+    Step,
+    StepMetrics,
+    Trajectory,
+    TrajectoryWithSteps,
+)
+
+search = Action(
+    action_id="c1",
+    name="search_issues",
+    arguments={"query": "release:shop@1.4.2"},
+    output=[ContentPart(type="text", text="SHOP-1: KeyError in checkout")],
+)
+atif = AtifTrajectoriesDocument(
+    meta=DocumentMeta(document_type="trajectories"),
+    trajectories=[
+        TrajectoryWithSteps(
+            session_id="abc",
+            trajectory_id="abc",
+            trajectory=Trajectory(agent=AgentMetadata(name="triage")),
+            steps=[
+                Step(step_id=1, source="user", content=[ContentPart(type="text", text="Checkout is failing")]),
+                Step(
+                    step_id=2,
+                    source="agent",
+                    content=[ContentPart(type="action", action_id="c1")],  # where it called search_issues
+                    actions=[search],
+                    stop_reason="tools",
+                    metrics=StepMetrics(input_tokens=1200, output_tokens=40, cost_usd=0.002, duration_ms=1800),
+                ),
+            ],
+        ),
+    ],
+)
+```
+
+- Each **step** has a `source` (`user`, `system` or `agent`) and its `content`: text, reasoning and media, with an `action` part where the model called a tool.
+- Each **action** has the tool's `name`, its `arguments` and its `output`, plus `errored` and `error` if it failed.
+- **Subagents, retries and forks** are trajectories of their own, with a `parent_trajectory_id`.
+- **Your own data** goes in the `extensions` every ATIF object has.
+
+Token counts follow ATIF: `input_tokens` includes `cache_read_tokens` and `cache_write_tokens`, and `output_tokens` includes `reasoning_tokens`.
+
+## Validation
+
+eac checks every `ATIF-v2.0` document against ATIF's JSON Schemas. Later v2 minor versions, like `ATIF-v2.1`, are read too, and only the parts eac uses are checked. If a runner returns a document that isn't valid, the case isn't judged, the run fails, and eac says where it's wrong.
+
+The trajectory is saved with the case's output, so re-judging reads it from there.
+
+## LLM usage
+
+A case's LLM usage in the results adds up the `metrics` of every step, in every trajectory, including tools that called a model themselves: tokens, `cost_usd`, and `duration_ms` as `llm_duration_seconds`. `llm_calls` counts the model calls, and `tool_calls` the actions whose `type` is `tool` or unset. Steps copied from another trajectory aren't counted twice, and neither are totals like `final_metrics`.

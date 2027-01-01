@@ -1,4 +1,5 @@
 import type {Metadata} from 'next';
+import {Analytics} from '@vercel/analytics/next';
 import {cookies} from 'next/headers';
 
 import {DocsShell} from '@/components/docsShell';
@@ -31,6 +32,7 @@ export default async function RootLayout({children}: {children: React.ReactNode}
         <Providers themeCookie={themeCookie} languageCookie={languageCookie}>
           <DocsShell>{children}</DocsShell>
         </Providers>
+        <Analytics />
       </body>
     </html>
   );

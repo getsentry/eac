@@ -35,7 +35,7 @@ language, give it an entry there.
 
 ## Adding a page
 
-1. Create `app/<slug>/page.mdx`, starting with `export const metadata = {title: '...'}`.
+1. Create `app/<slug>/page.mdx`, starting with `export const metadata = {title: '...', description: '...'}`. The description is one line, shown in `llms.txt`.
 2. Add it to the sidebar in `components/nav.ts`.
 
 ## Languages
@@ -62,3 +62,15 @@ The dropdown at the top of the sidebar picks the SDK language, and pages show co
 `<LanguageCode>` shows the sample whose label matches the selected language. For a sample whose label doesn't say the language, like a shell command, wrap it in `<ForLanguage lang="...">` or give its `<CodeFile>` a `lang`. When a language has no sample yet, the first one shows with a note.
 
 `<ForLanguage lang="python">` also works on its own, for examples that only apply to some languages.
+
+## Markdown for agents
+
+Each page is also served as Markdown, built from its `page.mdx` by `lib/markdown.ts`:
+
+- `/<slug>.md`, or `/<slug>` with `Accept: text/markdown` (rewrites in `next.config.ts` to `app/md/[slug]/route.ts`).
+- `/llms.txt`, an index of every page in sidebar order, with its description. `/` with `Accept: text/markdown` gets it too.
+- `/llms-full.txt`, every page in one file.
+
+Pages also get a "Copy page" button and a `<link rel="alternate" type="text/markdown">` (`components/copyPageButton.tsx`).
+
+`lib/markdown.ts` turns each MDX component into the Markdown it stands for: `<Table>` into a table, `<Callout>` into a quote, every language's samples one after another, and so on. When you add a component, add it to `convertElement` there. Until you do, the build fails on any page that uses it.

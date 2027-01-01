@@ -1,0 +1,38 @@
+export const metadata = {
+  title: 'Runs',
+  description: 'The folder eac saves each run to, and how to upload results from it.',
+};
+
+# Runs
+
+Every time you run an eval, eac saves it to its own folder. Each phase reads the previous phase's output from there, so you can:
+
+- Set up in one CI job and execute in another.
+- Re-judge an old run after changing a judge, with `eac offline judge --run <id>`.
+- Point your own scripts at it to upload results.
+
+Commands after the first use the latest run unless you pass `--run`.
+
+## What's in a run
+
+```text
+.eac/runs/<id>/
+  manifest.json     what ran, with which args, at which commit
+  fixtures.json     the fixtures it used
+  outputs/          what your runner returned, per case, with its trajectory
+  results/          the results, for your own scripts
+```
+
+## Uploading results
+
+eac never sends results anywhere. To get them into a dashboard, point a script at the run's `results/` folder. It's the one format meant for other tools: [`schemas/results.schema.json`](https://github.com/getsentry/eac/blob/main/schemas/results.schema.json) describes it, and its `schema_version` goes up whenever a change could break a reader.
+
+Commands that judge print the run id, so you can chain them:
+
+```sh
+id=$(eac offline run chat); ./upload.py ".eac/runs/$id"
+```
+
+<Callout type="note">
+  eac exits with `1` when a judge fails, so make sure your script runs either way.
+</Callout>

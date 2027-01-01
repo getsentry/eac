@@ -2,7 +2,8 @@
 
 Write evals in Python and run them with the [`eac` CLI](https://eac.sentry.dev).
 [`examples/sentry-assistant-python`](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python)
-uses most of what's below on a small, real agent.
+uses most of what's below on a small, real agent. For coding agents, the docs are
+Markdown at [`eac.sentry.dev/llms.txt`](https://eac.sentry.dev/llms.txt).
 
 > **Early release:** eac is used internally at Sentry. There may be breaking changes in the future.
 

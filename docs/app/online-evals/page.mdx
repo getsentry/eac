@@ -1,12 +1,15 @@
-export const metadata = {title: 'Online runners'};
+export const metadata = {
+  title: 'Online evals',
+  description: 'Score production runs with the same judges, with sampling.',
+};
 
-# Online runners
+# Online evals
 
-Online evals score what your system already did in production. Nothing is re-run and there are no fixtures. You collect recent production runs as cases and judge them.
+Online evals score what your agent already did in production. Nothing is re-run and there are no fixtures. eac collects recent production runs as cases and scores them with the same [judges](/judges) your offline evals use.
 
 ## Set it up
 
-Add an `online` section to your dataset, with a runner and the judges you want to use:
+Add an `online` section to your `dataset.yml`, with a runner and the judges to use:
 
 <LanguageCode>
 
@@ -28,7 +31,11 @@ online:
 
 </LanguageCode>
 
-The runner's `collect_cases` returns what happened in a time window, as cases with their `run_results` already filled in, each with its ATIF document. In [the Sentry triage example](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python), the agent saves each run to a local folder, standing in for production runs:
+These are the same judge classes the offline cases use.
+
+## Write a runner
+
+The runner's `collect_cases` returns what happened in a time window, as cases with `run_results` already filled in, each with its [trajectory](/atif). In [the Sentry triage example](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python), the agent saves each run to a local folder, standing in for production:
 
 <LanguageCode>
 
@@ -59,7 +66,7 @@ class OnlineTriageRunner(OnlineRunner):
 
 </LanguageCode>
 
-Each collected run comes with its [ATIF document](/cases-and-runners#atif-documents). The judges are the same ones the offline cases use. They read the ATIF document rather than an expected output, so they work on production runs too. See [Judges](/judges#reading-atif-documents).
+`--args` reach the runner as `self.args`, like offline.
 
 ## Run it
 
@@ -67,10 +74,20 @@ Each collected run comes with its [ATIF document](/cases-and-runners#atif-docume
 eac online run triage --judge triage_llm_judge --judge tools --since 24h
 ```
 
+`eac online run` does both phases. `eac online execute` collects the runs into a new run, and `eac online judge` scores it.
+
+Online runs report each judge's average score, and each [metric](/judges#metrics) item's average. They never fail.
+
 <Callout type="note">
-  Production runs don't have an expected output, so judges that compare against one should return `None`. Online runs report each judge's average score and each [metric](/judges#metrics) item's average, and never fail.
+  Production runs don't have an expected output, so a judge that compares against one should return [N/A](/judges#na). Judges that read the trajectory work as-is.
 </Callout>
 
-`--args` reach the runner as `self.args`, like offline. To use a judge in several datasets, point each `dataset.yml` at the same code.
+## Sampling
 
-To judge only a share of production, see [Sampling](/sampling).
+To judge a share of production, pass `--sample-rate 0.1` and keep the runs `window.samples()` picks by a stable id, like the conversation id:
+
+```python
+sampled = [r for r in runs if window.samples(r["conversation_id"])]
+```
+
+The same id is always in or out of the sample, so judging the same window again picks the same runs.

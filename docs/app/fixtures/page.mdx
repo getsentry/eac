@@ -1,8 +1,11 @@
-export const metadata = {title: 'Fixtures'};
+export const metadata = {
+  title: 'Fixtures',
+  description: 'Set up and clean up what a case needs, with caching across runs.',
+};
 
 # Fixtures
 
-Fixtures set up what your cases need, like a test project or user, and clean them up afterwards.
+Fixtures set up what your cases need, like a test project or user, and clean them up after. Only offline evals use them.
 
 This one, from [the Sentry triage example](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python), releases a new version of a shop and sends it requests that fail, so the agent has real Sentry issues to investigate:
 
@@ -46,7 +49,7 @@ class Incident(Fixture):
 
 </LanguageCode>
 
-`setup()` returns the fixture's **results**: plain JSON, like IDs and URLs, that says what it made. Attach the fixture with `Case(fixtures=[Incident()])`, then read its results in your runner and judges as `case.fixture_results["incident"]`. `cleanup()` gets the same results back.
+`setup()` returns plain JSON, like IDs and URLs, saying what it made. Attach the fixture with `Case(fixtures=[Incident()])`, then read what it returned in your runner and judges as `case.fixture_results["incident"]`. `cleanup()` gets the same results back.
 
 ## Caching
 

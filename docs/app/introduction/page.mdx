@@ -1,163 +1,64 @@
-export const metadata = {title: 'Introduction'};
+export const metadata = {
+  title: 'Introduction',
+  description: 'What eac is, and how cases, judges, offline evals and online evals fit together.',
+};
 
 # eac: Evals-as-Code
 
-eac lets you write evals, then run them and judge the results with a single CLI. 
-
-eac provides SDKs for Python to write evals (more languages coming soon).
-
-You create three things:
-
-- A **runner** that runs your system you want to evaluate.
-- Some **cases** to run it on.
-- **Judges** that score the output of each case.
-
-eac handles everything else: setting up fixtures, running cases, scoring the results and saving the run so you can look at it later.
-
-## Offline and online
-
-**Offline evals** run your system on cases you wrote. Use them in development and CI to catch regressions or drive improvements.
-
-**Online evals** score what your system did in production. eac collects recent production runs as cases and judges them.
-
-Both offline and online evals in eac use the same judges, so scoring is consistent.
+eac is a CLI and SDKs for writing evals for AI agents. You write evals in code, next to your agent, and run them with one command. The same judges score your test cases and your production traffic.
 
 ## Why eac?
 
-- **Language-agnostic.** You write your evals code in any SDK eac supports. eac handles the rest.
-- **Evals live with your code.** A dataset is a `dataset.yml` plus some code, anywhere in your repo.
-- **Your results stay yours.** Each run is just a folder of JSON, process the results however you want.
-- **Phases are separate commands.** Set up fixtures in one CI job and judge in another, or re-judge an old run without running it again.
+- **Evals live in your repo.** A dataset is a `dataset.yml` and some code, anywhere in your repo. Nothing to sync.
+- **One set of judges.** The judges that score your test cases in CI also score what your agent does in production.
+- **One CLI.** `eac offline` and `eac online` work the same way, on your machine or in CI.
+- **Judges see the whole run.** Every case comes with the agent's run as an [ATIF](/atif) trajectory: every message, tool call and what it returned.
+- **Your results stay yours.** Each run is a folder of JSON. Upload it wherever you like, or don't.
 
-## Quick start
+## How it works
 
-Set up a project and run a first eval. It takes about five minutes.
+Say you're building an agent that triages Sentry alerts. Given an alert, it should find the issue behind it and say what to fix.
 
-### Install
+### 1. Write cases and a runner
 
-Install the CLI on macOS or Linux:
+Start with a few alerts you know the answer to. These are your [cases](/cases). A **runner** hands each case to your agent and returns what it said, along with its [trajectory](/atif).
 
-```sh
-curl -fsSL https://eac.sentry.dev/install | bash
-```
+Some cases need things to exist first, like a real Sentry issue to find. A [fixture](/fixtures) sets that up before the run and cleans it up after.
 
-It puts `eac` in `~/.local/bin`. To pick another directory or a specific release:
+### 2. Write judges
 
-<Code language="sh">{`curl -fsSL https://eac.sentry.dev/install | EAC_INSTALL_DIR=/usr/local/bin EAC_VERSION=${process.env.EAC_VERSION} bash`}</Code>
+A [judge](/judges) scores one case from 0 to 1, and decides whether that score passed. Some judges check the answer against what you expected. Others read the trajectory, like an LLM judge that checks the agent's answer is backed by what its tools returned.
 
-To build from source instead, run `make cli-install` in the repo (needs Rust 1.87+). It installs the CLI as `eac-dev` in `~/.local/bin`, so it doesn't replace a released `eac`.
+### 3. Run offline evals
 
-Then install the SDK into the environment your evals run in:
+[Offline evals](/offline-evals) run your agent on your cases and judge the results. Run them while you work on the agent, and in CI to catch regressions. The run fails if any judge fails a case.
 
-<LanguageCode>
+<PhaseFlow
+  phases={[
+    {title: 'Setup', command: 'eac offline setup', description: 'Set up fixtures.'},
+    {title: 'Execute', command: 'eac offline execute', description: 'Run the agent on each case.'},
+    {title: 'Judge', command: 'eac offline judge', description: 'Score each case.'},
+  ]}
+/>
 
-<ForLanguage lang="python">
+`eac offline run` does all three.
 
-```sh
-pip install eac-sdk   # needs Python 3.12+
-```
+### 4. Point the same judges at production
 
-</ForLanguage>
+Once the agent ships, you want to know how it does on real alerts. Those don't have an expected answer, but judges that read the trajectory still work.
 
-</LanguageCode>
+[Online evals](/online-evals) collect recent production runs as cases and score them with those same judges, using the same CLI. Instead of pass or fail, you get each judge's average score.
 
-### Add a dataset
+<PhaseFlow
+  phases={[
+    {title: 'Execute', command: 'eac online execute', description: 'Collect production runs as cases.'},
+    {title: 'Judge', command: 'eac online judge', description: 'Score each one.'},
+  ]}
+/>
 
-Each dataset gets its own folder, anywhere in your repo. eac finds it on its own, so there's no project config to write:
+`eac online run` does both.
 
-<LanguageCode>
+## Next
 
-<ForLanguage lang="python">
-
-```text
-evals/chat/
-  dataset.yml
-  dataset.py
-```
-
-</ForLanguage>
-
-</LanguageCode>
-
-The `dataset.yml` tells eac where your code is:
-
-<LanguageCode>
-
-<CodeFile filename="evals/chat/dataset.yml" lang="python">
-
-```yaml
-name: chat
-runtime: python
-offline:
-  runner: ./dataset.py:ChatRunner
-  cases: ./dataset.py:CASES
-```
-
-</CodeFile>
-
-</LanguageCode>
-
-Then write the runner, a judge and the cases:
-
-<LanguageCode>
-
-<CodeFile filename="evals/chat/dataset.py">
-
-```python
-from typing import Any
-
-from atif.v2 import AgentMetadata, AtifTrajectoriesDocument, ContentPart, DocumentMeta, Step, Trajectory, TrajectoryWithSteps
-from eac import Case, Judge, OfflineRunner, Score
-
-
-def reply(query: str) -> str:
-    return "hello there"  # call your system here
-
-
-class ChatRunner(OfflineRunner):
-
-    def run_case(self, case: Case) -> tuple[dict[str, Any], AtifTrajectoriesDocument]:
-        response = reply(case.input["query"])
-        # The agent's run in ATIF, e.g. loaded with atif.load_trajectories()
-        # from what your agent recorded. This one is a single reply.
-        step = Step(step_id=1, source="agent", content=[ContentPart(type="text", text=response)])
-        trajectory = Trajectory(agent=AgentMetadata(name="chat"))
-        return {"response": response}, AtifTrajectoriesDocument(
-            meta=DocumentMeta(document_type="trajectories"),
-            trajectories=[TrajectoryWithSteps(trajectory_id="1", trajectory=trajectory, steps=[step])],
-        )
-
-
-class Greets(Judge):
-    name = "greets"
-
-    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
-        ok = "hello" in case.run_results.get("response", "")
-        return Score(name=self.name, score=1.0 if ok else 0.0)
-
-
-CASES = [Case(name="greets", input={"query": "hi"}, judges=[Greets()])]
-```
-
-</CodeFile>
-
-</LanguageCode>
-
-### Run it
-
-From the root of your repo:
-
-```sh
-eac list               # see what eac found
-eac offline run chat   # set up, execute and judge
-```
-
-That's it. The results are saved in `.eac/runs/<id>/`.
-
-<Callout type="tip">
-  Changed a judge? Run `eac offline judge` to re-score the last run without running your system again.
-</Callout>
-
-For a real agent with fixtures, an LLM judge and online evals, see [`examples/sentry-assistant-python`](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python). Given an alert, its agent searches Sentry and the app's code, and reports which issue is behind it and what to fix. The samples in the rest of these docs come from it.
-
-Next, read [how eac works](/concepts).
+- [Quick start](/quick-start) gets a first eval running in about five minutes.
+- [`examples/sentry-assistant-python`](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python) is the triage agent above, with fixtures, an LLM judge and online evals. The samples in these docs come from it.

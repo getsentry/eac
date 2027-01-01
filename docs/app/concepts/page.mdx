@@ -28,4 +28,4 @@ An offline run has three phases:
 
 ## Passing and failing
 
-A case passes when every judge gives it a 1, or at least the judge's [threshold](/judges#passing-below-1) when it sets one. Anything lower is a failure, and if your runner or a judge throws, the case errors. [Metrics](/judges#metrics) never count either way. A case no judge scored is skipped, which counts as neither. Online runs just report average scores, so they never fail.
+Each judge [decides](/judges#passing-and-failing) whether its score passed or failed. By default a score of 1 passes and anything lower fails, while [metrics](/judges#metrics) and scores of `None` count as neither. An offline run fails when any judge fails, or when a judge or your runner throws. eac prints each score and its conclusion. Online runs print each judge's average score instead, and never fail.

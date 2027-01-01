@@ -6,8 +6,8 @@ use anyhow::{anyhow, Context, Result};
 
 use super::setup::fixture_results_for;
 use crate::eac::{
-    aggregate, aggregate_metrics, case_result, run_result, status_for, CaseResult, Dataset, Engine,
-    Fixtures, Manifest, Output, Run, RunResult, Scored, Status, Summary,
+    case_result, run_result, CaseResult, Dataset, Engine, Fixtures, Manifest, Output, Run,
+    RunResult, Scored, Summary,
 };
 use crate::schema::{
     AtifTrajectoriesDocument, Case, CaseJudgeParams, CaseJudgeResult, Metrics, Score,
@@ -19,8 +19,6 @@ impl Engine {
     /// ATIF document. Judges up to the dataset's concurrency at a time.
     pub fn judge(&mut self, run: &Run, m: &Manifest) -> Result<(Summary, RunResult)> {
         let fixtures = if m.online { Fixtures::default() } else { run.read_fixtures()? };
-        let mut summary =
-            Summary { run_id: run.id.clone(), online: m.online, ..Default::default() };
         let start = Instant::now();
 
         let d = &m.dataset;
@@ -29,19 +27,11 @@ impl Engine {
         let judged = each(self.workers(&d.runtime, n)?, d.cases.iter().collect(), |worker, c| {
             judging.case(worker, c)
         })?;
-        let mut cases = Vec::new();
-        for (scored, case) in judged {
-            summary.add(scored);
-            cases.push(case);
-        }
+        let (scored, cases): (Vec<Scored>, Vec<CaseResult>) = judged.into_iter().unzip();
 
-        summary.duration_seconds = start.elapsed().as_secs_f64();
-        if summary.online {
-            summary.judges = aggregate(&summary.results);
-            summary.metrics = aggregate_metrics(&summary.results);
-        }
-        let results = run_result(m, d, cases, summary.duration_seconds);
-        Ok((summary, results))
+        let duration_seconds = start.elapsed().as_secs_f64();
+        let summary = Summary::new(run.id.clone(), m.online, scored, duration_seconds);
+        Ok((summary, run_result(m, d, cases, duration_seconds)))
     }
 }
 
@@ -63,7 +53,6 @@ impl Judging<'_> {
         let mut scored = Scored {
             dataset: d.name.clone(),
             case: c.name.clone(),
-            status: Status::Error,
             judge_results: vec![],
             error: out.error.clone(),
             duration_seconds: out.duration_seconds,
@@ -72,7 +61,6 @@ impl Judging<'_> {
         if out.error.is_empty() {
             match self.judged(worker, c, &out) {
                 Ok((judge_results, m)) => {
-                    scored.status = status_for(&judge_results, &out.error);
                     scored.judge_results = judge_results;
                     metrics = m;
                 }

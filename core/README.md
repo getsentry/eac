@@ -79,7 +79,7 @@ Sends each case to a worker along with its fixtures and a conversation id for ta
 
 **Judge**
 
-Runs the case's judges on its output and ATIF document, and saves the scores, results and a summary. The run id is printed to stdout so a script can pick up the results. Exits with `1` if any case failed or errored.
+Runs the case's judges on its output and ATIF document, and saves the scores, results and a summary. The run id is printed to stdout so a script can pick up the results. Exits with `1` if any judge failed or errored, or a runner threw.
 
 `eac offline run` runs all three phases in one go, then tears down any fixtures that weren't cached.
 
@@ -227,7 +227,7 @@ online:
   results/<ds>.json             the dataset's results, see schemas/results.schema.json
 ```
 
-To store or upload results, run your own script on the run's directory after the judge phase. Read only `results/`, whose format [`schemas/results.schema.json`](../schemas/results.schema.json) describes. The other files are eac's own and may change. Every command that judges, `run` included, prints the run's id to stdout, even when cases fail (`compare` prints one per arm). Judging exits with `1` when a case fails, so run the script whatever eac's exit code is:
+To store or upload results, run your own script on the run's directory after the judge phase. Read only `results/`, whose format [`schemas/results.schema.json`](../schemas/results.schema.json) describes. The other files are eac's own and may change. Every command that judges, `run` included, prints the run's id to stdout, even when judges fail (`compare` prints one per arm). Judging exits with `1` when a judge fails, so run the script whatever eac's exit code is:
 
 ```sh
 id=$(eac offline run chat); ./upload.py ".eac/runs/$id"

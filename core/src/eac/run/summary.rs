@@ -1,72 +1,80 @@
-//! A judged run's totals, and each judge's and metric item's mean for online
-//! runs, for printing.
+//! A judged run's cases, each judge's conclusions and mean score, and each
+//! metric item's mean for online runs, for printing.
 
-use super::cases::{Scored, Status};
-use crate::schema::ScoreType;
+use super::cases::Scored;
+use crate::schema::{ScoreConclusion, ScoreType};
 
 #[derive(Clone, Debug, Default)]
 pub struct Summary {
     pub run_id: String,
-    pub total: usize,
-    pub passed: usize,
-    pub failed: usize,
-    pub errors: usize,
-    /// Cases no judge applied to.
-    pub skipped: usize,
     pub duration_seconds: f64,
-    /// Online runs report each judge's mean instead of a verdict.
     pub online: bool,
     pub judges: Vec<JudgeStat>,
+    /// Online only.
     pub metrics: Vec<MetricStat>,
     /// Every scored case, in judge order.
     pub results: Vec<Scored>,
 }
 
 impl Summary {
-    /// Counts a judged case.
-    pub fn add(&mut self, scored: Scored) {
-        self.total += 1;
-        match scored.status {
-            Status::Passed => self.passed += 1,
-            Status::Failed => self.failed += 1,
-            Status::Error => self.errors += 1,
-            Status::Skipped => self.skipped += 1,
-        }
-        self.results.push(scored);
+    pub fn new(
+        run_id: String,
+        online: bool,
+        results: Vec<Scored>,
+        duration_seconds: f64,
+    ) -> Summary {
+        let judges = aggregate(&results);
+        let metrics = if online { aggregate_metrics(&results) } else { vec![] };
+        Summary { run_id, duration_seconds, online, judges, metrics, results }
     }
 
-    /// The mean of every non-null score.
-    pub fn mean_score(&self) -> Option<f64> {
-        let scores: Vec<f64> =
-            self.results.iter().flat_map(|r| &r.judge_results).filter_map(|s| s.score).collect();
-        (!scores.is_empty()).then(|| scores.iter().sum::<f64>() / scores.len() as f64)
+    /// Cases whose runner, or judging, failed.
+    pub fn errors(&self) -> usize {
+        self.results.iter().filter(|r| !r.error.is_empty()).count()
+    }
+
+    /// Whether a case errored or a judge concluded failed or error.
+    pub fn failed(&self) -> bool {
+        self.errors() > 0 || self.judges.iter().any(|j| j.failed > 0 || j.errored > 0)
     }
 }
 
-#[derive(Clone, Debug)]
+/// A judge's conclusions over the cases it scored.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct JudgeStat {
     pub name: String,
-    pub mean: f64,
+    pub passed: usize,
+    pub failed: usize,
+    pub errored: usize,
+    /// Of its non-null scores.
+    pub mean: Option<f64>,
+    /// Its non-null scores.
     pub count: usize,
 }
 
-/// Each judge's mean non-null score, in the order the judges first appear.
-pub fn aggregate(scored: &[Scored]) -> Vec<JudgeStat> {
+/// Each judge's conclusions and mean non-null score, in the order the judges
+/// first appear.
+fn aggregate(scored: &[Scored]) -> Vec<JudgeStat> {
     let mut stats: Vec<JudgeStat> = Vec::new();
-    for sc in scored.iter().flat_map(|s| &s.judge_results) {
-        let Some(score) = sc.score else { continue };
-        let i = match stats.iter().position(|s| s.name == sc.name) {
-            Some(i) => i,
-            None => {
-                stats.push(JudgeStat { name: sc.name.clone(), mean: 0.0, count: 0 });
-                stats.len() - 1
-            }
-        };
-        stats[i].mean += score;
-        stats[i].count += 1;
+    let scores = scored.iter().flat_map(|s| &s.judge_results);
+    for sc in scores.filter(|s| s.conclusion.is_some() || s.score.is_some()) {
+        let i = stats.iter().position(|s| s.name == sc.name).unwrap_or_else(|| {
+            stats.push(JudgeStat { name: sc.name.clone(), ..JudgeStat::default() });
+            stats.len() - 1
+        });
+        match sc.conclusion {
+            Some(ScoreConclusion::Passed) => stats[i].passed += 1,
+            Some(ScoreConclusion::Failed) => stats[i].failed += 1,
+            Some(ScoreConclusion::Error) => stats[i].errored += 1,
+            None => {}
+        }
+        if let Some(score) = sc.score {
+            *stats[i].mean.get_or_insert(0.0) += score;
+            stats[i].count += 1;
+        }
     }
     for stat in &mut stats {
-        stat.mean /= stat.count as f64;
+        stat.mean = stat.mean.map(|sum| sum / stat.count as f64);
     }
     stats
 }
@@ -84,7 +92,7 @@ pub struct MetricStat {
 
 /// Each metric item's mean count, in the order they first appear. A case that
 /// doesn't list an item doesn't count toward its mean.
-pub fn aggregate_metrics(scored: &[Scored]) -> Vec<MetricStat> {
+fn aggregate_metrics(scored: &[Scored]) -> Vec<MetricStat> {
     let mut stats: Vec<MetricStat> = Vec::new();
     let scores = scored.iter().flat_map(|s| &s.judge_results);
     for metric in scores.filter(|s| s.kind == ScoreType::Metric) {
@@ -115,47 +123,66 @@ pub fn aggregate_metrics(scored: &[Scored]) -> Vec<MetricStat> {
 mod tests {
     use super::*;
     use crate::schema::{MetricItem, Score};
+    use ScoreConclusion::{Error, Failed, Passed};
 
-    fn score(value: Option<f64>) -> Score {
-        Score { name: "j".into(), score: value, ..Default::default() }
+    fn scored(judge_results: Vec<Score>) -> Scored {
+        Scored { judge_results, ..Scored::default() }
+    }
+
+    fn score(name: &str, value: Option<f64>, conclusion: Option<ScoreConclusion>) -> Score {
+        Score { name: name.into(), score: value, conclusion, ..Default::default() }
+    }
+
+    fn metric(items: &[(&str, f64)]) -> Score {
+        let items = (items.iter())
+            .map(|(name, count)| MetricItem { name: name.to_string(), count: *count })
+            .collect();
+        Score { name: "tools".into(), kind: ScoreType::Metric, items, ..Default::default() }
     }
 
     #[test]
-    fn aggregates_means_skipping_nulls() {
-        let scored = |values: &[Option<f64>]| Scored {
-            dataset: "d".into(),
-            case: "c".into(),
-            status: Status::Passed,
-            judge_results: values.iter().map(|v| score(*v)).collect(),
-            error: String::new(),
-            duration_seconds: 0.0,
+    fn aggregates_each_judges_conclusions_and_mean() {
+        let failed_metric = Score { conclusion: Some(Failed), ..metric(&[("search", 3.0)]) };
+        let stats = aggregate(&[
+            scored(vec![score("j", Some(1.0), Some(Passed)), metric(&[("search", 3.0)])]),
+            scored(vec![score("j", Some(0.0), Some(Failed)), failed_metric]),
+            scored(vec![score("j", None, None), score("k", None, Some(Error))]),
+        ]);
+        let stat = |name: &str, passed, failed, errored, mean, count| JudgeStat {
+            name: name.into(),
+            passed,
+            failed,
+            errored,
+            mean,
+            count,
         };
-        let stats = aggregate(&[scored(&[Some(1.0)]), scored(&[Some(0.0), None])]);
-        assert_eq!(stats.len(), 1);
-        assert_eq!(stats[0].mean, 0.5);
-        assert_eq!(stats[0].count, 2);
+        assert_eq!(
+            stats,
+            [
+                stat("j", 1, 1, 0, Some(0.5), 2),
+                stat("tools", 0, 1, 0, None, 0),
+                stat("k", 0, 0, 1, None, 0),
+            ]
+        );
+    }
+
+    #[test]
+    fn fails_on_a_failed_or_errored_judge_or_case() {
+        let failed = |judge_results: Vec<Score>, error: &str| {
+            let results = vec![Scored { error: error.into(), ..scored(judge_results) }];
+            Summary::new(String::new(), false, results, 0.0).failed()
+        };
+        assert!(!failed(vec![score("j", Some(1.0), Some(Passed))], ""));
+        assert!(failed(vec![score("j", Some(0.0), Some(Failed))], ""));
+        assert!(failed(vec![score("j", None, Some(Error))], ""));
+        assert!(failed(vec![], "RuntimeError: the agent crashed"));
     }
 
     #[test]
     fn aggregates_metric_items_over_the_cases_that_list_them() {
-        let metric = |items: &[(&str, f64)]| Scored {
-            dataset: "d".into(),
-            case: "c".into(),
-            status: Status::Skipped,
-            judge_results: vec![Score {
-                name: "tools".into(),
-                kind: ScoreType::Metric,
-                items: (items.iter())
-                    .map(|(name, count)| MetricItem { name: name.to_string(), count: *count })
-                    .collect(),
-                ..Default::default()
-            }],
-            error: String::new(),
-            duration_seconds: 0.0,
-        };
         let stats = aggregate_metrics(&[
-            metric(&[("search", 1.0), ("read", 3.0)]),
-            metric(&[("search", 0.0)]),
+            scored(vec![metric(&[("search", 1.0), ("read", 3.0)])]),
+            scored(vec![metric(&[("search", 0.0)])]),
         ]);
         let stat = |item: &str, mean: f64, count: usize, binary: bool| MetricStat {
             metric: "tools".into(),

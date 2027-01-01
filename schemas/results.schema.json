@@ -97,14 +97,10 @@
             "string",
             "null"
           ]
-        },
-        "status": {
-          "$ref": "#/$defs/Status"
         }
       },
       "required": [
         "name",
-        "status",
         "input",
         "run_results",
         "expected_output",
@@ -252,13 +248,18 @@
       "type": "object"
     },
     "Score": {
-      "description": "A judge's score from 0 to 1, or a metric's count per item. A score passes at its threshold or above. Neither a null score nor a metric counts toward pass or fail.",
+      "description": "A judge's score from 0 to 1, or a metric's count per item.",
       "properties": {
-        "error": {
-          "type": [
-            "string",
-            "null"
-          ]
+        "conclusion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScoreConclusion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Decided by the judge. Null doesn't count toward pass or fail."
         },
         "explanation": {
           "type": [
@@ -300,13 +301,6 @@
             "null"
           ]
         },
-        "threshold": {
-          "description": "The lowest score that passes, from the judge. Absent counts as 1.",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
         "type": {
           "$ref": "#/$defs/ScoreType"
         }
@@ -314,9 +308,18 @@
       "required": [
         "name",
         "type",
-        "score"
+        "score",
+        "conclusion"
       ],
       "type": "object"
+    },
+    "ScoreConclusion": {
+      "enum": [
+        "passed",
+        "failed",
+        "error"
+      ],
+      "type": "string"
     },
     "ScoreType": {
       "enum": [
@@ -395,16 +398,6 @@
         "trigger"
       ],
       "type": "object"
-    },
-    "Status": {
-      "description": "`passed` when every score reaches its threshold, 1 unless the judge sets one, `failed` when any is lower, `error` when the runner or a judge failed, and `skipped` when there are no scores. Null scores and metrics don't count.",
-      "enum": [
-        "passed",
-        "failed",
-        "error",
-        "skipped"
-      ],
-      "type": "string"
     },
     "Trigger": {
       "description": "What started the run: the workflow's event on GitHub Actions, `ci` on other CI services, and `local` outside CI.",

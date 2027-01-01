@@ -10,25 +10,22 @@ use crate::eac::{detect_source, Engine, Fixtures, Manifest, Run, Summary};
 use crate::report::{self, join_or_none};
 use crate::schema::{Mode, Object};
 
-/// The evals ran but did not all pass.
+/// The evals ran, but failed.
 #[derive(Debug)]
-pub struct FailedRun {
-    failed: usize,
-    errors: usize,
-}
+pub struct FailedRun;
 
 impl std::fmt::Display for FailedRun {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{} failed, {} errored", self.failed, self.errors)
+        write!(f, "the run failed")
     }
 }
 
 impl std::error::Error for FailedRun {}
 
-/// Offline runs fail on any failure or error. Online runs never fail.
+/// Online runs never fail, so only offline commands call this.
 pub fn fail_on(summary: Summary) -> Result<()> {
-    if !summary.online && (summary.failed > 0 || summary.errors > 0) {
-        return Err(FailedRun { failed: summary.failed, errors: summary.errors }.into());
+    if summary.failed() {
+        return Err(FailedRun.into());
     }
     Ok(())
 }
@@ -98,7 +95,7 @@ pub fn teardown_uncached(engine: &mut Engine, fixtures: &Fixtures) -> Result<()>
 }
 
 /// Judges the run and saves its results, printing the run id on stdout so a
-/// script can find them, whether or not every case passed.
+/// script can find them, whether or not every judge passed.
 pub fn judge_run(engine: &mut Engine, run: &Run, m: &Manifest) -> Result<Summary> {
     report::phase("judge");
     let (summary, results) = engine.judge(run, m)?;

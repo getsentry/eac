@@ -3,24 +3,24 @@ source: tests/cli.rs
 expression: section.trim_end()
 ---
 RESULTS
-  +------------------+----------------+----------+
-  | Case             | Status / score | Duration |
-  +==================+================+==========+
-  | chat/greets      | PASSED         | 0.00s    |
-  |   └ matches      | 1              |          |
-  |   └ reply        |                |          |
-  |       thanked    | 0              |          |
-  |       characters | 5              |          |
-  | chat/wrong       | FAILED         | 0.00s    |
-  |   └ matches      | 0              |          |
-  |   └ reply        |                |          |
-  |       thanked    | 0              |          |
-  |       characters | 4              |          |
-  +------------------+----------------+----------+
+  +------------------+-------+------------+----------+
+  | Case             | Score | Conclusion | Duration |
+  +==================+=======+============+==========+
+  | chat/greets      |       |            | 0.00s    |
+  |   └ matches      | 1     | passed     |          |
+  |   └ reply        |       |            |          |
+  |       thanked    | 0     |            |          |
+  |       characters | 5     |            |          |
+  | chat/wrong       |       |            | 0.00s    |
+  |   └ matches      | 0     | failed     |          |
+  |   └ reply        |       |            |          |
+  |       thanked    | 0     |            |          |
+  |       characters | 4     |            |          |
+  +------------------+-------+------------+----------+
 
-  Below threshold
+  Failures
     chat/wrong › matches: replied 'nope'
 
-  2 cases  1 passed  1 failed  0 errored
+  2 cases
   judged in 0.00s
   run [id]

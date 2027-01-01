@@ -3,6 +3,8 @@ from __future__ import annotations
 from abc import ABC, abstractmethod
 from typing import TYPE_CHECKING, Any, ClassVar, Sequence
 
+from eac.models import Conclusion
+
 if TYPE_CHECKING:
     from atif.v2 import AtifTrajectoriesDocument
 
@@ -15,9 +17,6 @@ class Judge(ABC):
 
     #: What its scores are called, and what --judge-args are keyed by.
     name: ClassVar[str]
-
-    #: The lowest score that passes, above 0 and up to 1.
-    threshold: float = 1.0
 
     #: The --judge-args given under this judge's name, as given. eac sets them
     #: on a copy of the judge, one per distinct args, before judging. Checking
@@ -37,3 +36,11 @@ class Judge(ABC):
         run, from the runner, as the atif package's model of an ATIF
         trajectories document.
         """
+
+    def conclusion(self, score: Score, /) -> Conclusion | None:
+        """Whether the score passed, failed or errored, or None if it doesn't
+        count. By default a score of 1 passes and a lower one fails, and
+        metrics and scores of None don't count."""
+        if score.type == "metric" or score.score is None:
+            return None
+        return Conclusion.PASSED if score.score == 1 else Conclusion.FAILED

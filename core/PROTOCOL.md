@@ -1,4 +1,4 @@
-# eac protocol, v1
+# eac protocol, v2
 
 The `eac` CLI never runs eval code itself. It starts SDK worker processes and sends them work over the small JSON protocol described here. If you're writing an SDK for a new language, this is everything your workers need to speak. If you just want to write evals, see the [SDK's README](../sdks/python/README.md) instead.
 
@@ -23,13 +23,13 @@ eac writes requests to the process's **fd 3** and reads responses from its **fd 
 The first line a process writes to fd 4 is its ready line, which says which protocol version it speaks. It can also give the SDK's language and version, so eac can say when a newer release is out. After that, every line is the response to the request eac just sent, carrying that request's `id`. eac stops with an error on any other line.
 
 ```jsonc
-{"protocol": 1, "sdk": {"language": "Python", "version": "0.0.1"}}   // ready line
+{"protocol": 2, "sdk": {"language": "Python", "version": "0.0.1"}}   // ready line
 {"id": 1, "method": "discover", "params": {...}}                  // request
 {"id": 1, "result": {...}}                                        // response
 {"id": 1, "error": {"message": "...", "traceback": "..."}}
 ```
 
-eac refuses a process whose `protocol` isn't exactly 1. A missing or null `result` reads as an empty result.
+eac refuses a process whose `protocol` isn't exactly 2. A missing or null `result` reads as an empty result.
 
 **Shutting down.** 
 
@@ -86,15 +86,16 @@ These types show up in the params and results of many methods:
  "cases": "evals.chat.cases:CASES",          // offline: a sequence of Cases
  "judges": [{"name": "polite", "path": "evals.chat.judges:Polite"}]}   // online: named judges
 
-// Score: 0..1; null is a diagnostic that doesn't gate pass/fail
+// Score: 0..1, or null
 {"name": "regex", "type": "standard",        // type: optional, defaults to standard
- "score": 1.0, "explanation": null, "metadata": {},
- "llm_judge_metrics": Metrics,               // optional: what an LLM judge spent on this score
- "error": "TimeoutError: ..."}               // optional: why the judge raised instead of scoring, which errors the case
+ "score": 1.0,
+ "conclusion": "passed",                     // passed, failed or error, or null to not count
+ "explanation": null, "metadata": {},
+ "llm_judge_metrics": Metrics}               // optional: what an LLM judge spent on this score
 
-// A metric Score counts per item instead, and never gates pass/fail. score is null,
-// and items has at least one item, with unique names and counts of 0 or more, in display order.
-{"name": "tools", "type": "metric", "score": null,
+// A metric Score counts per item instead. score is null, and items has at least one item,
+// with unique names and counts of 0 or more, in display order.
+{"name": "tools", "type": "metric", "score": null, "conclusion": null,
  "items": [{"name": "search_issues", "count": 3}, {"name": "read_file", "count": 0}]}
 
 // Metrics: every field optional, default 0
@@ -185,7 +186,9 @@ Params: `{"dataset", "case", "judges"?, "fixture_results": {name: fixture_result
 
 Scores one case's run results and returns `{"judge_results": [Score]}`.
 
-- A judge that raises gets a Score with its `error` and no `score`.
+- Each judge decides its Score's `conclusion`. By default, a standard score of 1 passes and a lower one fails, and metrics and null scores get no conclusion. SDKs should let a judge decide another way.
+- eac fails an offline run when any conclusion is `failed` or `error`.
+- A judge that raises gets a Score with the conclusion `error`, the exception as its `explanation`, and no `score`.
 - `case` carries its `run_results` and `conversation_id`. A case whose runner failed isn't judged.
 - `judges`, when given, names judges to score with instead of the case's own. Online, they're the run's picked judges, named in the DatasetRef. In a comparison, build each one from the class of the case's judge with that name.
 - `judge_args` is `--judge-args`, keyed by judge name.

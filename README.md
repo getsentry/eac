@@ -91,22 +91,22 @@ eac offline run chat
 
 ```text
 RESULTS
-  +------------------+----------------+----------+
-  | Case             | Status / score | Duration |
-  +==================+================+==========+
-  | chat/greeting    | PASSED         | 0.00s    |
-  |   └ greets_judge | 1              |          |
-  | chat/goodbye     | FAILED         | 0.00s    |
-  |   └ greets_judge | 0              |          |
-  +------------------+----------------+----------+
+  +------------------+-------+------------+----------+
+  | Case             | Score | Conclusion | Duration |
+  +==================+=======+============+==========+
+  | chat/greeting    |       |            | 0.00s    |
+  |   └ greets_judge | 1     | passed     |          |
+  | chat/goodbye     |       |            | 0.00s    |
+  |   └ greets_judge | 0     | failed     |          |
+  +------------------+-------+------------+----------+
 
-  Below threshold
+  Failures
     chat/goodbye › greets_judge: no greeting in 'see you later'
 
-  2 cases  1 passed  1 failed  0 errored
+  2 cases
 ```
 
-`greeting` passes, `goodbye` fails.
+`greets_judge` passes `greeting` and fails `goodbye`, so the run fails.
 
 ## Learn more
 

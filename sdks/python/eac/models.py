@@ -9,6 +9,7 @@ import os
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import datetime
+from enum import StrEnum
 from typing import TYPE_CHECKING, Any, Literal
 
 if TYPE_CHECKING:
@@ -27,6 +28,12 @@ class LLMMetrics:
     llm_calls: int = 0
     tool_calls: int = 0
     cost_usd: float = 0
+
+
+class Conclusion(StrEnum):
+    PASSED = "passed"
+    FAILED = "failed"
+    ERROR = "error"
 
 
 @dataclass(frozen=True)
@@ -120,8 +127,8 @@ class Score:
         metadata: dict[str, Any] | None = None,
         llm_judge_metrics: LLMMetrics | None = None,
     ) -> Score:
-        """A count per item, like each tool the agent called, which never
-        counts toward pass or fail. True and False count as 1 and 0."""
+        """A count per item, like each tool the agent called, which doesn't
+        count toward pass or fail by default. True and False count as 1 and 0."""
         return cls(
             name=name,
             type="metric",

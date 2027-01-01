@@ -667,7 +667,7 @@
       "description": "The first line a worker sends.",
       "properties": {
         "protocol": {
-          "const": 1
+          "const": 2
         },
         "sdk": {
           "anyOf": [
@@ -727,13 +727,18 @@
       "type": "object"
     },
     "Score": {
-      "description": "A judge's score from 0 to 1, or a metric's count per item. A score passes at its threshold or above. Neither a null score nor a metric counts toward pass or fail.",
+      "description": "A judge's score from 0 to 1, or a metric's count per item.",
       "properties": {
-        "error": {
-          "type": [
-            "string",
-            "null"
-          ]
+        "conclusion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScoreConclusion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Decided by the judge. Null doesn't count toward pass or fail."
         },
         "explanation": {
           "type": [
@@ -775,13 +780,6 @@
             "null"
           ]
         },
-        "threshold": {
-          "description": "The lowest score that passes, from the judge. Absent counts as 1.",
-          "type": [
-            "number",
-            "null"
-          ]
-        },
         "type": {
           "$ref": "#/$defs/ScoreType"
         }
@@ -790,6 +788,14 @@
         "name"
       ],
       "type": "object"
+    },
+    "ScoreConclusion": {
+      "enum": [
+        "passed",
+        "failed",
+        "error"
+      ],
+      "type": "string"
     },
     "ScoreType": {
       "enum": [
@@ -1011,6 +1017,6 @@
     }
   },
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "description": "The messages between eac and an SDK worker, protocol version 1. core/PROTOCOL.md describes each method.",
+  "description": "The messages between eac and an SDK worker, protocol version 2. core/PROTOCOL.md describes each method.",
   "title": "Worker protocol"
 }

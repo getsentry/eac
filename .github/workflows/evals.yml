@@ -113,8 +113,9 @@ jobs:
           cd "arm/$EXAMPLE"
           uv sync --locked
 
-          # eac exits 1 when a case fails or errors, and 2 when eac itself
-          # fails. Low scores are worth uploading, so only 2 stops here.
+          # eac exits 1 when a judge fails or errors, or a runner throws, and 2
+          # when eac itself fails. Low scores are worth uploading, so only 2
+          # stops here.
           status=0
           run=$(eac-dev offline run "$DATASET") || status=$?
           if [ "$status" -gt 1 ]; then exit "$status"; fi
@@ -123,15 +124,15 @@ jobs:
           python3 "$GITHUB_WORKSPACE/scripts/upload_evals.py" run ".eac/runs/$run" \
             --comparison "$COMPARISON" --sha "$SHA" ${BASE_SHA:+--base-sha "$BASE_SHA"}
 
-      # A model's scores never fail the check. An errored case means a runner
-      # or judge threw, which on the head is likely this pull request's doing.
+      # A model's scores never fail the check. An error means a runner or
+      # judge threw, which on the head is likely this pull request's doing.
       - name: Fail on errored cases
         if: matrix.arm == 'head'
         working-directory: arm/${{ env.EXAMPLE }}
         env:
           RUN: ${{ steps.run.outputs.run }}
         run: |
-          errored=$(jq -s '[.[].cases[] | select(.status == "error")] | length' ".eac/runs/$RUN/results/"*.json)
+          errored=$(jq -s '[.[].cases[] | select(.error != null or any(.judge_results[]; .conclusion == "error"))] | length' ".eac/runs/$RUN/results/"*.json)
           if [ "$errored" -gt 0 ]; then
             echo "::error::$errored cases errored. See the run's results above."
             exit 1

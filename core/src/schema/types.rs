@@ -88,9 +88,7 @@ pub enum Phase {
     Judge,
 }
 
-/// A judge's score from 0 to 1, or a metric's count per item. A score passes
-/// at its threshold or above. Neither a null score nor a metric counts toward
-/// pass or fail.
+/// A judge's score from 0 to 1, or a metric's count per item.
 #[derive(Clone, Debug, Default, Serialize, Deserialize, JsonSchema)]
 pub struct Score {
     pub name: String,
@@ -99,9 +97,9 @@ pub struct Score {
     /// Null for metrics.
     #[serde(default)]
     pub score: Option<f64>,
-    /// The lowest score that passes, from the judge. Absent counts as 1.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub threshold: Option<f64>,
+    /// Decided by the judge. Null doesn't count toward pass or fail.
+    #[serde(default)]
+    pub conclusion: Option<ScoreConclusion>,
     /// A metric's counts, in display order.
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "Vec::is_empty")]
     pub items: Vec<MetricItem>,
@@ -112,16 +110,14 @@ pub struct Score {
     /// The judge's own LLM usage.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub llm_judge_metrics: Option<Metrics>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub error: Option<String>,
 }
 
-impl Score {
-    /// Whether the score reaches its threshold. None for a null score or a
-    /// metric.
-    pub fn passed(&self) -> Option<bool> {
-        self.score.map(|score| score >= self.threshold.unwrap_or(1.0))
-    }
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]
+#[serde(rename_all = "lowercase")]
+pub enum ScoreConclusion {
+    Passed,
+    Failed,
+    Error,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, JsonSchema)]

@@ -270,14 +270,16 @@ class CalledTool(Judge):
 - For results that aren't better or worse, return a metric: a count per
   item, like `Score.metric(self.name, {"search_issues": 3, "read_file": 0})`.
   Counts are 0 or more, and `True` and `False` count as 1 and 0. A metric
-  never counts toward pass or fail.
+  doesn't count toward pass or fail by default.
 
-A case passes when every score reaches its judge's `threshold`, 1 unless the
-judge sets one, and fails when any is lower. Set `threshold = 0.75` on a judge
-to pass its scores of 0.75 and up. It's skipped
-when it has no scores, which counts as neither, and errors when the runner or a
-judge raised. A case whose runner raised isn't judged. A judge that raises
-gets its error in place of a score.
+A judge's `conclusion()` decides whether each of its scores passed or failed.
+By default a score of 1 passes and a lower one fails. Override `conclusion()`
+to decide another way. It returns a `Conclusion`, `PASSED`, `FAILED` or `ERROR`, or
+`None` for a score that doesn't count.
+
+An offline run fails when any judge concludes `FAILED` or `ERROR`, or a
+case's runner raised. A case whose runner raised isn't judged. A judge that
+raises concludes `ERROR`, with the exception as its explanation.
 
 For settings that change per run, like a rubric, pass
 `--judge-args '{"called_tool": {...}}'`, keyed by the judge's name. The judge
@@ -393,7 +395,7 @@ have no `expected_output`, so judges that compare against it should return
 
 eac doesn't send results anywhere. To store or upload a run, have a script of
 your own read its directory, `.eac/runs/<id>/`, after the judge phase. Every
-command that judges prints the run's id to stdout, even when cases fail.
+command that judges prints the run's id to stdout, even when judges fail.
 
 ## Credentials
 
@@ -460,8 +462,8 @@ eac --help                      # every command and flag
 
 Each run names its one dataset, like `eac offline run chat`. Narrow it with `--case` and `--split`, and pass runner args
 with `--args '{"model": "big"}'`. Each run is saved under `.eac/runs/<id>/`.
-eac exits with `0` when no case failed or errored, `1` when any did, and `2`
-when eac itself failed.
+eac exits with `1` when a judge failed or errored, or a case's runner raised,
+`2` when eac itself failed, and `0` otherwise.
 
 Runner, judge, fixture and credential methods are plain `def`s. To call async
 code from one, use `asyncio.run()`. Each call starts a new event loop, so

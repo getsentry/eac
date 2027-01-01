@@ -1,4 +1,9 @@
 # Changelog
+## 0.4.0
+
+- Prep for 0.4.0 release by @rbro112 in [#51](https://github.com/getsentry/eac/pull/51)
+- Naming tweaks by @rbro112 in [#50](https://github.com/getsentry/eac/pull/50)
+
 ## 0.3.0
 
 - Prep for 0.3.0 release by @rbro112 in [#48](https://github.com/getsentry/eac/pull/48)

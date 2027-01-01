@@ -2,6 +2,8 @@
 
 # eac (evals-as-code)
 
+**Sentry uses eac to run thousands of evals every week.**
+
 eac is a command line tool & SDKs to write evals for AI systems using the agent's run, as [ATIF](https://github.com/harbor-framework/atif) trajectories, as the primary input to judge. 
 
 It handles fixtures, running and judging your AI system, all configurable through code.

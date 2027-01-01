@@ -42,14 +42,14 @@ impl Engine {
                 dataset: d.name.clone(),
                 case: c.name.clone(),
                 input: c.input.clone(),
-                run_results: c.run_results.clone(),
+                output: c.output.clone(),
                 conversation_id: c.conversation_id.clone(),
                 ..Default::default()
             };
             record_atif(&mut out, collected.atif);
             outputs.push(out);
             // Outputs are saved on their own, so the manifest's cases leave them out.
-            d.cases.push(Case { run_results: None, conversation_id: None, ..c });
+            d.cases.push(Case { output: None, conversation_id: None, ..c });
         }
         Ok(outputs)
     }
@@ -79,7 +79,7 @@ fn run_case(
     };
     match res {
         Ok(res) => {
-            out.run_results = res.run_results;
+            out.output = res.output;
             record_atif(&mut out, res.atif);
             if out.error.is_empty() {
                 detail!("{}/{} ran in {:.2}s", d.name, c.name, out.duration_seconds);
@@ -95,7 +95,7 @@ fn run_case(
 }
 
 /// Keeps the run's ATIF document if it's valid, and its conversation ID if the
-/// case has none. Otherwise the case errors, and keeps its run results to look
+/// case has none. Otherwise the case errors, and keeps its output to look
 /// at.
 fn record_atif(out: &mut Output, atif: Value) {
     match AtifTrajectoriesDocument::parse(&atif) {

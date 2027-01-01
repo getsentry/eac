@@ -56,7 +56,7 @@ pub struct JudgeStat {
 /// first appear.
 fn aggregate(scored: &[Scored]) -> Vec<JudgeStat> {
     let mut stats: Vec<JudgeStat> = Vec::new();
-    let scores = scored.iter().flat_map(|s| &s.judge_results);
+    let scores = scored.iter().flat_map(|s| &s.scores);
     for sc in scores.filter(|s| s.conclusion.is_some() || s.score.is_some()) {
         let i = stats.iter().position(|s| s.name == sc.name).unwrap_or_else(|| {
             stats.push(JudgeStat { name: sc.name.clone(), ..JudgeStat::default() });
@@ -94,7 +94,7 @@ pub struct MetricStat {
 /// doesn't list an item doesn't count toward its mean.
 fn aggregate_metrics(scored: &[Scored]) -> Vec<MetricStat> {
     let mut stats: Vec<MetricStat> = Vec::new();
-    let scores = scored.iter().flat_map(|s| &s.judge_results);
+    let scores = scored.iter().flat_map(|s| &s.scores);
     for metric in scores.filter(|s| s.kind == ScoreType::Metric) {
         for item in &metric.items {
             let found = stats.iter().position(|s| s.metric == metric.name && s.item == item.name);
@@ -125,8 +125,8 @@ mod tests {
     use crate::schema::{MetricItem, Score};
     use ScoreConclusion::{Error, Failed, Passed};
 
-    fn scored(judge_results: Vec<Score>) -> Scored {
-        Scored { judge_results, ..Scored::default() }
+    fn scored(scores: Vec<Score>) -> Scored {
+        Scored { scores, ..Scored::default() }
     }
 
     fn score(name: &str, value: Option<f64>, conclusion: Option<ScoreConclusion>) -> Score {
@@ -168,8 +168,8 @@ mod tests {
 
     #[test]
     fn fails_on_a_failed_or_errored_judge_or_case() {
-        let failed = |judge_results: Vec<Score>, error: &str| {
-            let results = vec![Scored { error: error.into(), ..scored(judge_results) }];
+        let failed = |scores: Vec<Score>, error: &str| {
+            let results = vec![Scored { error: error.into(), ..scored(scores) }];
             Summary::new(String::new(), false, results, 0.0).failed()
         };
         assert!(!failed(vec![score("j", Some(1.0), Some(Passed))], ""));

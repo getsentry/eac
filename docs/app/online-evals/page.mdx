@@ -35,7 +35,7 @@ These are the same judge classes the offline cases use.
 
 ## Write a runner
 
-The runner's `collect_cases` returns what happened in a time window, as cases with `run_results` already filled in, each with its [trajectory](/atif). In [the Sentry triage example](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python), the agent saves each run to a local folder, standing in for production:
+The runner's `collect_cases` returns what happened in a time window, as cases with `output` already filled in, each with its [trajectory](/atif). In [the Sentry triage example](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python), the agent saves each run to a local folder, standing in for production:
 
 <LanguageCode>
 
@@ -56,7 +56,7 @@ class OnlineTriageRunner(OnlineRunner):
             case = Case(
                 name=r["conversation_id"],
                 input={"alert": r["alert"]},
-                run_results=r["answer"],
+                output=r["answer"],
                 conversation_id=r["conversation_id"],
             )
             yield case, AtifTrajectoriesDocument.model_validate(r["atif"])

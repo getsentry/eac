@@ -25,7 +25,7 @@ class FoundIssueJudge(Judge):
     def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
         error = case.expected_output["error"]
         expected = case.fixture_results["incident"]["issues"][error] if error else None
-        actual = case.run_results.get("issue")
+        actual = case.output.get("issue")
 
         if actual == expected:
             return Score.passed(self.name)

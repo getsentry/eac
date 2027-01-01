@@ -13,7 +13,7 @@ pub struct Output {
     #[serde(default, skip_serializing_if = "is_empty")]
     pub input: Option<Object>,
     #[serde(default)]
-    pub run_results: Option<Object>,
+    pub output: Option<Object>,
     #[serde(default, deserialize_with = "nullable", skip_serializing_if = "String::is_empty")]
     pub error: String,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -35,7 +35,7 @@ pub struct Output {
 pub struct Scored {
     pub dataset: String,
     pub case: String,
-    pub judge_results: Vec<Score>,
+    pub scores: Vec<Score>,
     /// Why the runner, or judging the case, failed.
     pub error: String,
     pub duration_seconds: f64,

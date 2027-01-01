@@ -132,7 +132,7 @@ jobs:
         env:
           RUN: ${{ steps.run.outputs.run }}
         run: |
-          errored=$(jq -s '[.[].cases[] | select(.error != null or any(.judge_results[]; .conclusion == "error"))] | length' ".eac/runs/$RUN/results/"*.json)
+          errored=$(jq -s '[.[].cases[] | select(.error != null or any(.scores[]; .conclusion == "error"))] | length' ".eac/runs/$RUN/results/"*.json)
           if [ "$errored" -gt 0 ]; then
             echo "::error::$errored cases errored. See the run's results above."
             exit 1

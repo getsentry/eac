@@ -41,9 +41,9 @@ OFFLINE_CASES = [
 `input` and `expected_output` are plain JSON, in whatever shape you like. eac also fills in two fields as the case runs, so your runner and judges can read them:
 
 - `fixture_results`: what each of the case's [fixtures](/fixtures) set up, by fixture name. Filled in before the runner runs.
-- `run_results`: what the runner returned. Filled in before the judges run.
+- `output`: what the runner returned. Filled in before the judges run.
 
-[Online evals](/online-evals) don't have a list of cases. The online runner builds a case for each production run, with `run_results` already filled in.
+[Online evals](/online-evals) don't have a list of cases. The online runner builds a case for each production run, with `output` already filled in.
 
 ## Options
 

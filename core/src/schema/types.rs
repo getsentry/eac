@@ -8,7 +8,7 @@ use super::fields::{is_empty, is_true, nullable, yes};
 
 pub type Object = Map<String, Value>;
 
-/// An offline case's name.
+/// An offline case, or a production run collected for online judging.
 #[derive(Clone, Debug, Serialize, Deserialize, JsonSchema)]
 pub struct Case {
     /// Unique in its dataset. An online case's id.
@@ -21,7 +21,7 @@ pub struct Case {
     /// or the runner's output when eac sends the case to be judged. Absent
     /// otherwise, including when the runner failed.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub run_results: Option<Object>,
+    pub output: Option<Object>,
     /// The ID the agent's run was tagged with.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub conversation_id: Option<String>,
@@ -42,7 +42,7 @@ impl Default for Case {
             name: String::new(),
             input: None,
             expected_output: None,
-            run_results: None,
+            output: None,
             conversation_id: None,
             splits: vec![],
             enabled: true,

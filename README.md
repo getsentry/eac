@@ -64,7 +64,7 @@ class Greets(Judge):
 
     def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
         # Judge using either the outputs from run_case or the ATIF trajectories of the entire run
-        response = case.run_results.get("response", "")
+        response = case.output.get("response", "")
         if "hello" in response:
             return Score(name=self.name, score=1.0)
 

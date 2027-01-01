@@ -149,8 +149,8 @@ class Case:
     #: What the system produced, which judges score. An OnlineRunner sets it
     #: on the cases it collects. Offline, eac sets it to what the runner
     #: returned before judging.
-    run_results: dict[str, Any] = field(default_factory=dict)
-    #: The ID the agent's run was tagged with. Set like `run_results`.
+    output: dict[str, Any] = field(default_factory=dict)
+    #: The ID the agent's run was tagged with. Set like `output`.
     conversation_id: str | None = None
     #: What each of the case's fixtures' setup() returned, by fixture name. eac
     #: sets it before running and judging. Empty online.

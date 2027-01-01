@@ -33,15 +33,15 @@ pub fn document() -> Value {
     );
     m.add::<CaseRunParams, CaseRunResult>(
         "case.run",
-        "Runs the system under test on a case and returns its run results and ATIF document.",
+        "Runs the system under test on a case and returns its output and ATIF document.",
     );
     m.add::<CaseJudgeParams, CaseJudgeResult>(
         "case.judge",
-        "Scores a case's run results with its judges, or the judges in params.",
+        "Scores a case's output with its judges, or the judges in params.",
     );
     m.add::<OnlineExecuteParams, OnlineExecuteResult>(
         "online.execute",
-        "Returns up to `limit` production runs from the window, as cases with their run results and ATIF documents.",
+        "Returns up to `limit` production runs from the window, as cases with their output and ATIF documents.",
     );
     m.add::<CredentialsCheckParams, CredentialsCheckResult>(
         "credentials.check",

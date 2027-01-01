@@ -39,7 +39,7 @@ fn offline(s: &Summary, out: &mut Vec<String>) {
             String::new(),
             format_duration(r.duration_seconds),
         ]);
-        for sc in &r.judge_results {
+        for sc in &r.scores {
             score_rows(sc, &mut rows);
             let line = |why: &str| format!("{name} › {}: {}", sc.name, first_line(why));
             let explanation = sc.explanation.as_deref().unwrap_or_default();
@@ -240,11 +240,11 @@ mod tests {
         Score { name: name.into(), kind: ScoreType::Metric, items, ..Score::default() }
     }
 
-    fn case(name: &str, judge_results: Vec<Score>) -> Scored {
+    fn case(name: &str, scores: Vec<Score>) -> Scored {
         Scored {
             dataset: "product_questions".into(),
             case: name.into(),
-            judge_results,
+            scores,
             duration_seconds: 28.81,
             ..Scored::default()
         }
@@ -288,7 +288,7 @@ mod tests {
             "explain_trace_explorer_sampling",
             vec![score("no_sentry_tools", 0.5, Failed), failed_metric],
         );
-        with_failures.judge_results[0].explanation = Some("called sentry_search\nthen more".into());
+        with_failures.scores[0].explanation = Some("called sentry_search\nthen more".into());
         let mut with_errors = case(
             "explain_trace_explorer_connected_data",
             vec![Score {

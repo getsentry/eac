@@ -43,7 +43,7 @@ eac sends requests on the child's file descriptor 3 and reads responses on fd 4.
 
 Connections to outside services are methods on the user's own code, so workers run them too:
 - A fixture's `load_cached`, `save_cached` and `delete_cached` share it between machines, e.g. in a bucket, so it's only set up once.
-- A runner returns the agent's run as an ATIF trajectories document with each case's run results. Every judge reads it, and the case's LLM usage comes from it.
+- A runner returns the agent's run as an ATIF trajectories document with each case's output. Every judge reads it, and the case's LLM usage comes from it.
 
 eac doesn't send results anywhere itself. Each run's results stay in its directory for your own scripts to store or upload.
 
@@ -75,7 +75,7 @@ Picks the cases, creates the run and sets up each case's fixtures (like a projec
 
 **Execute**
 
-Sends each case to a worker along with its fixtures and a conversation id for tagging the agent's run. The worker calls the dataset's runner, and eac checks the ATIF document it returns and saves it with the run results as the case's output.
+Sends each case to a worker along with its fixtures and a conversation id for tagging the agent's run. The worker calls the dataset's runner, and eac checks the ATIF document it returns and saves it with the case's output.
 
 **Judge**
 
@@ -223,7 +223,7 @@ online:
 .eac/runs/<id>/
   manifest.json                 what was selected, the args, the source (git or CI)
   fixtures.json                 results of every fixture the run used
-  outputs/<ds>/<case>.json      each case's run results and ATIF document
+  outputs/<ds>/<case>.json      each case's output and ATIF document
   results/<ds>.json             the dataset's results, see schemas/results.schema.json
 ```
 

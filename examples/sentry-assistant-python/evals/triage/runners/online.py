@@ -17,7 +17,7 @@ class OnlineTriageRunner(OnlineRunner):
             case = Case(
                 name=r["conversation_id"],
                 input={"alert": r["alert"]},
-                run_results=r["answer"],
+                output=r["answer"],
                 conversation_id=r["conversation_id"],
             )
             yield case, AtifTrajectoriesDocument.model_validate(r["atif"])

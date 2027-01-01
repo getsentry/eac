@@ -187,7 +187,7 @@ class GreetsJudge(Judge):
     name = "greets_judge"
 
     def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
-        response = case.run_results.get("response", "")
+        response = case.output.get("response", "")
         if response.lower().startswith(("hello", "hi", "hey")):
             return Score(name=self.name, score=1.0)
 
@@ -235,7 +235,7 @@ class ChatRunner(OnlineRunner):
             case = Case(
                 name=c["id"],
                 input={"query": c["query"]},
-                run_results={"response": c["response"]},
+                output={"response": c["response"]},
                 conversation_id=c["id"],
             )
             # The agent's run in ATIF, e.g. loaded with atif.load_trajectories()
@@ -254,7 +254,7 @@ class GreetsJudge(Judge):
     name = "greets_judge"
 
     def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
-        response = case.run_results.get("response", "")
+        response = case.output.get("response", "")
         if "hello" in response:
             return Score(name=self.name, score=1.0)
 

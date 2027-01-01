@@ -70,7 +70,7 @@ These types show up in the params and results of many methods:
 ```jsonc
 // Case: an offline case, or a production run collected for online judging
 {"name": "get_dsn", "input": {}, "expected_output": {},
- "run_results": {}, "conversation_id": "abc", // what the system produced: set by online.execute, and by eac when judging
+ "output": {}, "conversation_id": "abc", // what the system produced: set by online.execute, and by eac when judging
  "splits": ["smoke"], "enabled": true,       // disabled cases run only when picked by name or split
  "fixtures": [Fixture], "judges": ["regex"]} // judge names are for display; judges run in the worker
 
@@ -146,9 +146,9 @@ eac keeps cached fixtures (`cache: true`) in `<artifacts>/fixture-cache.json` an
 
 Params: `{"dataset", "case", "fixture_results": {name: fixture_results}, "args"}`.
 
-Runs the system under test on one case and returns `{"run_results": {...}, "atif": AtifTrajectoriesDocument}`. The case's `conversation_id` is the ATIF document's first `session_id`.
+Runs the system under test on one case and returns `{"output": {...}, "atif": AtifTrajectoriesDocument}`. The case's `conversation_id` is the ATIF document's first `session_id`.
 
-**ATIF documents.** Every case has the agent's run as an ATIF document, which `case.run` and `online.execute` return with its run results as `atif`. It's an [ATIF v2.0](https://github.com/harbor-framework/atif/blob/main/spec/v2.0/SPEC.md) trajectories document, in the in-memory shape of the spec's [Appendix B](https://github.com/harbor-framework/atif/blob/main/spec/v2.0/SPEC.md#appendix-b-canonical-in-memory-sdk-model), which ATIF's SDKs load `.atif.jsonl` files into:
+**ATIF documents.** Every case has the agent's run as an ATIF document, which `case.run` and `online.execute` return as `atif`, next to the `output`. It's an [ATIF v2.0](https://github.com/harbor-framework/atif/blob/main/spec/v2.0/SPEC.md) trajectories document, in the in-memory shape of the spec's [Appendix B](https://github.com/harbor-framework/atif/blob/main/spec/v2.0/SPEC.md#appendix-b-canonical-in-memory-sdk-model), which ATIF's SDKs load `.atif.jsonl` files into:
 
 ```jsonc
 {"meta": {"schema_version": "ATIF-v2.0", "document_type": "trajectories"},
@@ -184,12 +184,12 @@ A step copied from another trajectory, which has an `original_trajectory_id`, wa
 
 Params: `{"dataset", "case", "judges"?, "fixture_results": {name: fixture_results}, "judge_args"?, "atif"}`.
 
-Scores one case's run results and returns `{"judge_results": [Score]}`.
+Scores one case's output and returns `{"scores": [Score]}`.
 
 - Each judge decides its Score's `conclusion`. By default, a standard score of 1 passes and a lower one fails, and metrics and null scores get no conclusion. SDKs should let a judge decide another way.
 - eac fails an offline run when any conclusion is `failed` or `error`.
 - A judge that raises gets a Score with the conclusion `error`, the exception as its `explanation`, and no `score`.
-- `case` carries its `run_results` and `conversation_id`. A case whose runner failed isn't judged.
+- `case` carries its `output` and `conversation_id`. A case whose runner failed isn't judged.
 - `judges`, when given, names judges to score with instead of the case's own. Online, they're the run's picked judges, named in the DatasetRef. In a comparison, build each one from the class of the case's judge with that name.
 - `judge_args` is `--judge-args`, keyed by judge name.
 - `atif` is the case's ATIF document, from `case.run`. Give it to every judge.
@@ -198,7 +198,7 @@ Scores one case's run results and returns `{"judge_results": [Score]}`.
 
 Params: `{"dataset", "window", "args"}`.
 
-Returns `{"cases": [Case]}`, at most `limit` of the window's runs. Each case has its `run_results`, its `atif`, and its `conversation_id` if it has one.
+Returns `{"cases": [Case]}`, at most `limit` of the window's runs. Each case has its `output`, its `atif`, and its `conversation_id` if it has one.
 
 Return only sampled runs: those whose id's SHA-256 has its first 8 bytes, as a big-endian integer, below `sample_rate × 2^64`. SDKs should give runners a helper for this, so every SDK picks the same runs.
 

@@ -24,7 +24,7 @@ class ArgsValidateParams(TypedDict):
 
 class Case(TypedDict):
     """
-    An offline case's name.
+    An offline case, or a production run collected for online judging.
     """
 
     conversation_id: NotRequired[str | None]
@@ -43,7 +43,7 @@ class Case(TypedDict):
     """
     Unique in its dataset. An online case's id.
     """
-    run_results: NotRequired[dict[str, Any] | None]
+    output: NotRequired[dict[str, Any] | None]
     """
     What the system produced: a collected online case's production output, or the runner's output when eac sends the case to be judged. Absent otherwise, including when the runner failed.
     """
@@ -73,7 +73,7 @@ class CaseJudgeResult(TypedDict):
     What case.judge returns.
     """
 
-    judge_results: NotRequired[list[Score]]
+    scores: NotRequired[list[Score]]
 
 
 class CaseRunParams(TypedDict):
@@ -91,7 +91,7 @@ class CaseRunResult(TypedDict):
     """
     The agent's run. Judges read it, and the case's LLM usage comes from it.
     """
-    run_results: NotRequired[dict[str, Any] | None]
+    output: NotRequired[dict[str, Any] | None]
     """
     Saved for the judge phase, so it must be JSON.
     """
@@ -99,7 +99,7 @@ class CaseRunResult(TypedDict):
 
 class CollectedCase(TypedDict):
     """
-    A production run: a case with its `run_results` and `conversation_id`, and its ATIF document.
+    A production run: a case with its `output` and `conversation_id`, and its ATIF document.
     """
 
     atif: dict[str, Any]
@@ -122,7 +122,7 @@ class CollectedCase(TypedDict):
     """
     Unique in its dataset. An online case's id.
     """
-    run_results: NotRequired[dict[str, Any] | None]
+    output: NotRequired[dict[str, Any] | None]
     """
     What the system produced: a collected online case's production output, or the runner's output when eac sends the case to be judged. Absent otherwise, including when the runner failed.
     """

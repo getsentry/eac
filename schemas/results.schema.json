@@ -33,7 +33,7 @@
       "description": "One case: what the runner returned and how the judges scored it.",
       "properties": {
         "attributes": {
-          "description": "The run results' `attributes` object, plus the case's `splits`.",
+          "description": "The output's `attributes` object, plus the case's `splits`.",
           "type": "object"
         },
         "conversation_id": {
@@ -70,12 +70,6 @@
         "input": {
           "type": "object"
         },
-        "judge_results": {
-          "items": {
-            "$ref": "#/$defs/Score"
-          },
-          "type": "array"
-        },
         "llm_metrics": {
           "$ref": "#/$defs/Metrics",
           "description": "The agent's LLM usage on the case."
@@ -83,12 +77,18 @@
         "name": {
           "type": "string"
         },
-        "run_results": {
+        "output": {
           "description": "Null if the runner failed.",
           "type": [
             "object",
             "null"
           ]
+        },
+        "scores": {
+          "items": {
+            "$ref": "#/$defs/Score"
+          },
+          "type": "array"
         },
         "start_time": {
           "description": "When the runner started. Null for online runs.",
@@ -102,10 +102,10 @@
       "required": [
         "name",
         "input",
-        "run_results",
+        "output",
         "expected_output",
         "error",
-        "judge_results",
+        "scores",
         "llm_metrics",
         "conversation_id",
         "attributes",

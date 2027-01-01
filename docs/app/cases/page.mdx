@@ -1,0 +1,58 @@
+export const metadata = {
+  title: 'Cases',
+  description: 'A case is one input to test the agent on, plus the judges that score it.',
+};
+
+# Cases
+
+A case is one input to test your agent on, plus the judges that score it.
+
+<LanguageCode>
+
+<CodeFile filename="evals/triage/cases.py" source="examples/sentry-assistant-python/evals/triage/cases.py">
+
+```python
+from eac import Case
+
+JUDGES = [FoundIssueJudge(), FoundCauseJudge(), TriageLLMJudge(), ToolsJudge()]  # your own judges
+
+OFFLINE_CASES = [
+    Case(
+        name="coupon",
+        input={"alert": "Since {release} went out, customers say checkout fails when they use a coupon code."},
+        expected_output={"error": "coupon", "function": "apply_coupon"},
+        fixtures=[Incident()],
+        judges=JUDGES,
+    ),
+    Case(
+        name="false_alarm",
+        input={"alert": "A customer says checkout has been broken since {release}. Is it?"},
+        expected_output={"error": None, "function": None},
+        fixtures=[Incident()],
+        judges=JUDGES,
+    ),
+]
+```
+
+</CodeFile>
+
+</LanguageCode>
+
+`input` and `expected_output` are plain JSON, in whatever shape you like. eac also fills in two fields as the case runs, so your runner and judges can read them:
+
+- `fixture_results`: what each of the case's [fixtures](/fixtures) set up, by fixture name. Filled in before the runner runs.
+- `run_results`: what the runner returned. Filled in before the judges run.
+
+[Online evals](/online-evals) don't have a list of cases. The online runner builds a case for each production run, with `run_results` already filled in.
+
+## Options
+
+- `fixtures=[...]` for what the case needs set up first. See [Fixtures](/fixtures).
+- `splits=["smoke"]` to group cases, then run a group with `--split smoke`.
+- `enabled=False` to skip a case unless you ask for it with `--case`.
+
+<ForLanguage lang="python">
+
+Prefer keeping cases in data files? `from_jsonl("cases/*.jsonl", judges=[...])` loads one case per line.
+
+</ForLanguage>

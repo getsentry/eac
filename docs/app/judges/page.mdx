@@ -1,8 +1,11 @@
-export const metadata = {title: 'Judges'};
+export const metadata = {
+  title: 'Judges',
+  description: 'Score a case with your own code: pass or fail, 0 to 1, metrics, N/A, errors, what passes, and LLM judges.',
+};
 
 # Judges
 
-A judge looks at one case's output and gives it a score between 0 and 1, or counts what it did as a [metric](#metrics). Judges are your own code: subclass `Judge`, read `case.run_results`, and return a `Score`.
+A judge scores one case. Judges are your own code: subclass `Judge`, read the case and its [trajectory](/atif), and return a `Score`.
 
 <LanguageCode>
 
@@ -33,15 +36,152 @@ class FoundIssueJudge(Judge):
 
 </LanguageCode>
 
-`case.fixture_results` holds what the case's fixtures set up, by name, the same as the runner saw. This judge needs them because the issue's ID only exists once the fixture has created it.
+This judge reads `case.fixture_results` because the issue's ID only exists once the [fixture](/fixtures) has created it.
 
-If the judge doesn't apply to a case, return `None`. A score of `None` is saved but doesn't count toward pass or fail. If a judge throws, its score concludes `Conclusion.ERROR`, with the exception as its explanation.
+## Scores
 
-## Reading ATIF documents
+A judge returns one of these:
 
-Some judges need more than the final output, like the tools the agent called or what they returned. Every judge gets the case's ATIF document as `atif`, an `AtifTrajectoriesDocument` from the [`atif`](https://pypi.org/project/atif/) package. See [ATIF documents](/cases-and-runners#atif-documents).
+<Table
+  columns={['Score', 'Return', 'Concludes, by default']}
+  widths={[140, 320, 'auto']}
+  rows={[
+    ['Pass or fail', '`Score.passed()`, `Score.failed()`', 'Passed or failed'],
+    ['0 to 1', '`Score(score=0.75)`', 'Passed at 1, failed below'],
+    ['Metric', '`Score.metric()`', "Doesn't count"],
+    ['N/A', '`Score.not_applicable()` or `None`', "Doesn't count"],
+    ['Error', 'Raise an exception', 'Error'],
+  ]}
+/>
 
-Each trajectory's `steps` are the user's messages and the agent's model calls, in order. A step's `content` holds what it said, and its `actions` the tools it called, each with its `name`, `arguments` and `output`:
+eac prints each score with its conclusion. An offline run fails when any score concludes failed or error, or a runner raises. To change what passes, see [Passing and failing](#passing-and-failing).
+
+Every score can have an `explanation`, shown when it doesn't pass, and `metadata`, saved with it.
+
+### Pass or fail
+
+For yes-or-no checks, like the judge above. `Score.passed()` is a 1 and `Score.failed()` a 0:
+
+```python
+return Score.failed(self.name, f"expected {expected}, actual {actual}")
+```
+
+### 0 to 1
+
+For partial credit, return a score between 0 and 1. By default only a 1 passes. To pass lower scores, override [`conclusion()`](#passing-and-failing).
+
+```python
+class TriageLLMJudge(Judge):
+    name = "triage_llm_judge"
+
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
+        ...
+        return Score(name=self.name, score=(int(grounded) + int(fix_works)) / 2)
+```
+
+### Metrics
+
+Some results aren't better or worse, like which tools the agent called. Return `Score.metric()` with a count for each item. Metrics are saved and shown with the case, but by default don't pass or fail it.
+
+<LanguageCode>
+
+<CodeFile filename="evals/triage/judges/tools_judge.py" source="examples/sentry-assistant-python/evals/triage/judges/tools_judge.py">
+
+```python
+from atif.v2 import AtifTrajectoriesDocument
+from eac import Case, Judge, Score
+
+from agent import FUNCTIONS  # the agent's tools, by name
+
+
+class ToolsJudge(Judge):
+    """Counts how many times the agent called each of its tools.
+    More calls aren't better or worse, so it's a metric. 
+    By default, a metric doesn't pass or fail a case."""
+
+    name = "tools"
+
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
+        # Start every tool at 0, so each case lists all of them, even the ones
+        # the agent didn't call.
+        calls = {tool_name: 0 for tool_name in FUNCTIONS}
+
+        for trajectory in atif.trajectories:
+            for step in trajectory.steps:
+                for action in step.actions:
+                    if action.name in calls:
+                        calls[action.name] += 1
+
+        return Score.metric(self.name, calls)
+```
+
+</CodeFile>
+
+</LanguageCode>
+
+Counts are 0 or more, and `True` and `False` count as 1 and 0. Online runs report each item's average.
+
+### N/A
+
+When a judge doesn't apply to a case, return `Score.not_applicable()` with the reason, or just `None`. It's saved, and shows as `—` in the results, but doesn't count toward pass or fail:
+
+```python
+if not case.expected_output:
+    return Score.not_applicable(self.name, "no expected issue")
+```
+
+This is common [online](#offline-and-online), where production runs have no expected output.
+
+### Errors
+
+When the judge itself breaks, like its LLM call timing out, raise an exception. eac saves the error as the score's explanation and the score concludes error, so a broken judge never looks like a failing agent:
+
+```python
+if result.status_code != 200:
+    raise RuntimeError(f"judge model returned {result.status_code}")
+```
+
+If the runner raises, the case isn't judged, and the run fails.
+
+## Passing and failing
+
+A judge's `conclusion()` decides whether each of its scores passed or failed. By default a score of 1 passes and anything lower fails, while metrics and N/A scores don't count.
+
+To decide another way, override `conclusion()`. It gets the score and returns a `Conclusion`: `PASSED`, `FAILED` or `ERROR`, or `None` for a score that doesn't count. To pass the triage when either of its two questions holds:
+
+```python
+from eac import Conclusion, Judge
+
+
+class TriageLLMJudge(Judge):
+    name = "triage_llm_judge"
+
+    def conclusion(self, score):
+        return Conclusion.PASSED if score.score >= 0.5 else Conclusion.FAILED
+```
+
+It works on metrics too. This judge still counts each tool the agent called, but fails a case that made more than 10 calls:
+
+```python
+class ToolBudgetJudge(ToolsJudge):
+    name = "tool_budget"
+
+    def conclusion(self, score):
+        return Conclusion.FAILED if sum(score.items.values()) > 10 else Conclusion.PASSED
+```
+
+## Offline and online
+
+The same judge works in both kinds of eval. You just attach it differently:
+
+- **Offline:** list it in each case's `judges`. See [Cases](/cases).
+- **Online:** list it under `online.judges` in `dataset.yml`, then pick it with `--judge`. See [Online evals](/online-evals).
+
+Production runs have no expected output, so judges that need one, like the one above, should return [N/A](#na) online. Judges that read the trajectory work in both.
+
+## Reading the trajectory
+
+Some judges need more than the final answer, like which tools the agent called or what they returned. Every judge gets the case's [trajectory](/atif) as `atif`. Each trajectory's `steps` are the user's messages and the agent's model calls, in order. A step's `actions` are the tools it called, each with its `name`, `arguments` and `output`:
 
 ```python
 called = [
@@ -51,8 +191,6 @@ called = [
     for action in step.actions
 ]
 ```
-
-Since the ATIF document doesn't depend on the case's expected output, a judge that reads it works on [online evals](/online-evals) too.
 
 ## LLM judges
 
@@ -105,79 +243,6 @@ def conversation(atif):
 </LanguageCode>
 
 `metadata` is saved with the score, so you can see which question failed. `llm_judge_metrics` records what judging cost, kept apart from what the agent cost.
-
-## Passing and failing
-
-A judge's `conclusion()` decides whether each of its scores passed or failed, and an offline run fails if any failed. By default a score of 1 passes and anything lower fails, while [metrics](#metrics) and scores of `None` don't count.
-
-To decide another way, override `conclusion()`. It gets the judge's score and returns a `Conclusion`, `PASSED`, `FAILED` or `ERROR`, or `None` for a score that doesn't count. To pass the triage when either question holds:
-
-```python
-class TriageLLMJudge(Judge):
-    name = "triage_llm_judge"
-
-    def conclusion(self, score):
-        return Conclusion.PASSED if score.score >= 0.5 else Conclusion.FAILED
-```
-
-## Metrics
-
-Some results aren't better or worse, like which tools the agent called. Return `Score.metric()` with a count for each item instead of fitting them into 0 to 1. A metric is saved and shown with the case's scores, but it doesn't pass or fail the case.
-
-<LanguageCode>
-
-<CodeFile filename="evals/triage/judges/tools_judge.py" source="examples/sentry-assistant-python/evals/triage/judges/tools_judge.py">
-
-```python
-from atif.v2 import AtifTrajectoriesDocument
-from eac import Case, Judge, Score
-
-from agent import FUNCTIONS  # the agent's tools, by name
-
-
-class ToolsJudge(Judge):
-    """Counts how many times the agent called each of its tools.
-    More calls aren't better or worse, so it's a metric. 
-    By default, a metric doesn't pass or fail a case."""
-
-    name = "tools"
-
-    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
-        # Start every tool at 0, so each case lists all of them, even the ones
-        # the agent didn't call.
-        calls = {tool_name: 0 for tool_name in FUNCTIONS}
-
-        for trajectory in atif.trajectories:
-            for step in trajectory.steps:
-                for action in step.actions:
-                    if action.name in calls:
-                        calls[action.name] += 1
-
-        return Score.metric(self.name, calls)
-```
-
-</CodeFile>
-
-</LanguageCode>
-
-Counts are 0 or more, usually 0 or 1, and `True` and `False` count as 1 and 0. When the items are a fixed set, like an answer's possible outcomes, list them all, with 0 for the ones that didn't happen:
-
-```python
-OUTCOMES = ["fixed", "hid the error", "not fixed"]
-return Score.metric(self.name, {o: o == outcome for o in OUTCOMES})
-```
-
-The results table lists each item under its case with its count, 0s included. [Online runs](/online-evals) report each item's average over the cases that list it, or the share of cases it happened in when every count is 0 or 1.
-
-To fail a case on a metric anyway, override its judge's [`conclusion()`](#passing-and-failing). This judge still counts each tool, but fails a case that made more than 10 calls:
-
-```python
-class ToolBudgetJudge(ToolsJudge):
-    name = "tool_budget"
-
-    def conclusion(self, score):
-        return Conclusion.FAILED if sum(score.items.values()) > 10 else Conclusion.PASSED
-```
 
 ## Settings per run
 

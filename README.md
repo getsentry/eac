@@ -112,6 +112,8 @@ RESULTS
 
 [`examples/`](examples/) has full examples to start from. The [docs](https://eac.sentry.dev) cover everything about eac. 
 
+For coding agents, [`llms.txt`](https://eac.sentry.dev/llms.txt) lists the docs as Markdown, and [`llms-full.txt`](https://eac.sentry.dev/llms-full.txt) has them in one file.
+
 ## Contributors
 
 - [`core/README.md`](core/README.md) covers the CLI

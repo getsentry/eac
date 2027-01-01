@@ -23,30 +23,25 @@ export const NAV: NavSection[] = [
     title: 'Getting started',
     items: [
       {title: 'Introduction', href: '/introduction'},
-      {title: 'How eac works', href: '/concepts'},
+      {title: 'Quick start', href: '/quick-start'},
     ],
   },
   {
-    title: 'Writing evals',
+    title: 'Evals',
     items: [
-      // Shared by offline and online evals, so above both groups.
+      {title: 'Offline evals', href: '/offline-evals'},
+      {title: 'Online evals', href: '/online-evals'},
+    ],
+  },
+  {
+    title: 'Concepts',
+    items: [
+      {title: 'Cases', href: '/cases'},
       {title: 'Judges', href: '/judges'},
+      {title: 'Fixtures', href: '/fixtures'},
+      {title: 'Trajectories', href: '/atif'},
       {title: 'Credentials', href: '/credentials'},
-      {
-        title: 'Offline evals',
-        items: [
-          {title: 'Cases and runners', href: '/cases-and-runners'},
-          {title: 'Fixtures', href: '/fixtures'},
-          {title: 'Comparing variants', href: '/comparing-variants'},
-        ],
-      },
-      {
-        title: 'Online evals',
-        items: [
-          {title: 'Online runners', href: '/online-evals'},
-          {title: 'Sampling', href: '/sampling'},
-        ],
-      },
+      {title: 'Runs', href: '/runs'},
     ],
   },
   {
@@ -54,7 +49,6 @@ export const NAV: NavSection[] = [
     items: [
       {title: 'CLI', href: '/cli'},
       {title: 'Configuration', href: '/configuration'},
-      {title: 'Run directory', href: '/run-directory'},
       {title: 'Worker protocol', href: '/protocol'},
     ],
   },

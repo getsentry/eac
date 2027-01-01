@@ -1,0 +1,103 @@
+export const metadata = {
+  title: 'Offline evals',
+  description: 'Run your agent on your own cases and judge the results, locally or in CI.',
+};
+
+# Offline evals
+
+Offline evals run your agent on [cases](/cases) you wrote and [judge](/judges) what it did. Use them while you work on the agent, and in CI to catch regressions.
+
+The samples here come from [the Sentry triage example](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python), where an agent gets an alert and has to find the Sentry issue behind it and the function to fix.
+
+## Set it up
+
+Add an `offline` section to your `dataset.yml`, with a runner and the cases to run it on:
+
+<LanguageCode>
+
+<CodeFile filename="evals/triage/dataset.yml" lang="python" source="examples/sentry-assistant-python/evals/triage/dataset.yml">
+
+```yaml
+name: triage
+runtime: python
+offline:
+  runner: ./runners/offline.py:OfflineTriageRunner
+  cases: ./cases.py:OFFLINE_CASES
+```
+
+</CodeFile>
+
+</LanguageCode>
+
+## Write a runner
+
+The runner gets one case, calls your agent, and returns what it got back as plain JSON, with the agent's [trajectory](/atif). Leave the scoring to your judges.
+
+<LanguageCode>
+
+<CodeFile filename="evals/triage/runners/offline.py" source="examples/sentry-assistant-python/evals/triage/runners/offline.py">
+
+```python
+from atif.v2 import AtifTrajectoriesDocument
+from eac import Case, OfflineRunner
+
+
+class OfflineTriageRunner(OfflineRunner):
+    credentials = [OpenRouterKey(), SentryLogin()]
+
+    def run_case(self, case: Case) -> tuple[dict[str, Any], AtifTrajectoriesDocument]:
+        alert = case.input["alert"].format(release=case.fixture_results["incident"]["release"])
+        return triage(alert, model=self.args.get("model", DEFAULT_MODEL))
+```
+
+</CodeFile>
+
+</LanguageCode>
+
+- `case.fixture_results` has what the case's [fixtures](/fixtures) set up. Here, the release the fixture made.
+- `self.args` is whatever you passed with `--args`, as a plain dict. eac doesn't check it.
+- `credentials` lists the tokens and logins it needs. See [Credentials](/credentials).
+
+## Run it
+
+```sh
+eac offline run triage
+```
+
+A run has three phases, and `eac offline run` does all three:
+
+<PhaseFlow
+  phases={[
+    {title: 'Setup', command: 'eac offline setup', description: 'Set up fixtures and start a new run.'},
+    {title: 'Execute', command: 'eac offline execute', description: 'Call your runner on each case.'},
+    {title: 'Judge', command: 'eac offline judge', description: 'Score each case and print the results.'},
+  ]}
+/>
+
+Each phase is also its own command, so you can set up in one CI job and judge in another, or re-judge the last run after changing a judge. See [Runs](/runs).
+
+## Passing and failing
+
+Each judge [concludes](/judges#passing-and-failing) whether its score passed or failed, and eac prints each score with its conclusion. By default a score of 1 passes and anything lower fails, while [N/A](/judges#na) scores and [metrics](/judges#metrics) don't count.
+
+The run fails when any score concludes failed or error, or your runner raises. `eac` then exits with `1`, so CI goes red.
+
+## Comparing variants
+
+To compare two models or agents on the same cases, add a comparison:
+
+<CodeFile filename="evals/triage/dataset.yml" source="examples/sentry-assistant-python/evals/triage/dataset.yml">
+
+```yaml
+offline:
+  comparisons:
+    - name: models
+      arms:
+        - name: luna
+        - name: sol
+          args: {model: openai/gpt-6.2-sol}
+```
+
+</CodeFile>
+
+Then run `eac offline compare triage models`. Each arm gets its own run, and they share fixtures. Each arm's `args` reach the runner as `self.args`, so here `sol` runs the agent with another model.

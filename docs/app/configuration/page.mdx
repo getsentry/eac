@@ -1,4 +1,7 @@
-export const metadata = {title: 'Configuration'};
+export const metadata = {
+  title: 'Configuration',
+  description: 'eac.yml for the project and dataset.yml for each dataset.',
+};
 
 # Configuration
 
@@ -31,7 +34,7 @@ offline:
   runner: ./runners/offline.py:OfflineTriageRunner
   cases: ./cases.py:OFFLINE_CASES
   concurrency: 4            # optional, defaults to 1
-  comparisons:              # optional, see Comparing variants
+  comparisons:              # optional, see Offline evals
     - name: models
       arms:
         - name: luna

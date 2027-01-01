@@ -15,6 +15,7 @@ import {CodeBlock} from '@/components/ui/code-block';
 import {ExternalLink, Link} from '@/components/ui/link';
 import {cn} from '@/lib/utils';
 
+import {CopyPageButton} from './copyPageButton';
 import {useLanguage} from './languageContext';
 import {getLanguage, type Language, languageForFence} from './languages';
 
@@ -41,7 +42,12 @@ function slugify(text: string): string {
 
 export function H1({children}: {children?: React.ReactNode}) {
   return (
-    <h1 className="scroll-m-20 text-4xl font-extrabold tracking-tight text-balance">{children}</h1>
+    <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
+      <h1 className="scroll-m-20 text-4xl font-extrabold tracking-tight text-balance">
+        {children}
+      </h1>
+      <CopyPageButton />
+    </div>
   );
 }
 

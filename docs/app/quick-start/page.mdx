@@ -1,0 +1,132 @@
+export const metadata = {
+  title: 'Quick start',
+  description: 'Install the CLI and SDK, write a dataset, and run a first eval.',
+};
+
+# Quick start
+
+Set up a project and run a first eval. It takes about five minutes.
+
+## Install
+
+Install the CLI on macOS or Linux:
+
+```sh
+curl -fsSL https://eac.sentry.dev/install | bash
+```
+
+It puts `eac` in `~/.local/bin`. To pick another directory or a specific release:
+
+<Code language="sh">{`curl -fsSL https://eac.sentry.dev/install | EAC_INSTALL_DIR=/usr/local/bin EAC_VERSION=${process.env.EAC_VERSION} bash`}</Code>
+
+To build from source, run `make cli-install` in the repo (needs Rust 1.87+). It installs the CLI as `eac-dev`, so it doesn't replace a released `eac`.
+
+Then install the SDK into the environment your evals run in:
+
+<LanguageCode>
+
+<ForLanguage lang="python">
+
+```sh
+pip install eac-sdk   # needs Python 3.12+
+```
+
+</ForLanguage>
+
+</LanguageCode>
+
+## Add a dataset
+
+A dataset is a folder with a `dataset.yml` and some code, anywhere in your repo. eac finds it on its own.
+
+<LanguageCode>
+
+<CodeFile filename="evals/chat/dataset.yml" lang="python">
+
+```yaml
+name: chat
+runtime: python
+offline:
+  runner: ./dataset.py:ChatRunner
+  cases: ./dataset.py:CASES
+```
+
+</CodeFile>
+
+</LanguageCode>
+
+Then write the runner, a judge and the cases:
+
+<LanguageCode>
+
+<CodeFile filename="evals/chat/dataset.py">
+
+```python
+from typing import Any
+
+from atif.v2 import AgentMetadata, AtifTrajectoriesDocument, ContentPart, DocumentMeta, Step, Trajectory, TrajectoryWithSteps
+from eac import Case, Judge, OfflineRunner, Score
+
+
+def reply(query: str) -> str:
+    return "hello there" if query == "hi" else "see you later"  # call your agent here
+
+
+class ChatRunner(OfflineRunner):
+
+    def run_case(self, case: Case) -> tuple[dict[str, Any], AtifTrajectoriesDocument]:
+        response = reply(case.input["query"])
+        # The agent's run in ATIF, e.g. loaded with atif.load_trajectories()
+        # from what your agent recorded. This one is a single reply.
+        step = Step(step_id=1, source="agent", content=[ContentPart(type="text", text=response)])
+        trajectory = Trajectory(agent=AgentMetadata(name="chat"))
+        return {"response": response}, AtifTrajectoriesDocument(
+            meta=DocumentMeta(document_type="trajectories"),
+            trajectories=[TrajectoryWithSteps(trajectory_id="1", trajectory=trajectory, steps=[step])],
+        )
+
+
+class Greets(Judge):
+    name = "greets_judge"
+
+    def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
+        response = case.run_results.get("response", "")
+        if "hello" in response:
+            return Score(name=self.name, score=1.0)
+        return Score(name=self.name, score=0.0, explanation=f"no greeting in {response!r}")
+
+
+CASES = [
+    Case(name="greeting", input={"query": "hi"}, judges=[Greets()]),
+    Case(name="goodbye", input={"query": "bye"}, judges=[Greets()]),
+]
+```
+
+</CodeFile>
+
+</LanguageCode>
+
+## Run it
+
+From the root of your repo:
+
+```sh
+eac list               # see what eac found
+eac offline run chat   # set up, execute and judge
+```
+
+`greets_judge` passes `greeting` and fails `goodbye`, so the run fails. It's saved in `.eac/runs/<id>/`.
+
+<Callout type="tip">
+  Changed a judge? `eac offline judge` re-scores the last run without running your agent again.
+</Callout>
+
+## Using a coding agent
+
+These docs are also Markdown, for agents: [`/llms.txt`](/llms.txt) lists every page, [`/llms-full.txt`](/llms-full.txt) has them all in one file, and adding `.md` to a page's URL, like [`/judges.md`](/judges.md), gets that page. To point your agent at them, add this to your `AGENTS.md` or `CLAUDE.md`:
+
+```md
+Evals use eac. Before writing or changing one, read https://eac.sentry.dev/llms.txt.
+```
+
+Next, read [Offline evals](/offline-evals), or see the [full example](https://github.com/getsentry/eac/tree/main/examples/sentry-assistant-python).

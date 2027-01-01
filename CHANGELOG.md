@@ -1,4 +1,12 @@
 # Changelog
+## 0.3.0
+
+- Prep for 0.3.0 release by @rbro112 in [#48](https://github.com/getsentry/eac/pull/48)
+- Docs refactors, vercel analytics by @rbro112 in [#49](https://github.com/getsentry/eac/pull/49)
+- Functional score conclusions by @rbro112 in [#46](https://github.com/getsentry/eac/pull/46)
+- Rename Seed -> Fixture by @rbro112 in [#47](https://github.com/getsentry/eac/pull/47)
+- Leverage latest results API to upload eval results by @rbro112 in [#45](https://github.com/getsentry/eac/pull/45)
+
 ## 0.2.2
 
 - Prepare for version 0.2.2 by @rbro112 in [#44](https://github.com/getsentry/eac/pull/44)

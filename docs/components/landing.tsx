@@ -26,7 +26,7 @@ function InlineCode({children}: {children: React.ReactNode}) {
 }
 
 // eac's colors (core/src/report/mod.rs), for the outputs below.
-const [B, D, R, G, Y, X] = ['1', '2', '31', '32', '33', '0'].map(c => `\x1b[${c}m`);
+const [B, D, R, G, X] = ['1', '2', '31', '32', '0'].map(c => `\x1b[${c}m`);
 
 const EXAMPLES = {
   offline: {

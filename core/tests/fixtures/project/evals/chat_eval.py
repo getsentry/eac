@@ -181,11 +181,11 @@ def run_case(case, fixture_results, args):
         args=args,
         together=together("run", case["name"]),
     )
-    run_results = {"reply": case["input"]["reply"], "model": args.get("model"), "attributes": {"turns": 1}}
-    return {"run_results": run_results, "atif": atif_document(run_results["reply"], f"conv-{case['name']}")}
+    output = {"reply": case["input"]["reply"], "model": args.get("model"), "attributes": {"turns": 1}}
+    return {"output": output, "atif": atif_document(output["reply"], f"conv-{case['name']}")}
 
 
-def judge(case, run_results, judges, fixture_results, atif):
+def judge(case, output, judges, fixture_results, atif):
     log(
         "judge",
         case=case["name"],
@@ -194,22 +194,22 @@ def judge(case, run_results, judges, fixture_results, atif):
         atif=atif,
         together=together("judge", case["name"]),
     )
-    ok = run_results["reply"] == case["expected_output"]["reply"]
-    judge_results = [
+    ok = output["reply"] == case["expected_output"]["reply"]
+    scores = [
         {
             "name": name,
             "score": 1.0 if ok else 0.0,
             "conclusion": "passed" if ok else "failed",
-            "explanation": None if ok else f"replied {run_results['reply']!r}",
+            "explanation": None if ok else f"replied {output['reply']!r}",
             "metadata": {"fixture_results": sorted(fixture_results)},
         }
         for name in judges or ["matches"]
     ]
     if os.path.exists("broken-judge"):
-        judge_results.append({"name": "flaky", "conclusion": "error", "explanation": "TimeoutError: the LLM timed out"})
+        scores.append({"name": "flaky", "conclusion": "error", "explanation": "TimeoutError: the LLM timed out"})
     if os.path.exists("metric-judge"):
-        judge_results.append(reply_metric(run_results["reply"]))
-    return {"judge_results": judge_results}
+        scores.append(reply_metric(output["reply"]))
+    return {"scores": scores}
 
 
 def reply_metric(reply):
@@ -230,10 +230,10 @@ def reply_metric(reply):
 def collect(since, until, limit, sample_rate, args):
     log("collect", since=since, until=until, limit=limit, sample_rate=sample_rate, args=args)
     cases = [
-        {"name": "run_0", "conversation_id": "conv-0", "input": {"q": "hi"}, "run_results": {"reply": "thanks!"}},
-        {"name": "run_1", "conversation_id": "conv-1", "input": {"q": "hey"}, "run_results": {"reply": ""}},
+        {"name": "run_0", "conversation_id": "conv-0", "input": {"q": "hi"}, "output": {"reply": "thanks!"}},
+        {"name": "run_1", "conversation_id": "conv-1", "input": {"q": "hey"}, "output": {"reply": ""}},
     ]
-    return [{**c, "atif": atif_document(c["run_results"]["reply"], c["conversation_id"])} for c in cases[:limit]]
+    return [{**c, "atif": atif_document(c["output"]["reply"], c["conversation_id"])} for c in cases[:limit]]
 
 
 def online_judge(case, judges, judge_args, atif):
@@ -245,12 +245,12 @@ def online_judge(case, judges, judge_args, atif):
         atif=atif,
         together=together("online_judge", case["name"]),
     )
-    reply = (case.get("run_results") or {}).get("reply", "")
+    reply = (case.get("output") or {}).get("reply", "")
     checks = {"nonempty": bool(reply), "polite": "thanks" in reply}
-    judge_results = [
+    scores = [
         {"name": j, "score": 1.0 if checks[j] else 0.0, "conclusion": "passed" if checks[j] else "failed"}
         for j in judges
     ]
     if os.path.exists("metric-judge"):
-        judge_results.append(reply_metric(reply))
-    return {"judge_results": judge_results}
+        scores.append(reply_metric(reply))
+    return {"scores": scores}

@@ -75,15 +75,15 @@ pub struct CaseResult {
     pub name: String,
     pub input: Object,
     /// Null if the runner failed.
-    pub run_results: Option<Object>,
+    pub output: Option<Object>,
     pub expected_output: Option<Object>,
     pub error: Option<String>,
-    pub judge_results: Vec<Score>,
+    pub scores: Vec<Score>,
     /// The agent's LLM usage on the case.
     pub llm_metrics: Metrics,
     /// The ID the agent's run was tagged with.
     pub conversation_id: Option<String>,
-    /// The run results' `attributes` object, plus the case's `splits`.
+    /// The output's `attributes` object, plus the case's `splits`.
     pub attributes: Object,
     /// When the runner started. Null for online runs.
     pub start_time: Option<DateTime<Utc>>,
@@ -96,7 +96,7 @@ pub struct CaseResult {
 /// `llm_metrics` are the usage the case's ATIF document records.
 pub fn case_result(case: &Case, out: &Output, scored: &Scored, llm_metrics: Metrics) -> CaseResult {
     let mut attributes = out
-        .run_results
+        .output
         .as_ref()
         .and_then(|o| o.get("attributes"))
         .and_then(Value::as_object)
@@ -108,10 +108,10 @@ pub fn case_result(case: &Case, out: &Output, scored: &Scored, llm_metrics: Metr
     CaseResult {
         name: case.name.clone(),
         input: out.input.clone().unwrap_or_default(),
-        run_results: out.run_results.clone(),
+        output: out.output.clone(),
         expected_output: case.expected_output.clone(),
         error: Some(scored.error.clone()).filter(|e| !e.is_empty()),
-        judge_results: scored.judge_results.clone(),
+        scores: scored.scores.clone(),
         llm_metrics,
         conversation_id: out.conversation_id.clone(),
         attributes,

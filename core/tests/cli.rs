@@ -250,8 +250,8 @@ fn run_writes_results_and_fails_on_a_failed_judge() {
     // Disabled cases stay out of a bare run.
     assert_eq!(case_names(&results), ["greets", "wrong"]);
     let greets = &results["cases"][0];
-    assert_eq!(greets["judge_results"][0]["conclusion"], "passed");
-    assert_eq!(results["cases"][1]["judge_results"][0]["conclusion"], "failed");
+    assert_eq!(greets["scores"][0]["conclusion"], "passed");
+    assert_eq!(results["cases"][1]["scores"][0]["conclusion"], "failed");
     // From the ATIF document.
     assert_eq!(greets["llm_metrics"]["total_tokens"], 99.0);
     assert_eq!(greets["expected_output"], json!({"reply": "hello"}));
@@ -410,8 +410,8 @@ fn concurrency_runs_cases_at_once_on_workers_of_their_own() {
     // Results keep the cases' order.
     let results = p.json(&p.latest().join("results/chat.json"));
     assert_eq!(case_names(&results), ["greets", "wrong"]);
-    assert_eq!(results["cases"][0]["judge_results"][0]["conclusion"], "passed");
-    assert_eq!(results["cases"][1]["judge_results"][0]["conclusion"], "failed");
+    assert_eq!(results["cases"][0]["scores"][0]["conclusion"], "passed");
+    assert_eq!(results["cases"][1]["scores"][0]["conclusion"], "failed");
 
     // --concurrency overrides dataset.yml.
     fs::remove_file(p.path("rendezvous")).unwrap();
@@ -472,8 +472,8 @@ fn scores_without_a_conclusion_dont_fail_the_run() {
     p.eac(&["offline", "run", "chat"]).code(0).says("2 cases");
 
     let results = p.json(&p.latest().join("results/chat.json"));
-    assert_eq!(results["cases"][0]["judge_results"][0]["conclusion"], Value::Null);
-    assert_eq!(results["cases"][1]["judge_results"][0]["conclusion"], Value::Null);
+    assert_eq!(results["cases"][0]["scores"][0]["conclusion"], Value::Null);
+    assert_eq!(results["cases"][1]["scores"][0]["conclusion"], Value::Null);
 }
 
 #[test]
@@ -484,10 +484,10 @@ fn metrics_are_recorded_but_dont_count_without_a_conclusion() {
     p.eac(&["offline", "run", "chat", "--case", "greets"]).code(0);
 
     let greets = &p.json(&p.latest().join("results/chat.json"))["cases"][0];
-    assert_eq!(greets["judge_results"][0]["type"], "standard");
-    assert_eq!(greets["judge_results"][0]["conclusion"], "passed");
+    assert_eq!(greets["scores"][0]["type"], "standard");
+    assert_eq!(greets["scores"][0]["conclusion"], "passed");
     assert_eq!(
-        greets["judge_results"][1],
+        greets["scores"][1],
         json!({
             "name": "reply",
             "type": "metric",
@@ -509,8 +509,8 @@ fn a_metric_that_concludes_failed_fails_the_run() {
         .says("chat/greets › reply: didn't say thanks");
 
     let greets = &p.json(&p.latest().join("results/chat.json"))["cases"][0];
-    assert_eq!(greets["judge_results"][0]["conclusion"], "passed");
-    assert_eq!(greets["judge_results"][1]["conclusion"], "failed");
+    assert_eq!(greets["scores"][0]["conclusion"], "passed");
+    assert_eq!(greets["scores"][1]["conclusion"], "failed");
 }
 
 #[test]
@@ -521,7 +521,7 @@ fn online_runs_report_each_metric_items_mean() {
     let ran = p.eac(&["online", "run", "chat", "--judge", "nonempty"]);
     ran.code(0);
     let results = p.json(&p.latest().join("results/chat.json"));
-    assert_eq!(results["cases"][0]["judge_results"][1]["items"][0]["count"], 1.0);
+    assert_eq!(results["cases"][0]["scores"][1]["items"][0]["count"], 1.0);
 }
 
 // The results_table tests snapshot what eac prints, in tests/snapshots/.
@@ -553,9 +553,9 @@ fn a_judge_that_raises_concludes_error_and_fails_the_run() {
         .code(1)
         .says("chat/greets › flaky: TimeoutError: the LLM timed out");
     let greets = &p.json(&p.latest().join("results/chat.json"))["cases"][0];
-    assert_eq!(greets["judge_results"][0]["score"], 1.0);
-    assert_eq!(greets["judge_results"][1]["conclusion"], "error");
-    assert_eq!(greets["judge_results"][1]["explanation"], "TimeoutError: the LLM timed out");
+    assert_eq!(greets["scores"][0]["score"], 1.0);
+    assert_eq!(greets["scores"][1]["conclusion"], "error");
+    assert_eq!(greets["scores"][1]["explanation"], "TimeoutError: the LLM timed out");
 }
 
 #[test]
@@ -622,10 +622,10 @@ fn the_runners_atif_is_saved_for_judging_again() {
     // eac saved it with the output, as it was, with its own fields, and the
     // judges got it.
     let run = p.latest();
-    let output = p.json(&run.join("outputs/chat/greets.json"));
-    let atif = output["atif"].clone();
+    let saved = p.json(&run.join("outputs/chat/greets.json"));
+    let atif = saved["atif"].clone();
     assert_eq!(atif["custom"], "kept");
-    assert_eq!(atif["trajectories"][0]["session_id"], output["conversation_id"]);
+    assert_eq!(atif["trajectories"][0]["session_id"], saved["conversation_id"]);
     assert_eq!(p.events("judge")[0]["atif"], atif);
     // The LLM usage it records is the case's.
     let metrics = |p: &Project| {
@@ -665,10 +665,10 @@ fn a_case_without_a_valid_atif_errors_without_being_judged() {
         "the ATIF document isn't valid: trajectories[0].steps[0].start_time: 'yesterday' is not valid date-time",
     );
     assert!(p.events("judge").is_empty());
-    // The run results are kept to look at.
-    let output = p.json(&p.latest().join("outputs/chat/greets.json"));
-    assert_eq!(output["run_results"]["reply"], "hello");
-    assert!(output.get("atif").is_none());
+    // The output is kept to look at.
+    let saved = p.json(&p.latest().join("outputs/chat/greets.json"));
+    assert_eq!(saved["output"]["reply"], "hello");
+    assert!(saved.get("atif").is_none());
 }
 
 #[test]

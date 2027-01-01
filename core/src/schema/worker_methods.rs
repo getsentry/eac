@@ -113,7 +113,7 @@ pub struct CaseRunParams<'a> {
 pub struct CaseRunResult {
     /// Saved for the judge phase, so it must be JSON.
     #[serde(default)]
-    pub run_results: Option<Object>,
+    pub output: Option<Object>,
     /// The agent's run. Judges read it, and the case's LLM usage comes from it.
     #[schemars(with = "AtifTrajectoriesDocument")]
     pub atif: Value,
@@ -140,7 +140,7 @@ pub struct CaseJudgeParams<'a> {
 #[derive(Default, Deserialize, JsonSchema)]
 pub struct CaseJudgeResult {
     #[serde(default, deserialize_with = "nullable")]
-    pub judge_results: Vec<Score>,
+    pub scores: Vec<Score>,
 }
 
 #[derive(Serialize, JsonSchema)]
@@ -157,7 +157,7 @@ pub struct OnlineExecuteResult {
     pub cases: Vec<CollectedCase>,
 }
 
-/// A production run: a case with its `run_results` and `conversation_id`,
+/// A production run: a case with its `output` and `conversation_id`,
 /// and its ATIF document.
 #[derive(Deserialize, JsonSchema)]
 pub struct CollectedCase {

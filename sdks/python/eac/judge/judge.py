@@ -13,7 +13,7 @@ if TYPE_CHECKING:
 
 
 class Judge(ABC):
-    """Scores a case's run results from 0 to 1."""
+    """Scores a case's output from 0 to 1."""
 
     #: What its scores are called, and what --judge-args are keyed by.
     name: ClassVar[str]
@@ -29,7 +29,7 @@ class Judge(ABC):
 
     @abstractmethod
     def judge(self, case: Case, atif: AtifTrajectoriesDocument, /) -> Score | None:
-        """Score `case.run_results`, or return None if this judge doesn't apply to
+        """Score `case.output`, or return None if this judge doesn't apply to
         the case, e.g. one without the expected output it compares against.
 
         Cases whose runner raised are never judged. `atif` is the agent's

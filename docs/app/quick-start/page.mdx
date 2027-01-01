@@ -90,7 +90,7 @@ class Greets(Judge):
     name = "greets_judge"
 
     def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
-        response = case.run_results.get("response", "")
+        response = case.output.get("response", "")
         if "hello" in response:
             return Score(name=self.name, score=1.0)
         return Score(name=self.name, score=0.0, explanation=f"no greeting in {response!r}")

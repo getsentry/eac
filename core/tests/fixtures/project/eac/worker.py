@@ -65,7 +65,7 @@ def handle(method, p):
         return ds.online_judge(p["case"], p["judges"], p.get("judge_args", {}), p["atif"])
     if method == "case.judge":
         case = p["case"]
-        return ds.judge(case, case["run_results"], p.get("judges", []), p.get("fixture_results", {}), p["atif"])
+        return ds.judge(case, case["output"], p.get("judges", []), p.get("fixture_results", {}), p["atif"])
     if method == "online.execute":
         w = p["window"]
         return {"cases": ds.collect(w["since"], w["until"], w["limit"], w["sample_rate"], p.get("args", {}))}

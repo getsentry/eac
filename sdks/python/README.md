@@ -101,8 +101,8 @@ CASES = [
 
 - `name` must be unique in the dataset. `--case` picks by it.
 - `input` and `expected_output` are dicts that your runner and judges read.
-- `run_results` and `conversation_id` are what the system produced. Before
-  judging, eac sets `run_results` to what the runner returned and
+- `output` and `conversation_id` are what the system produced. Before
+  judging, eac sets `output` to what the runner returned and
   `conversation_id` to its ATIF document's `session_id`. An online runner sets them on
   the cases it collects.
 - `fixture_results` maps each of the case's fixture names to what its `setup()`
@@ -143,7 +143,7 @@ class ChatRunner(OfflineRunner):
   so check any you rely on yourself. Each distinct set of args gets its own
   copy of the runner, as in a comparison's arms.
 
-Return plain JSON data. eac writes the run results and ATIF document to disk and the
+Return plain JSON data. eac writes the output and ATIF document to disk and the
 judge phase reads them back, maybe in another process.
 
 ## ATIF documents
@@ -230,7 +230,7 @@ def tools_called(atif: AtifTrajectoriesDocument) -> list[str]:
 ## Judges
 
 A judge scores one case's output from 0 to 1. Judges are your own code: subclass
-`Judge` and read `case.run_results`.
+`Judge` and read `case.output`.
 
 ```python
 from atif.v2 import AtifTrajectoriesDocument
@@ -243,7 +243,7 @@ class Matches(Judge):
         expected = case.expected_output.get("response")
         if expected is None:
             return None                    # doesn't apply, e.g. online
-        if case.run_results.get("response") == expected:
+        if case.output.get("response") == expected:
             return Score.passed(self.name)
         return Score.failed(self.name, "wrong reply")
 
@@ -367,7 +367,7 @@ class ProdChats(OnlineRunner):
             case = Case(
                 name=row.id,
                 input={"query": row.query},
-                run_results={"response": row.reply},
+                output={"response": row.reply},
                 conversation_id=row.conversation_id,
             )
             yield case, AtifTrajectoriesDocument.model_validate(row.atif)

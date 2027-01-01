@@ -53,15 +53,15 @@ impl Judging<'_> {
         let mut scored = Scored {
             dataset: d.name.clone(),
             case: c.name.clone(),
-            judge_results: vec![],
+            scores: vec![],
             error: out.error.clone(),
             duration_seconds: out.duration_seconds,
         };
         let mut metrics = Metrics::default();
         if out.error.is_empty() {
             match self.judged(worker, c, &out) {
-                Ok((judge_results, m)) => {
-                    scored.judge_results = judge_results;
+                Ok((scores, m)) => {
+                    scored.scores = scores;
                     metrics = m;
                 }
                 Err(e) if e.is::<Interrupted>() => return Err(e),
@@ -83,7 +83,7 @@ impl Judging<'_> {
             .context("no ATIF document recorded: run 'eac offline execute' again")?;
         let metrics = AtifTrajectoriesDocument::parse(atif)?.metrics();
         let case = Case {
-            run_results: out.run_results.clone(),
+            output: out.output.clone(),
             conversation_id: out.conversation_id.clone(),
             ..c.clone()
         };
@@ -96,6 +96,6 @@ impl Judging<'_> {
             atif,
         };
         let res: CaseJudgeResult = worker.call("case.judge", params).context("judge failed")?;
-        Ok((res.judge_results, metrics))
+        Ok((res.scores, metrics))
     }
 }

@@ -272,8 +272,8 @@ class LoadedDataset:
         case = dataclasses.replace(self.case(params["case"]["name"]), fixture_results=fixture_results)
         runner = self.with_args(self.runner, params.get("args") or {})
         what = f"{type(runner).__name__}.run_case()"
-        run_results, atif = _pair(_call(runner.run_case, case), what)
-        return {"run_results": _json_dict(run_results, what), "atif": _atif(atif, what)}
+        output, atif = _pair(_call(runner.run_case, case), what)
+        return {"output": _json_dict(output, what), "atif": _atif(atif, what)}
 
     def collect_cases(self, params: wire.OnlineExecuteParams) -> wire.OnlineExecuteResult:
         sent = params["window"]
@@ -295,7 +295,7 @@ class LoadedDataset:
             collected: wire.CollectedCase = {
                 "name": case.name,
                 "input": case.input,
-                "run_results": case.run_results,
+                "output": case.output,
                 "atif": _atif(atif, what),
             }
             if case.conversation_id is not None:
@@ -311,7 +311,7 @@ class LoadedDataset:
         own = self.case(sent["name"]) if self.offline else Case(name=sent["name"], input=sent.get("input") or {})
         case = dataclasses.replace(
             own,
-            run_results=sent.get("run_results") or {},
+            output=sent.get("output") or {},
             conversation_id=sent.get("conversation_id"),
             fixture_results=params.get("fixture_results") or {},
         )
@@ -321,8 +321,8 @@ class LoadedDataset:
         judges = [(name, self.with_args(judge, judge_args.get(name) or {})) for name, judge in judges]
 
         atif = AtifTrajectoriesDocument.model_validate(params["atif"])
-        judge_results = [_score(judge, case, atif) for _, judge in judges]
-        return {"judge_results": [score for score in judge_results if score is not None]}
+        scores = (_score(judge, case, atif) for _, judge in judges)
+        return {"scores": [score for score in scores if score is not None]}
 
 
 def _score(judge: Judge, case: Case, atif: AtifTrajectoriesDocument) -> wire.Score | None:
@@ -534,7 +534,7 @@ def _call(fn: Callable[..., Any], *args: Any, **kwargs: Any) -> Any:
 
 
 def _pair(value: Any, what: str) -> tuple[Any, Any]:
-    """A runner's run results, or collected case, and its ATIF document."""
+    """A runner's output, or collected case, and its ATIF document."""
     if not isinstance(value, tuple) or len(value) != 2:
         raise WorkerError(f"{what} must return a pair with the ATIF document second, got {type(value).__name__}")
     return value[0], value[1]

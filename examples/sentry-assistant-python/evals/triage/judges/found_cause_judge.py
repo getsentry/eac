@@ -9,7 +9,7 @@ class FoundCauseJudge(Judge):
 
     def judge(self, case: Case, atif: AtifTrajectoriesDocument) -> Score | None:
         expected = case.expected_output["function"]
-        actual = case.run_results.get("function")
+        actual = case.output.get("function")
         
         # Accepts "checkout.apply_coupon()" for "apply_coupon".
         if (actual or "").split(".")[-1].removesuffix("()") == (expected or ""):

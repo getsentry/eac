@@ -91,7 +91,7 @@
       "type": "object"
     },
     "Case": {
-      "description": "An offline case's name.",
+      "description": "An offline case, or a production run collected for online judging.",
       "properties": {
         "conversation_id": {
           "description": "The ID the agent's run was tagged with.",
@@ -132,7 +132,7 @@
           "description": "Unique in its dataset. An online case's id.",
           "type": "string"
         },
-        "run_results": {
+        "output": {
           "description": "What the system produced: a collected online case's production output, or the runner's output when eac sends the case to be judged. Absent otherwise, including when the runner failed.",
           "type": [
             "object",
@@ -190,7 +190,7 @@
     "CaseJudgeResult": {
       "description": "What case.judge returns.",
       "properties": {
-        "judge_results": {
+        "scores": {
           "items": {
             "$ref": "#/$defs/Score"
           },
@@ -230,7 +230,7 @@
           "$ref": "#/$defs/AtifTrajectoriesDocument",
           "description": "The agent's run. Judges read it, and the case's LLM usage comes from it."
         },
-        "run_results": {
+        "output": {
           "description": "Saved for the judge phase, so it must be JSON.",
           "type": [
             "object",
@@ -244,7 +244,7 @@
       "type": "object"
     },
     "CollectedCase": {
-      "description": "A production run: a case with its `run_results` and `conversation_id`, and its ATIF document.",
+      "description": "A production run: a case with its `output` and `conversation_id`, and its ATIF document.",
       "properties": {
         "atif": {
           "$ref": "#/$defs/AtifTrajectoriesDocument"
@@ -288,7 +288,7 @@
           "description": "Unique in its dataset. An online case's id.",
           "type": "string"
         },
-        "run_results": {
+        "output": {
           "description": "What the system produced: a collected online case's production output, or the runner's output when eac sends the case to be judged. Absent otherwise, including when the runner failed.",
           "type": [
             "object",
@@ -869,7 +869,7 @@
         },
         "case.judge": {
           "additionalProperties": false,
-          "description": "Scores a case's run results with its judges, or the judges in params.",
+          "description": "Scores a case's output with its judges, or the judges in params.",
           "properties": {
             "params": {
               "$ref": "#/$defs/CaseJudgeParams"
@@ -886,7 +886,7 @@
         },
         "case.run": {
           "additionalProperties": false,
-          "description": "Runs the system under test on a case and returns its run results and ATIF document.",
+          "description": "Runs the system under test on a case and returns its output and ATIF document.",
           "properties": {
             "params": {
               "$ref": "#/$defs/CaseRunParams"
@@ -986,7 +986,7 @@
         },
         "online.execute": {
           "additionalProperties": false,
-          "description": "Returns up to `limit` production runs from the window, as cases with their run results and ATIF documents.",
+          "description": "Returns up to `limit` production runs from the window, as cases with their output and ATIF documents.",
           "properties": {
             "params": {
               "$ref": "#/$defs/OnlineExecuteParams"

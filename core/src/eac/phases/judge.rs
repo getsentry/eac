@@ -2,7 +2,7 @@
 
 use std::time::Instant;
 
-use anyhow::{anyhow, Context, Result};
+use anyhow::{Context, Result};
 
 use super::setup::fixture_results_for;
 use crate::eac::{
@@ -47,8 +47,11 @@ impl Judging<'_> {
     /// runner failed has nothing to judge.
     fn case(&self, worker: &mut Worker, c: &Case) -> Result<(Scored, CaseResult)> {
         let (run, d) = (self.run, self.d);
-        let out = run.read_output(&d.name, &c.name).map_err(|_| {
-            anyhow!("no recorded output for {}/{}: run 'eac offline execute' first", d.name, c.name)
+        let out = run.read_output(&d.name, &c.name).with_context(|| {
+            format!(
+                "can't read the recorded output for {}/{}, run 'eac offline execute' to record it",
+                d.name, c.name
+            )
         })?;
         let mut scored = Scored {
             dataset: d.name.clone(),

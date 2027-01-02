@@ -305,6 +305,22 @@ fn phases_run_separately() {
 }
 
 #[test]
+fn judging_an_unreadable_output_says_why() {
+    let p = Project::new(&base());
+    p.eac(&["offline", "run", "chat", "--case", "greets"]).code(0);
+    let output = p.latest().join("outputs/chat/greets.json");
+
+    fs::write(&output, "{").unwrap();
+    p.eac(&["offline", "judge"]).code(2).says("greets.json: EOF while parsing");
+
+    fs::remove_file(&output).unwrap();
+    p.eac(&["offline", "judge"])
+        .code(2)
+        .says("run 'eac offline execute'")
+        .says("greets.json: No such file");
+}
+
+#[test]
 fn judging_again_can_change_the_judge_args() {
     let p = Project::new(&base());
     p.eac(&["offline", "run", "chat", "--case", "greets"]).code(0);

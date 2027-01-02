@@ -38,3 +38,7 @@ which = "8"
 # Snapshots of what eac prints, like its results tables, in snapshots/ next
 # to each test.
 insta = { version = "1", features = ["filters"] }
+
+[lints.clippy]
+# What a failure prints is in src/main.rs: Cargo doesn't show a reason set here.
+map_err_ignore = "warn"

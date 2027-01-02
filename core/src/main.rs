@@ -1,3 +1,11 @@
+// Denied, not warned: with `-D warnings`, a warning's reason isn't printed.
+#![deny(
+    clippy::map_err_ignore,
+    reason = "without its cause, an error can blame the wrong thing, like calling a corrupt file missing. \
+              Keep the cause with `.with_context(..)`, or `#[source]` on an error type. \
+              Don't rename `_` to `_e`: that passes the lint but still drops the cause"
+)]
+
 // First, so its macros are visible in the modules after it.
 #[macro_use]
 mod report;
